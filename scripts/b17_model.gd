@@ -1,16 +1,33 @@
 extends RefCounted
 ## The B-17G, from helijah's model (CC BY 4.0, see CREDITS.md), loaded from models/b17.
 ##
-## The download is one merged object split only by material, so nothing in it can move.
-## build() cuts the moving parts out at load time: every surface that could hold one is
-## split into connected pieces, and each piece is sorted by where it sits. Propeller
-## blades go to spinning hubs; turret housings and guns go to yaw/pitch pivots placed
-## so the guns point exactly where the gunner aims.
+## b17_parts.gltf is built from the original scene.gltf by tools/blender/build_parts.py.
+## That step cuts out the landing gear and control surfaces as named nodes with their
+## origins on their pivots (Gear_*, Ctl_*), and thins out the very dense engines.
+##
+## Turrets and propellers are still cut out here at load time: every surface that could
+## hold one is split into connected pieces, and each piece is sorted by where it sits.
+## Propeller blades go to spinning hubs; turret housings and guns go to yaw/pitch pivots
+## placed so the guns point exactly where the gunner aims.
 ##
 ## Aircraft space (game axes): -Z forward, +X right, +Y up, origin at the model's centre.
-## The source file's axes map as (x, y, z) = (by - 15.76, bz - 3.125, bx - 11.3).
+## In Blender's axes (nose at -X, up +Z) that is (x, y, z) = (by, bz, bx).
 
-const SRC := "res://models/b17/scene.gltf"
+const SRC := "res://models/b17/b17_parts.gltf"
+
+## Main gear: how far the leg swings forward to retract. Tuned with
+## tools/blender/pose_preview.py so the wheel tucks in with a third of it showing.
+const GEAR_SWING := deg_to_rad(58.0)
+const TAIL_RISE := 0.30
+## Control surfaces: input that drives each, full throw in radians, and the way its
+## trailing edge moves for positive input (+pitch nose up, +roll left wing down, +yaw left).
+const SURFACES := {
+	"Ctl_elevator_L": {"in": 0, "max": 0.35, "dir": Vector3.UP},
+	"Ctl_elevator_R": {"in": 0, "max": 0.35, "dir": Vector3.UP},
+	"Ctl_aileron_L": {"in": 1, "max": 0.26, "dir": Vector3.UP},
+	"Ctl_aileron_R": {"in": 1, "max": 0.26, "dir": Vector3.DOWN},
+	"Ctl_rudder": {"in": 2, "max": 0.35, "dir": Vector3.LEFT},
+}
 
 const ENG_X := [-6.5, -3.02, 3.02, 6.5]
 ## Engine positions, left to right, for damage smoke.
@@ -73,6 +90,8 @@ static func build(b: Node3D) -> Dictionary:
 	# part name -> list of [mesh arrays in aircraft space, material]
 	var pieces = {}
 	for mi in scene.find_children("*", "MeshInstance3D", true, false):
+		if mi.name.begins_with("Gear_") or mi.name.begins_with("Ctl_"):
+			continue   # already separate, posed by pose()
 		var mesh: Mesh = mi.mesh
 		var xf: Transform3D = to_b * mi.global_transform
 		var keep = ArrayMesh.new()
@@ -101,7 +120,107 @@ static func build(b: Node3D) -> Dictionary:
 					pieces[part].append([split[part], mat])
 		if changed:
 			mi.mesh = keep
-	return {"props": _props(b, pieces), "turrets": _turrets(b, pieces), "lights": _lights(b)}
+	return {"props": _props(b, pieces), "turrets": _turrets(b, pieces), "lights": _lights(b),
+		"gear": _gear(scene, to_b), "surfaces": _surfaces(scene, to_b)}
+
+
+# --- landing gear and control surfaces --------------------------------------------
+
+## A node that pose() moves, with its rest transform in aircraft space.
+static func _rig(scene: Node, to_b: Transform3D, name: String) -> Dictionary:
+	var n = scene.find_child(name, true, false) as Node3D
+	if n == null:
+		push_warning("B-17: no node " + name)
+		return {}
+	return {"node": n, "rest": to_b * n.global_transform, "parent": to_b * n.get_parent().global_transform}
+
+
+static func _gear(scene: Node, to_b: Transform3D) -> Dictionary:
+	var out = {}
+	for s in ["L", "R"]:
+		var leg = _rig(scene, to_b, "Gear_%s_leg" % s)
+		var drag = _rig(scene, to_b, "Gear_%s_drag" % s)
+		var link = _rig(scene, to_b, "Gear_%s_link" % s)
+		var knee = _rig(scene, to_b, "Gear_%s_knee" % s)
+		if leg.is_empty() or drag.is_empty() or link.is_empty() or knee.is_empty():
+			continue
+		out[s] = {"leg": leg, "drag": drag, "link": link, "knee": knee.rest.origin}
+	var tail = _rig(scene, to_b, "Gear_T")
+	if not tail.is_empty():
+		out["T"] = tail
+	return out
+
+
+static func _surfaces(scene: Node, to_b: Transform3D) -> Array:
+	var out = []
+	for name in SURFACES:
+		var r = _rig(scene, to_b, name)
+		if r.is_empty():
+			continue
+		# The hinge is the node's local X. Turning by +angle about it moves the
+		# trailing edge along axis x (centre - hinge); pick the sign that matches "dir".
+		var axis: Vector3 = r.rest.basis.x.normalized()
+		var mi = r.node as MeshInstance3D
+		var centre: Vector3 = r.rest * mi.get_aabb().get_center()
+		var sgn = signf(axis.cross(centre - r.rest.origin).dot(SURFACES[name].dir))
+		out.append({"node": mi, "local": mi.transform, "in": SURFACES[name].in, "k": SURFACES[name].max * sgn})
+	return out
+
+
+## Places the moving parts. gear: 0 down, 1 up. pitch/roll/yaw: -1..1 control inputs.
+static func pose(parts: Dictionary, gear: float, pitch: float, roll: float, yaw: float) -> void:
+	var inp = [pitch, roll, yaw]
+	for c in parts.get("surfaces", []):
+		c.node.transform = c.local * Transform3D(Basis(Vector3.RIGHT, inp[c.in] * c.k), Vector3.ZERO)
+	var g: Dictionary = parts.get("gear", {})
+	for s in ["L", "R"]:
+		if g.has(s):
+			_pose_main(g[s], gear)
+	if g.has("T"):
+		_place(g.T, Transform3D(Basis(), Vector3(0, TAIL_RISE * gear, 0)) * g.T.rest)
+
+
+## Main gear: the leg swings forward about its top pivot; the drag brace and link fold at
+## the knee, solved as a two-link chain in the side plane (z, y).
+static func _pose_main(r: Dictionary, gear: float) -> void:
+	var P: Vector3 = r.leg.rest.origin
+	var A: Vector3 = r.drag.rest.origin
+	var B: Vector3 = r.link.rest.origin
+	var K: Vector3 = r.knee
+	var p2 = Vector2(P.z, P.y)
+	var a2 = Vector2(A.z, A.y)
+	var b2 = Vector2(B.z, B.y)
+	var k2 = Vector2(K.z, K.y)
+	# Forward is -z, so swinging the wheel forward and up is a clockwise turn here.
+	var nb = p2 + (b2 - p2).rotated(-GEAR_SWING * gear)
+	var nk = _knee(a2, (k2 - a2).length(), nb, (k2 - b2).length())
+	# A counter-clockwise turn in (z, y) is a negative turn about +X.
+	_place(r.leg, _about(P, -((nb - p2).angle() - (b2 - p2).angle())) * r.leg.rest)
+	_place(r.drag, _about(A, -((nk - a2).angle() - (k2 - a2).angle())) * r.drag.rest)
+	var moved = Transform3D(Basis(), Vector3(0, nb.y - B.y, nb.x - B.z))
+	_place(r.link, moved * _about(B, -((nk - nb).angle() - (k2 - b2).angle())) * r.link.rest)
+
+
+## The higher of the two circle intersections, so the knee folds up into the nacelle.
+## At rest the linkage is locked nearly straight, so this joins the rest pose smoothly.
+static func _knee(a: Vector2, ra: float, b: Vector2, rb: float) -> Vector2:
+	var d = a.distance_to(b)
+	var t = (ra * ra - rb * rb + d * d) / (2.0 * d)
+	var h = sqrt(maxf(ra * ra - t * t, 0.0))
+	var m = a + (b - a) * (t / d)
+	var perp = Vector2(-(b - a).y, (b - a).x) / d
+	var c1 = m + perp * h
+	var c2 = m - perp * h
+	return c1 if c1.y > c2.y else c2
+
+
+## Rotation by `angle` about the aircraft's X axis through point p.
+static func _about(p: Vector3, angle: float) -> Transform3D:
+	return Transform3D(Basis(), p) * Transform3D(Basis(Vector3.RIGHT, angle), Vector3.ZERO) * Transform3D(Basis(), -p)
+
+
+static func _place(r: Dictionary, xf_b: Transform3D) -> void:
+	r.node.transform = r.parent.affine_inverse() * xf_b
 
 
 ## Bare aluminium rather than the file's flat white.

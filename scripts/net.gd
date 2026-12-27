@@ -258,6 +258,7 @@ func _place_bomber(a: Dictionary, b, k: float, extra: float) -> void:
 		q = q.slerp(sb[3], k)
 		spd = lerpf(spd, sb[4], k)
 		B.throttle = sb[5]
+	B.copy_controls(b.b if b != null else sa)
 	var bs = Basis(q)
 	var pos = Vector3(ax - g.ox, ay, az - g.oz) - bs.z * spd * extra * TICK
 	if _blend > 0.0:

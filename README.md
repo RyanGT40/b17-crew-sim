@@ -54,6 +54,11 @@ see [Testing](#testing).
   material, with no separate propellers or turrets. At load time the game splits it into
   connected pieces, sorts them by position, and mounts them on spinning hubs and aiming
   pivots. Muzzle positions and barrel directions are measured from the pieces.
+- **Retracting gear.** A Blender script rebuilds the model with the landing gear and
+  control surfaces as separate parts on their real pivots. The elevators are cut from the
+  tailplane along the model's own hinge line. The main gear swings forward into the
+  nacelles while its drag brace folds at the knee, solved as a two-link chain, leaving part
+  of the wheel exposed as on the real aircraft.
 - **Floating origin.** The world shifts every 2 km to keep the bomber near the origin, so
   positions stay precise on long flights. Positions cross the network as absolute
   coordinates, because each player's origin moves on its own schedule.
@@ -125,7 +130,8 @@ without lag compensation. The host logs `remote_hits=hits/shots`, and the client
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
 | `shaders/` | Ocean, islands and tracers |
-| `tools/` | Model viewer and a script that prints gun and propeller positions |
+| `tools/` | Model viewer, gun and propeller probe, and the gear and control-surface check |
+| `tools/blender/` | Builds `b17_parts.gltf` from the original model, plus preview renders |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
 

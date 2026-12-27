@@ -786,7 +786,7 @@ func _physics_process(dt: float) -> void:
 		if net.predicting():
 			net.pilot_tick(local_pilot_input())
 		else:
-			bomber.spin_props(dt)
+			bomber.animate(dt)
 		net.client_tick()
 	if started and not dead:
 		if mode == "walk":

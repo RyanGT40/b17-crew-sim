@@ -11,6 +11,10 @@ var hp := 100.0
 var eng := [100.0, 100.0, 100.0, 100.0]
 var ap_alt := 2400.0
 var vel := Vector3.ZERO
+## Landing gear: 0 down, 1 up. It moves toward gear_up at GEAR_TIME per full travel.
+var gear := 0.0
+var gear_up := true
+const GEAR_TIME := 9.0
 var parts := {}
 var _ip := 0.0
 var _ir := 0.0
@@ -31,6 +35,8 @@ func reset() -> void:
 	hp = 100.0
 	eng = [100.0, 100.0, 100.0, 100.0]
 	ap_alt = 2400.0
+	gear = 0.0   # just took off: the gear comes up as the climb starts
+	gear_up = true
 	if is_inside_tree():
 		reset_physics_interpolation()
 
@@ -51,7 +57,7 @@ func step(dt: float, inp: Vector4, manual: bool, orbit := false, props := true) 
 
 ## Full flight state, with X/Z as absolute (64-bit) world coordinates.
 func pack_state(ox: float, oz: float) -> Array:
-	return [ox + position.x, position.y, oz + position.z, basis.get_rotation_quaternion(), speed, throttle, _ip, _ir, _iy, _t]
+	return [ox + position.x, position.y, oz + position.z, basis.get_rotation_quaternion(), speed, throttle, _ip, _ir, _iy, _t, gear]
 
 
 func unpack_state(s: Array, ox: float, oz: float) -> void:
@@ -63,7 +69,16 @@ func unpack_state(s: Array, ox: float, oz: float) -> void:
 	_ir = s[7]
 	_iy = s[8]
 	_t = s[9]
+	gear = s[10]
 	vel = -basis.z * speed
+
+
+## Interpolating clients: control positions and gear from a snapshot, for drawing.
+func copy_controls(s: Array) -> void:
+	_ip = s[6]
+	_ir = s[7]
+	_iy = s[8]
+	gear = s[10]
 
 
 ## input: x = pitch (+ nose up), y = yaw (+ left), z = roll (+ left wing down).
@@ -84,6 +99,7 @@ func fly(dt: float, input: Vector3, manual: bool, orbit: bool, props := true) ->
 	_ir += (ro - _ir) * k
 	_iy += (ya - _iy) * k
 	_t += dt
+	gear = move_toward(gear, 1.0 if gear_up else 0.0, dt / GEAR_TIME)
 	var turb = sin(_t * 1.1) * 0.004 + sin(_t * 3.7) * 0.003
 	# Heavy aircraft: slow rates; bank feeds a coordinated turn.
 	var e = Vector3((_ip * 0.42 + turb) * dt, (_iy * 0.22 + right.y * 0.5) * dt, _ir * 0.8 * dt)
@@ -96,13 +112,15 @@ func fly(dt: float, input: Vector3, manual: bool, orbit: bool, props := true) ->
 	if speed < 70.0:
 		position.y -= (70.0 - speed) * 0.25 * dt
 	if props:
-		spin_props(dt)
+		animate(dt)
 
 
-func spin_props(dt: float) -> void:
+## Moves what can be seen moving: propellers, control surfaces, landing gear.
+func animate(dt: float) -> void:
 	for i in 4:
 		if eng[i] > 0:
 			parts.props[i].rotation.z += dt * (28.0 + throttle * 14.0)
+	Model.pose(parts, gear, _ip, _ir, _iy)
 
 
 # --- turrets ---------------------------------------------------------------------

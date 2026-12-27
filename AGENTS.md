@@ -25,13 +25,14 @@ Working:
 - Walking the full length of the fuselage
 - Co-op multiplayer over ENet, with prediction, interpolation and lag compensation
 - The B-17G model, with spinning propellers and guns that aim
+- Moving landing gear and control surfaces. The gear is down at spawn and folds up over
+  9 s; the ailerons, elevators and rudder follow the pilot's inputs (`b17_model.gd`, `pose()`)
 
 Not done, or weak:
 
 - No packaged build or GitHub release
 - No automated tests or CI. The checks are the scripted runs described below.
 - The interior behind the cockpit is a bare shell, and textures are low resolution
-- The landing gear stays down in flight, because the model comes that way
 - Internet play needs UDP port 24829 forwarded
 - Fighter AI and the damage model are basic
 - Two real computers have never been tested together
@@ -45,6 +46,8 @@ Not done, or weak:
 4. Added the fixed 60 Hz tick and lag compensation
 5. Switched from the code-built B-29 to helijah's free B-17G model
 6. Published to GitHub, with the README written as a case study
+7. Blender pipeline (`tools/blender/`): the model is rebuilt into `b17_parts.gltf` with
+   the gear and control surfaces as separate parts on their pivots, and lighter engines
 
 ## Next steps
 
@@ -84,11 +87,41 @@ godot --path . -- --tour=lagclient --join=127.0.0.1 --lag=100
 
 # Where did the guns and propellers end up?
 godot --headless --path . -s res://tools/probe.gd
+
+# Gear and control surfaces: prints which way each moves, saves close-ups to _shots/
+godot --path . -s res://tools/parts_check.gd
 ```
+
+### Rebuilding the model
+
+The game loads `models/b17/b17_parts.gltf`, which is built from the untouched original
+`scene.gltf` with Blender 5.3 (the scripts need no add-ons):
+
+```
+DECIMATE=0.25 blender -b -P tools/blender/build_parts.py -- models/b17/scene.gltf models/b17/b17_parts.gltf
+godot --headless --path . --import
+```
+
+The output shares `models/b17/textures/` with the original rather than copying it.
+Other scripts in `tools/blender/`: `inspect_model.py` lists objects and materials,
+`dump_pieces.py` lists every connected piece with its bounds (how the parts were found),
+`render_views.py` renders previews from fixed cameras (`COLOR=RANDOM` colours each object),
+and `pose_preview.py` poses the gear and surfaces before a render. Rendering works
+without a GPU.
 
 After any change, run the solo tour and look at the screenshots, because most mistakes here
 are visual. After touching `net.gd`, `combat.gd` or the stations, run the lag test too. On
 the B-17 it last gave 26 kills, 130 hits from 313 remote shots, and `corr=0.000`.
+After the gear change, three runs gave 23 to 27 kills and 117 to 135 hits from 295 to 348
+shots. The original code over three runs on the same machine gave 26 to 28 kills.
+
+In both versions the client jumps about 30 m when it takes the pilot seat (known, below).
+With the new model, a second correction of about 2 m follows a second later. The cause is
+in `net.gd`, `host_pilot_inputs()`: right after the seat change one pilot input arrives
+late, and the host repeats the previous one. The original code does the same, but there
+the late input falls while the input is still constant. The new model loads at a different
+speed, which shifts it onto the tick where the scripted roll begins. A small input buffer
+on the host would fix both versions.
 
 A warning about leaked ObjectDB instances at exit is known and harmless so far.
 
@@ -96,9 +129,16 @@ A warning about leaked ObjectDB instances at exit is known and harmless so far.
 
 - **Axes.** In aircraft space, -Z is forward, +X is right and +Y is up. The model's source
   file maps as `(x, y, z) = (by - 15.76, bz - 3.125, bx - 11.3)`.
-- **Moving parts are found by position.** `b17_model.gd` sorts pieces by where they sit.
-  Another aircraft model needs new regions, gun mounts and hit volumes there, plus new
-  `STATIONS` and `SEGS` in `main.gd`.
+- **Moving parts are found by position.** `b17_model.gd` still sorts the propeller and
+  turret pieces by where they sit. The gear and control surfaces are found by their bounds
+  in `tools/blender/build_parts.py`, and the script stops if any is missing. Another
+  aircraft model needs new regions, gun mounts and hit volumes, plus new `STATIONS` and
+  `SEGS` in `main.gd`.
+- **Gear and control surface nodes** (`Gear_*`, `Ctl_*`) have their origins on their
+  pivots. For control surfaces, the local X axis is the hinge. The main gear folds as a
+  two-link chain (drag brace and link, meeting at `Gear_?_knee`). The same maths is in
+  `pose_preview.py` and `b17_model.gd`, so change both together.
+- **The bomber's state array** (`pack_state`) now ends with `gear`, at index 10.
 - **The model parks its turrets facing aft.** That is how the file is made, not a bug. The
   game turns them when it runs.
 - **The tail gunner's sight sits behind an interior wall** on purpose. The model has no rear

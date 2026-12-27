@@ -7,6 +7,10 @@ This work is based on "Boeing B-17 Flying Fortress"
 by helijah (https://sketchfab.com/helijah), licensed under CC-BY-4.0
 (http://creativecommons.org/licenses/by/4.0/).
 
-Changes: at load time the game splits the model's propellers, gun mounts and turret
-housings into separate moving parts, and makes the bare-metal skin more metallic. The
-original files are in `models/b17/`, unchanged, with the author's `license.txt`.
+Changes: `models/b17/b17_parts.gltf` is a modified copy, made by
+`tools/blender/build_parts.py`. It separates the landing gear, ailerons, elevators and
+rudder into moving parts (the elevators are cut from the tailplane along the model's own
+hinge line) and reduces the radial engines to a quarter of their triangles. At load time
+the game also splits the propellers, gun mounts and turret housings into moving parts,
+and makes the bare-metal skin more metallic. The original files are in `models/b17/`
+(`scene.gltf`, `scene.bin`, `textures/`), unchanged, with the author's `license.txt`.

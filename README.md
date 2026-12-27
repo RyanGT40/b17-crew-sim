@@ -129,6 +129,8 @@ without lag compensation. The host logs `remote_hits=hits/shots`, and the client
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
 
+[AGENTS.md](AGENTS.md) records the project's current status, pitfalls and next steps.
+
 ## Known limits and next steps
 
 - Behind the cockpit, the aircraft's interior is a bare shell, and its textures are low

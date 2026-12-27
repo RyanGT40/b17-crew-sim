@@ -400,10 +400,10 @@ func _build_menus(layer: CanvasLayer) -> void:
 		vb.add_child(t)
 		return [root, vb]
 
-	var r = make_card.call("Superfortress")
+	var r = make_card.call("B-17 Crew Sim")
 	intro = r[0]
 	var vb: VBoxContainer = r[1]
-	vb.add_child(label.call("Fly the B-29, then leave the seat and walk the length of the aircraft to man its remote-controlled turrets. Up to six players share one bomber: one flies, the rest walk back to the guns.", 17))
+	vb.add_child(label.call("Fly the B-17, then leave the seat and walk the length of the aircraft to man its guns. Up to six players share one bomber: one flies, the rest walk back to the guns.", 17))
 	var row = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	row.add_child(button.call("Fly solo", true, func(): start_game()))
@@ -463,7 +463,7 @@ func start_game() -> void:
 	cur = 0
 	mode = "pilot"
 	view = "chase"
-	msg("Climbing out over the Pacific", 2.5)
+	msg("Climbing out over the islands", 2.5)
 
 
 func on_connected() -> void:
@@ -1002,8 +1002,7 @@ func zone_text() -> String:
 	elif mode == "pilot":
 		t = "Chase camera" if view == "chase" else "Cockpit view"
 	else:
-		var n = turrets_of(cur).size()
-		t = "Remote turret sight · %d turret%s" % [n, "" if n == 1 else "s"]
+		t = "Gun sight"
 	if net.online():
 		t += " · crew of %d" % (avatars.size() + 1)
 	if combat.alive_count() == 0 and combat.kills == 0 and combat.spawn_t > 0 and net.is_host():

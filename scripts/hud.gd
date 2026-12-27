@@ -77,7 +77,7 @@ func _draw_crew_panel() -> void:
 	var mc = mp.call(150 + me.x * 8, 70 - me.y * 8)
 	draw_circle(mc, 5.5, Color(0.07, 0.07, 0.07))
 	draw_circle(mc, 4.2, WHITE)
-	_text(Vector2(28, 180), "Red: free station · grey: crewmate · blue: crewmates", 12, DIM)
+	_text(Vector2(28, 180), "Red: free station · grey: taken · blue: crewmates", 12, DIM)
 
 
 func _row(x: float, y: float, w: float, label: String, value: String) -> void:

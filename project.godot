@@ -3,8 +3,8 @@ config_version=5
 
 [application]
 
-config/name="Superfortress"
-config/description="B-29 crew game: fly, walk the cabin, man the remote turrets."
+config/name="B-17 Crew Sim"
+config/description="B-17 crew game: fly the bomber, walk through it, man its guns."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 

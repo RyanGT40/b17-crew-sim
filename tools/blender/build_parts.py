@@ -22,6 +22,7 @@
 # Blender axes: nose at -X, left wing at -Y, up +Z. Game aircraft space is
 # (x, y, z) = (blender y, blender z, blender x).
 import json
+import math
 import os
 import sys
 
@@ -201,6 +202,47 @@ expected = {f"Gear_{s}_{p}" for s in "LR" for p in ("leg", "drag", "link")} | {"
 missing = expected - set(objs)
 if missing:
     raise SystemExit(f"missing parts: {sorted(missing)}")
+
+
+# --- dimensional corrections ------------------------------------------------------------
+# Measured against published B-17G figures with tools/blender/measure.py. Applied before
+# the pivots are found, so the gear rig and hinge lines follow.
+IN, FT = 0.0254, 0.3048
+
+
+def move_verts(ob, fn):
+    for v in ob.data.vertices:
+        v.co = fn(v.co.copy())
+    ob.data.update()
+
+
+# Tail wheel: 26 in diameter (the model's is 0.55 m). Scaled about its axle.
+t = objs["Gear_T"]
+tc = sum((v.co for v in t.data.vertices), Vector()) / len(t.data.vertices)
+dia = max(v.co.z for v in t.data.vertices) - min(v.co.z for v in t.data.vertices)
+k_t = 26 * IN / dia
+move_verts(t, lambda c: tc + (c - tc) * k_t)
+# Horizontal tail: 43 ft span (the model's is 12.83 m). Stretched outboard of the root, so
+# the root stays where it meets the fuselage.
+tail_parts = [o for o in meshes if o.name.startswith("tailplane_")] + [objs["Ctl_elevator_L"], objs["Ctl_elevator_R"]]
+root = min(abs(v.co.y) for o in tail_parts for v in o.data.vertices)
+half = max(abs(v.co.y) for o in tail_parts for v in o.data.vertices)
+k_s = (43 * FT / 2 - root) / (half - root)
+for o in tail_parts:
+    move_verts(o, lambda c: Vector((c.x, math.copysign(root + (abs(c.y) - root) * k_s, c.y), c.z)))
+# Main gear track: 21 ft 1.52 in between tyre centres (the model's is 6.31 m). Each
+# leg moves outboard; it stays within its nacelle.
+legs = {s: [objs[f"Gear_{s}_{p}"] for p in ("leg", "drag", "link")] for s in "LR"}
+# tyre width from its lower half, below the strut's end (z -2.52)
+tyre_y = {s: [abs(v.co.y) for v in objs[f"Gear_{s}_leg"].data.vertices if v.co.z < -2.6] for s in "LR"}
+track = sum((min(y) + max(y)) / 2 for y in tyre_y.values())
+shift = (21 * FT + 1.52 * IN - track) / 2
+for s, side in (("L", -1.0), ("R", 1.0)):
+    for o in legs[s]:
+        move_verts(o, lambda c: c + Vector((0.0, side * shift, 0.0)))
+CORRECTIONS = {"tail_wheel_scale": round(k_t, 4), "stabilizer_stretch": round(k_s, 4),
+               "track_shift_each_side_m": round(shift, 4)}
+print("CORRECTIONS " + json.dumps(CORRECTIONS))
 
 
 def verts(ob):

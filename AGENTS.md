@@ -55,6 +55,10 @@ Not done, or weak:
    the gear and control surfaces as separate parts on their pivots, and lighter engines
 8. Interior props generated from primitives by `tools/blender/build_interior.py`, fitted
    to the hull by raycasts. The waist deck was raised to sit on them
+9. Checked against published B-17G dimensions (`tools/blender/measure.py`). Corrected the
+   tail wheel (0.55 to 0.66 m), the horizontal tail span (12.83 to 13.11 m) and the main
+   wheel track (6.30 to 6.44 m). Everything else measured is within 0.5% or 0.3°, except
+   as noted under "Checked against" below
 
 ## Next steps
 
@@ -117,6 +121,24 @@ fails. It requires that no prop vertex sits outside the hull, that every corrido
 down the cabin works, and that no station or exit spot is inside a prop. Add any new prop
 there, through `box`/`cyl`, and wrap it in `solid(...)` if it reaches into a corridor.
 `hull_profile.py` prints the hull's cross-section along the fuselage.
+
+### Checked against published dimensions
+
+`blender -b -P tools/blender/measure.py -- models/b17/b17_parts.gltf` prints the model
+next to the USAF Standard Aircraft Characteristics and the Boeing specification figures.
+The dimensional corrections live in `build_parts.py`. Known differences left in place:
+
+- **Height, tail down:** 6.19 m against 5.82 m. The model's gear hangs fully extended,
+  as in flight. The published figure is measured on the ground with the shock struts
+  compressed.
+- **Engines** are about 7% under the R-1820's 55.1 in diameter. They are hidden inside
+  the cowlings.
+- **Wing root chord:** about +3% when extrapolated from the outer panel. The published
+  root chord, tip chord and area figures don't agree with each other closely enough to
+  correct against.
+
+The Wikimedia three-view drawing (Kaboldy, CC BY-SA) is not a good reference. Its length is
+75% of its span, where the real aircraft's is 72%.
 
 The output shares `models/b17/textures/` with the original rather than copying it.
 Other scripts in `tools/blender/`: `inspect_model.py` lists objects and materials,

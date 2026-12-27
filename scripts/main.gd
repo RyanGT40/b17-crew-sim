@@ -1,0 +1,1242 @@
+extends Node3D
+## Game root: world, camera, input, crew stations, avatars and game flow.
+## Networking lives in net.gd (child node "Net"); this script calls into it.
+##
+## The simulation runs in _physics_process at a fixed 60 ticks a second. Godot's physics
+## interpolation draws moving nodes smoothly between ticks; the camera, ocean, clouds and
+## tracers are placed every frame in _process from the interpolated bomber.
+##
+## Command-line options (after `--`):
+##   --tour, --tour=host, --tour=client   scripted runs that save screenshots to _shots/
+##   --join=ADDRESS                       join address for the client tour (default 127.0.0.1)
+##   --name=NAME                          crew name shown above your head
+##   --lag=MS                             delay every incoming network message (testing)
+##   --norewind                           turn off lag compensation (testing)
+
+const Geo = preload("res://scripts/geo.gd")
+const Model = preload("res://scripts/b17_model.gd")
+const BomberScript = preload("res://scripts/bomber.gd")
+const CrewScript = preload("res://scripts/crew.gd")
+const CombatScript = preload("res://scripts/combat.gd")
+const FxScript = preload("res://scripts/fx.gd")
+const HudScript = preload("res://scripts/hud.gd")
+const NetScript = preload("res://scripts/net.gd")
+
+## The interior proxy sits here, far below the ocean, where nothing else has collision.
+const PROXY_ORIGIN := Vector3(0, -6000, 0)
+const CLOUD_BOX := 9000.0
+
+## Crew stations of the B-17G. x/z: where you stand to take it; exit: where you stand
+## after leaving; cam: sight position in aircraft space; yaw/pitch limits: the gun's arc.
+var STATIONS = [
+	{"name": "Pilot seat", "x": -0.42, "z": -7.1, "exit": Vector2(0.1, -6.6), "cam": Vector3(-0.42, 0.95, -7.0)},
+	{"name": "Bombardier & chin turret", "x": 0.0, "z": -10.2, "exit": Vector2(0.0, -9.9), "cam": Vector3(0, -0.05, -10.6), "yaw": 0.0, "yaw_r": 1.5, "pmin": -1.2, "pmax": 0.45, "bomb": true},
+	{"name": "Top turret", "x": 0.0, "z": -6.0, "exit": Vector2(0.3, -6.3), "cam": Vector3(0, 1.35, -6.0), "yaw": 0.0, "yaw_r": 99.0, "pmin": -0.05, "pmax": 1.45},
+	{"name": "Ball turret", "x": 0.0, "z": -0.2, "exit": Vector2(0.0, 0.5), "cam": Vector3(0, -1.6, -0.17), "yaw": 0.0, "yaw_r": 99.0, "pmin": -1.55, "pmax": 0.05},
+	{"name": "Left waist gunner", "x": -0.55, "z": 2.7, "exit": Vector2(-0.4, 2.7), "cam": Vector3(-0.78, 0.32, 2.62), "yaw": PI / 2, "yaw_r": 1.1, "pmin": -1.0, "pmax": 0.9},
+	{"name": "Right waist gunner", "x": 0.55, "z": 2.7, "exit": Vector2(0.4, 2.7), "cam": Vector3(0.78, 0.32, 2.62), "yaw": -PI / 2, "yaw_r": 1.1, "pmin": -1.0, "pmax": 0.9},
+	{"name": "Tail gunner", "x": 0.0, "z": 10.2, "exit": Vector2(0.0, 10.0), "cam": Vector3(0, 0.26, 11.4), "yaw": PI, "yaw_r": 0.55, "pmin": -0.6, "pmax": 0.6},
+]
+
+## Which station fires each gun mount. On the B-17 every gun is manned directly.
+const TURRET_ORDER := {"chin": [1], "top": [2], "ball": [3], "waistL": [4], "waistR": [5], "tail": [6]}
+
+## Walkable cabin, nose to tail: [z0, z1, floor_y0, floor_y1, half_width, ceiling].
+## Measured from the model's interior.
+var SEGS = [
+	[-10.9, -9.4, -1.01, -1.01, 0.72, 0.6],     # nose: bombardier and navigator
+	[-9.4, -8.4, -1.01, -0.07, 0.4, 0.78],      # crawlway up to the flight deck
+	[-8.4, -5.9, -0.07, -0.31, 0.75, 1.2],      # flight deck and top turret
+	[-5.9, -4.1, -0.31, -0.11, 0.3, 1.2],       # catwalk through the bomb bay
+	[-4.1, -1.6, -0.11, -0.11, 0.68, 1.15],     # radio room
+	[-1.6, -0.6, -0.11, -1.24, 0.68, 0.95],     # step down into the waist
+	[-0.6, 3.6, -1.24, -1.0, 0.95, 0.75],       # waist, ball turret, waist guns
+	[3.6, 7.4, -1.0, -0.67, 0.72, 0.5],         # rear waist
+	[7.4, 8.2, -0.67, -0.18, 0.36, 0.98],       # step up to the tail
+	[8.2, 10.6, -0.18, -0.18, 0.33, 0.98],      # tail crawlway
+]
+
+var bomber
+var crew
+var combat
+var fx
+var hud
+var net
+var cam: Camera3D
+var proxy: Node3D
+var ocean: MeshInstance3D
+var ocean_mat: ShaderMaterial
+var clouds: MultiMesh
+var cloud_pos = []
+var cloud_size = []
+
+var started := false
+var dead := false
+var mode := "walk"      # pilot | walk | gun   (what this player is doing)
+var view := "chase"     # chase | cockpit (pilot only)
+var cur := 0            # this player's station when not walking
+var near := -1
+var zone := ""
+var my_name := "Crew"
+
+## Shared crew-station state (the host owns `owners`; aim/fire come from each gunner).
+var owners = [0, 0, 0, 0, 0, 0, 0]
+var st_aim = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
+var st_fire = [false, false, false, false, false, false, false]
+var _fire_t = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var _aim_t := 0.0
+var avatars = {}
+
+var aim_yaw := 0.0
+var aim_pitch := 0.0
+var cl_yaw := 0.0
+var cl_pitch := 0.0
+var orb_yaw := 0.0
+var orb_pitch := 0.12
+var chase_d := 48.0
+var dragging := false
+var firing := false
+var zoom := false
+var shake := 0.0
+var ammo = [0, 1500, 1500, 1500, 1500, 1500, 1500]
+var msg_text := ""
+var msg_t := 0.0
+var ox := 0.0
+var oz := 0.0
+
+var intro: Control
+var status: Label
+var ip_edit: LineEdit
+var over: Control
+var over_text: Label
+var over_btn: Button
+
+var _eng_pb: AudioStreamGeneratorPlayback
+var _gun: AudioStreamPlayer
+var _phase = [0.0, 0.0, 0.0, 0.0]
+var _lp := 0.0
+
+var tour := ""
+var _tour_t := 0.0
+var _tour_i := 0
+var _tour_walk := false
+var _tour_log := 0.0
+var _tour_input := Vector4.ZERO
+var _tour_spawn := false
+var _tour_aim := false
+var _tour_pick := 0.0
+var _force_chase := false
+var _crew_prev := Vector3.ZERO
+var _eye_prev := 0.0
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a == "--tour":
+			tour = "solo"
+		elif a.begins_with("--tour="):
+			tour = a.substr(7)
+		elif a.begins_with("--name="):
+			my_name = a.substr(7)
+	net = NetScript.new()
+	net.name = "Net"
+	net.g = self
+	add_child(net)
+	_build_world()
+	bomber = BomberScript.new()
+	add_child(bomber)
+	fx = FxScript.new()
+	add_child(fx)
+	combat = CombatScript.new()
+	combat.g = self
+	add_child(combat)
+	_build_proxy()
+	cam = Camera3D.new()
+	cam.near = 0.05
+	cam.far = 42000.0
+	cam.fov = 58.0
+	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF   # placed every frame
+	add_child(cam)
+	cam.make_current()
+	var layer = CanvasLayer.new()
+	add_child(layer)
+	hud = HudScript.new()
+	hud.g = self
+	hud.visible = false
+	layer.add_child(hud)
+	_build_menus(layer)
+	_audio_setup()
+	if tour != "":
+		intro.get_child(0).position.y = 110
+
+
+# --- world -----------------------------------------------------------------------
+
+func _build_world() -> void:
+	var env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky = Sky.new()
+	var sm = ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color("2a5fa8")
+	sm.sky_horizon_color = Color("bcd6ea")
+	sm.ground_horizon_color = Color("a9c6dc")
+	sm.ground_bottom_color = Color("2d5577")
+	sky.sky_material = sm
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	env.glow_hdr_threshold = 1.3
+	env.fog_enabled = true
+	env.fog_light_color = Color("b9d3e8")
+	env.fog_density = 0.00006
+	env.fog_aerial_perspective = 0.6
+	env.ssao_enabled = true
+	var we = WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var sun = DirectionalLight3D.new()
+	sun.rotation = Vector3(deg_to_rad(-48), deg_to_rad(-35), 0)
+	sun.light_energy = 1.3
+	sun.light_color = Color("fff1d8")
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 160.0
+	add_child(sun)
+
+	var pm = PlaneMesh.new()
+	pm.size = Vector2(90000, 90000)
+	ocean = MeshInstance3D.new()
+	ocean.mesh = pm
+	ocean_mat = ShaderMaterial.new()
+	ocean_mat.shader = load("res://shaders/ocean.gdshader")
+	ocean_mat.set_shader_parameter("islands", _noise(1024, 0.004, 5, 11, false))
+	ocean_mat.set_shader_parameter("detail", _noise(512, 0.02, 4, 5, false))
+	ocean_mat.set_shader_parameter("waves", _noise(512, 0.03, 3, 9, true))
+	ocean.material_override = ocean_mat
+	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ocean.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(ocean)
+
+	clouds = MultiMesh.new()
+	clouds.transform_format = MultiMesh.TRANSFORM_3D
+	clouds.use_colors = true
+	clouds.instance_count = 90
+	var q = QuadMesh.new()
+	var cm = StandardMaterial3D.new()
+	cm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cm.vertex_color_use_as_albedo = true
+	cm.albedo_texture = Geo.soft_texture(128, 16, 3, true)
+	cm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	q.material = cm
+	clouds.mesh = q
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 42   # same sky for every player
+	for i in 90:
+		cloud_pos.append(Vector3(rng.randf_range(-CLOUD_BOX, CLOUD_BOX), rng.randf_range(900, 3400), rng.randf_range(-CLOUD_BOX, CLOUD_BOX)))
+		var s = rng.randf_range(500, 1600)
+		cloud_size.append(Vector2(s * 1.9, s))
+		clouds.set_instance_color(i, Color(1, 1, 1, 0.92))
+	var cmi = MultiMeshInstance3D.new()
+	cmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	cmi.multimesh = clouds
+	cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cmi.custom_aabb = AABB(Vector3(-1e5, -1e5, -1e5), Vector3(2e5, 2e5, 2e5))
+	add_child(cmi)
+
+
+func _noise(size: int, freq: float, octaves: int, seed_value: int, normal: bool) -> NoiseTexture2D:
+	var n = FastNoiseLite.new()
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = freq
+	n.fractal_octaves = octaves
+	n.seed = seed_value
+	var t = NoiseTexture2D.new()
+	t.width = size
+	t.height = size
+	t.seamless = true
+	t.as_normal_map = normal
+	if normal:
+		t.bump_strength = 4.0
+	t.generate_mipmaps = true
+	t.noise = n
+	return t
+
+
+func _build_proxy() -> void:
+	proxy = Node3D.new()
+	proxy.position = PROXY_ORIGIN
+	add_child(proxy)
+	var body = StaticBody3D.new()
+	body.collision_layer = 2
+	body.collision_mask = 0
+	proxy.add_child(body)
+	for s in SEGS:
+		var dz = s[1] - s[0]
+		var dy = s[3] - s[2]
+		var zm = (s[0] + s[1]) / 2.0
+		var ym = (s[2] + s[3]) / 2.0
+		var hw = s[4]
+		var th = 0.2 if absf(dy) > 0.01 else 1.0
+		var rb = Basis(Vector3.RIGHT, -atan2(dy, dz))
+		# Floor (thin and tilted on ramps), very thick walls and ceiling so nothing leaks between segments.
+		_cbox(body, Vector3(2 * hw + 6, th, sqrt(dz * dz + dy * dy)), Transform3D(rb, Vector3(0, ym, zm) - rb.y * th / 2))
+		for side in [-1.0, 1.0]:
+			_cbox(body, Vector3(3, 6, dz), Transform3D(Basis(), Vector3(side * (hw + 1.5), ym + 1.0, zm)))
+		_cbox(body, Vector3(2 * hw + 6, 2, dz), Transform3D(Basis(), Vector3(0, s[5] + 1.0, zm)))
+	_cbox(body, Vector3(10, 10, 2), Transform3D(Basis(), Vector3(0, 0, SEGS[0][0] - 1.0)))
+	_cbox(body, Vector3(10, 10, 2), Transform3D(Basis(), Vector3(0, 0, SEGS[SEGS.size() - 1][1] + 1.0)))
+	crew = CrewScript.new()
+	proxy.add_child(crew)
+	_place_at(STATIONS[0].exit, PI)
+
+
+func _place_at(p: Vector2, facing: float) -> void:
+	crew.place(Vector3(p.x, floor_at(p.y) + 0.45, p.y), facing)
+
+
+func _cbox(body: StaticBody3D, size: Vector3, xf: Transform3D) -> void:
+	var cs = CollisionShape3D.new()
+	var bs = BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	cs.transform = xf
+	body.add_child(cs)
+
+
+func _seg(z: float) -> Array:
+	for s in SEGS:
+		if z >= s[0] and z < s[1]:
+			return s
+	return SEGS[0] if z < SEGS[0][0] else SEGS[SEGS.size() - 1]
+
+
+func floor_at(z: float) -> float:
+	var s = _seg(z)
+	return lerpf(s[2], s[3], clampf((z - s[0]) / (s[1] - s[0]), 0, 1))
+
+
+func ceiling_at(z: float) -> float:
+	return _seg(z)[5]
+
+
+func zone_at(z: float) -> String:
+	if z < -9.4:
+		return "Nose: bombardier and navigator"
+	if z < -5.9:
+		return "Flight deck"
+	if z < -4.1:
+		return "Bomb bay catwalk"
+	if z < -1.6:
+		return "Radio room"
+	if z < 7.4:
+		return "Waist"
+	return "Tail"
+
+
+# --- menus -----------------------------------------------------------------------
+
+func _build_menus(layer: CanvasLayer) -> void:
+	var title_font = SystemFont.new()
+	title_font.font_names = PackedStringArray(["Bahnschrift", "Segoe UI", "Arial"])
+	title_font.font_weight = 700
+	var ink = Color("15181b")
+	var card = StyleBoxFlat.new()
+	card.bg_color = Color("e4e7ea")
+	card.border_color = Color("1f3b66")
+	card.border_width_top = 6
+	card.set_content_margin_all(30)
+	card.set_corner_radius_all(4)
+
+	var button = func(text: String, primary: bool, on_press: Callable) -> Button:
+		var sb = StyleBoxFlat.new()
+		sb.bg_color = Color("b8322a") if primary else Color("1f3b66")
+		sb.set_content_margin_all(12)
+		sb.set_corner_radius_all(3)
+		var sh = sb.duplicate()
+		sh.bg_color = sb.bg_color.lightened(0.12)
+		var b = Button.new()
+		b.text = text
+		b.add_theme_font_override("font", title_font)
+		b.add_theme_font_size_override("font_size", 20)
+		for k in ["normal", "hover", "pressed", "focus"]:
+			b.add_theme_stylebox_override(k, sb if k == "normal" else sh)
+		b.add_theme_color_override("font_color", Color.WHITE)
+		b.add_theme_color_override("font_hover_color", Color.WHITE)
+		b.add_theme_color_override("font_pressed_color", Color.WHITE)
+		b.add_theme_color_override("font_focus_color", Color.WHITE)
+		b.pressed.connect(on_press)
+		return b
+
+	var label = func(text: String, size: int) -> Label:
+		var l = Label.new()
+		l.text = text
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size = Vector2(430, 0)
+		l.add_theme_font_size_override("font_size", size)
+		l.add_theme_color_override("font_color", ink)
+		return l
+
+	var make_card = func(title: String) -> Array:
+		var root = Control.new()
+		root.set_anchors_preset(Control.PRESET_FULL_RECT)
+		root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		layer.add_child(root)
+		var pc = PanelContainer.new()
+		pc.add_theme_stylebox_override("panel", card)
+		pc.position = Vector2(64, 150)
+		root.add_child(pc)
+		var vb = VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 14)
+		pc.add_child(vb)
+		var t = Label.new()
+		t.text = title
+		t.add_theme_font_override("font", title_font)
+		t.add_theme_font_size_override("font_size", 54)
+		t.add_theme_color_override("font_color", Color("1f3b66"))
+		vb.add_child(t)
+		return [root, vb]
+
+	var r = make_card.call("Superfortress")
+	intro = r[0]
+	var vb: VBoxContainer = r[1]
+	vb.add_child(label.call("Fly the B-29, then leave the seat and walk the length of the aircraft to man its remote-controlled turrets. Up to six players share one bomber: one flies, the rest walk back to the guns.", 17))
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.add_child(button.call("Fly solo", true, func(): start_game()))
+	row.add_child(button.call("Host a crew", false, _on_host))
+	vb.add_child(row)
+	var jrow = HBoxContainer.new()
+	jrow.add_theme_constant_override("separation", 10)
+	ip_edit = LineEdit.new()
+	ip_edit.text = "127.0.0.1"
+	ip_edit.placeholder_text = "Host's IP address"
+	ip_edit.custom_minimum_size = Vector2(220, 44)
+	ip_edit.add_theme_font_size_override("font_size", 17)
+	jrow.add_child(ip_edit)
+	jrow.add_child(button.call("Join a crew", false, _on_join))
+	vb.add_child(jrow)
+	status = label.call("Hosting uses UDP port %d. On a home network, players join with the host's local IP address; over the internet the host must forward that port." % net.PORT, 14)
+	vb.add_child(status)
+
+	r = make_card.call("Aircraft lost")
+	over = r[0]
+	over_text = label.call("", 17)
+	r[1].add_child(over_text)
+	over_btn = button.call("Fly again", true, func(): net.restart())
+	over_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	r[1].add_child(over_btn)
+	over.visible = false
+
+
+func _on_host() -> void:
+	var err = net.host()
+	if err != "":
+		status.text = err
+		return
+	start_game()
+	msg("Hosting · crewmates can join on port %d" % net.PORT, 4.0)
+
+
+func _on_join() -> void:
+	var addr = ip_edit.text.strip_edges()
+	if addr == "":
+		status.text = "Type the host's IP address first."
+		return
+	var err = net.join(addr)
+	status.text = err if err != "" else "Connecting to %s…" % addr
+
+
+## Solo or host: start in the pilot seat.
+func start_game() -> void:
+	started = true
+	dead = false
+	intro.visible = false
+	hud.visible = true
+	orb_yaw = 0.0
+	orb_pitch = 0.12
+	bomber.ap_alt = bomber.position.y
+	owners = [net.me(), 0, 0, 0, 0, 0, 0]
+	cur = 0
+	mode = "pilot"
+	view = "chase"
+	msg("Climbing out over the Pacific", 2.5)
+
+
+func on_connected() -> void:
+	status.text = "Connected · boarding…"
+
+
+## Client: the host has accepted us. Start on foot behind the pilots.
+func join_game(is_dead: bool) -> void:
+	started = true
+	intro.visible = false
+	hud.visible = true
+	mode = "walk"
+	cur = 0
+	_place_at(STATIONS[0].exit, PI)
+	msg("You've joined the crew", 2.5)
+	if is_dead:
+		show_lost("The aircraft is down.", combat.kills)
+
+
+func on_net_lost(text: String) -> void:
+	net.leave()
+	for id in avatars.keys():
+		remove_avatar(id)
+	started = false
+	dead = false
+	combat.reset()
+	bomber.reset()
+	owners = [0, 0, 0, 0, 0, 0, 0]
+	st_fire = [false, false, false, false, false, false, false]
+	mode = "walk"
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.visible = false
+	over.visible = false
+	intro.visible = true
+	status.text = text
+
+
+func restart() -> void:
+	if net.is_host():
+		bomber.reset()
+	combat.reset()
+	ammo = [0, 1500, 1500, 1500, 1500, 1500, 1500]
+	dead = false
+	over.visible = false
+	hud.visible = true
+	msg("Back in the air", 2.0)
+
+
+func show_lost(text: String, kills: int) -> void:
+	dead = true
+	firing = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	over_text.text = text + "\nFighters downed: %d." % kills
+	if not net.is_host():
+		over_text.text += "\nWaiting for the host to fly again."
+	over_btn.visible = net.is_host()
+	over.visible = true
+
+
+# --- stations --------------------------------------------------------------------
+
+func take_station(i: int) -> void:
+	if not started or dead:
+		return
+	if owners[i] != 0 and owners[i] != net.me():
+		station_denied(i)
+		return
+	net.request_station(i)
+
+
+func station_denied(i: int) -> void:
+	msg("A crewmate is at the %s" % STATIONS[i].name.to_lower())
+
+
+## Called once the host has given us the station.
+func enter_station(i: int) -> void:
+	if mode == "gun":
+		st_fire[cur] = false
+	cur = i
+	var s = STATIONS[i]
+	if i == 0:
+		mode = "pilot"
+		view = "cockpit"
+		cl_yaw = 0.0
+		cl_pitch = 0.0
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		msg("You have the controls")
+	else:
+		mode = "gun"
+		aim_yaw = s.yaw
+		aim_pitch = clampf(0.08, s.pmin, s.pmax)
+		st_aim[i] = Vector2(aim_pitch, aim_yaw)
+		msg(s.name)
+
+
+func leave_station() -> void:
+	if mode == "walk":
+		return
+	if mode == "pilot":
+		msg("Autopilot engaged · holding %d m" % int(bomber.position.y))
+	if mode == "gun":
+		st_fire[cur] = false
+	mode = "walk"
+	net.release_station()
+	_place_at(STATIONS[cur].exit, PI if cur <= 2 else 0.0)
+
+
+func turret_station(id: String) -> int:
+	for s in TURRET_ORDER[id]:
+		if owners[s] != 0:
+			return s
+	return -1
+
+
+func turrets_of(s: int) -> Array:
+	var out = []
+	for id in TURRET_ORDER:
+		if turret_station(id) == s:
+			out.append(id)
+	return out
+
+
+# --- crew avatars ----------------------------------------------------------------
+
+func pack_crew() -> Array:
+	return [-1 if mode == "walk" else cur, crew.position.x, crew.position.y - 0.4, crew.eye, crew.position.z, crew.yaw, my_name]
+
+
+func update_avatar(id: int, s: Array) -> void:
+	if not avatars.has(id):
+		avatars[id] = _make_avatar()
+	var a = avatars[id]
+	a.label.text = s[6]
+	var st: int = s[0]
+	if st < 0:
+		a.tpos = Vector3(s[1], s[2], s[4])
+		a.tyaw = s[5]
+		a.thead = Vector3(0, s[3] - s[2], 0)
+	else:
+		var S = STATIONS[st]
+		var fl = floor_at(S.z)
+		a.tpos = Vector3(S.x, fl, S.z)
+		a.tyaw = 0.0
+		var c: Vector3 = S.cam
+		a.thead = Vector3((c.x - S.x) * 0.5, maxf(c.y - fl, 1.0), (c.z - S.z) * 0.4)
+	a.station = st
+	a.name = s[6]
+
+
+func _make_avatar() -> Dictionary:
+	var root = Node3D.new()
+	bomber.add_child(root)
+	var body = Geo.add_mesh(root, CapsuleMesh.new(), Geo.mat(Color("5a3b26"), 0.0, 0.8))
+	body.mesh.radius = 0.2
+	body.mesh.height = 1.3
+	var head = Geo.sphere(root, 0.13, Geo.mat(Color("c9a27e"), 0.0, 0.7), Vector3.ZERO, 16)
+	Geo.box(head, Vector3(0.3, 0.1, 0.3), Geo.mat(Color("3d2a1c"), 0.0, 0.8), Vector3(0, 0.08, 0))   # flying cap
+	var l = Label3D.new()
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.fixed_size = true
+	l.pixel_size = 0.0007
+	l.font_size = 30
+	l.outline_size = 8
+	l.modulate = Color(1, 1, 1)
+	root.add_child(l)
+	root.reset_physics_interpolation()
+	return {"root": root, "body": body, "head": head, "label": l, "tpos": Vector3(0, -0.07, -6.6), "tyaw": 0.0,
+		"thead": Vector3(0, 1.5, 0), "station": -1, "name": ""}
+
+
+func _update_avatars(dt: float) -> void:
+	var k = minf(1.0, dt * 12.0)
+	for id in avatars:
+		var a = avatars[id]
+		var r: Node3D = a.root
+		r.position = r.position.lerp(a.tpos, k)
+		r.rotation.y = lerp_angle(r.rotation.y, a.tyaw, k)
+		var h: Vector3 = a.head.position.lerp(a.thead, k)
+		a.head.position = h
+		a.body.position = Vector3(h.x * 0.5, h.y * 0.47, h.z * 0.5)
+		a.body.scale = Vector3(1, clampf(h.y / 1.5, 0.45, 1.6), 1)
+		a.label.position = h + Vector3(0, 0.32, 0)
+
+
+func remove_avatar(id: int) -> void:
+	if avatars.has(id):
+		avatars[id].root.queue_free()
+		avatars.erase(id)
+
+
+func crew_map() -> Array:
+	var out = []
+	for id in avatars:
+		var a = avatars[id]
+		var p: Vector3 = a.root.position + a.head.position
+		out.append(Vector2(p.z, p.y))
+	return out
+
+
+# --- input -----------------------------------------------------------------------
+
+func _k(key: Key) -> float:
+	return 1.0 if Input.is_physical_key_pressed(key) else 0.0
+
+
+func local_pilot_input() -> Vector4:
+	if tour != "":
+		return _tour_input
+	return Vector4(_k(KEY_S) - _k(KEY_W), _k(KEY_Q) - _k(KEY_E), _k(KEY_A) - _k(KEY_D), _k(KEY_R) - _k(KEY_F))
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or dragging:
+			look(event.relative)
+	elif event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if not started:
+			return
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			chase_d = clampf(chase_d - 3, 22, 130)
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			chase_d = clampf(chase_d + 3, 22, 130)
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			zoom = mb.pressed
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				if hud.map_rect.has_point(mb.position) and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+					_map_click(mb.position)
+					return
+				dragging = true
+				if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and mode == "gun":
+					firing = true
+				if mode != "pilot" and not dead:
+					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			else:
+				dragging = false
+				firing = false
+	elif event is InputEventKey and event.pressed and not event.echo:
+		_key(event.physical_keycode)
+
+
+func _key(k: Key) -> void:
+	if k == KEY_M:
+		AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0))
+		msg("Sound off" if AudioServer.is_bus_mute(0) else "Sound on", 1.5)
+	elif k == KEY_ESCAPE:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if not started or dead:
+		return
+	if k >= KEY_1 and k <= KEY_7:
+		take_station(k - KEY_1)
+	elif k == KEY_E and mode == "walk" and near >= 0:
+		take_station(near)
+	elif k == KEY_X and mode != "walk":
+		leave_station()
+	elif k == KEY_V and mode == "pilot":
+		view = "cockpit" if view == "chase" else "chase"
+	elif k == KEY_B and mode == "gun" and STATIONS[cur].get("bomb", false):
+		if combat.bombs_left <= 0:
+			msg("Bomb bay empty")
+		else:
+			net.request_bomb()
+
+
+func _map_click(p: Vector2) -> void:
+	var r = hud.map_rect
+	var s = r.size.x / 300.0
+	for i in STATIONS.size():
+		var st = STATIONS[i]
+		var c = r.position + Vector2(150 + st.z * 8, 70 - st.cam.y * 8) * s
+		if c.distance_to(p) < 10:
+			take_station(i)
+			return
+
+
+func look(rel: Vector2) -> void:
+	var s = 0.0022
+	if mode == "walk":
+		crew.yaw -= rel.x * s
+		crew.pitch = clampf(crew.pitch - rel.y * s, -1.35, 1.35)
+	elif mode == "gun":
+		var st = STATIONS[cur]
+		var k = 0.35 if zoom else 0.8
+		aim_yaw = clampf(aim_yaw - rel.x * s * k, st.yaw - st.yaw_r, st.yaw + st.yaw_r)
+		aim_pitch = clampf(aim_pitch - rel.y * s * k, st.pmin, st.pmax)
+	elif view == "cockpit":
+		cl_yaw = clampf(cl_yaw - rel.x * s, -2.3, 2.3)
+		cl_pitch = clampf(cl_pitch - rel.y * s, -0.9, 0.9)
+	else:
+		orb_yaw -= rel.x * s * 1.5
+		orb_pitch = clampf(orb_pitch + rel.y * s * 1.5, -0.5, 1.3)
+
+
+# --- frame -----------------------------------------------------------------------
+
+## One fixed simulation tick (60 a second).
+func _physics_process(dt: float) -> void:
+	net.drain()
+	_shift_origin()
+	if tour != "":
+		_tour(dt)
+	var host = net.is_host()
+	if not started:
+		bomber.step(dt, Vector4.ZERO, false, true)
+	elif host:
+		if not dead:
+			var manual = owners[0] != 0
+			var inps = [Vector4.ZERO]
+			if owners[0] == net.me():
+				inps = [local_pilot_input()]
+			elif manual:
+				inps = net.host_pilot_inputs()
+			for i in inps.size():
+				bomber.step(dt, inps[i], manual, false, i == 0)
+			if bomber.position.y < 40.0:
+				net.lost("The aircraft went into the sea.")
+	else:
+		if net.predicting():
+			net.pilot_tick(local_pilot_input())
+		else:
+			bomber.spin_props(dt)
+		net.client_tick()
+	if started and not dead:
+		if mode == "walk":
+			_walk(dt)
+		if host:
+			combat.update_fighters(dt)
+	if started and not host:
+		combat.client_tick(dt)
+	_guns(dt)
+	combat.update_bombs(dt)
+	combat.update_bullets(dt)
+	_engine_fx()
+	_update_avatars(dt)
+	if host:
+		net.record()
+	net.send()
+
+
+## Every rendered frame: camera, world dressing, effects, HUD, sound.
+func _process(delta: float) -> void:
+	var dt = minf(delta, 0.05)
+	_camera(dt)
+	combat.draw_tracers(cam)
+	fx.update(dt, cam)
+	_world()
+	shake = maxf(0.0, shake - dt * 1.5)
+	msg_t -= dt
+	if hud.visible:
+		hud.queue_redraw()
+	_audio_fill()
+
+
+func _walk(dt: float) -> void:
+	var mv = Vector2(_k(KEY_D) - _k(KEY_A), _k(KEY_W) - _k(KEY_S))
+	if _tour_walk:
+		mv = Vector2(0, 1)
+	crew.yaw += (_k(KEY_LEFT) - _k(KEY_RIGHT)) * dt * 2.0
+	_crew_prev = crew.position
+	_eye_prev = crew.eye
+	crew.walk(dt, mv, ceiling_at)
+	near = -1
+	var best = 1.0
+	for i in STATIONS.size():
+		var st = STATIONS[i]
+		var d = Vector2(crew.position.x - st.x, crew.position.z - st.z).length()
+		if d < best:
+			best = d
+			near = i
+	zone = zone_at(crew.position.z)
+
+
+func _aim_local(s: int) -> Vector3:
+	var a: Vector2 = st_aim[s]
+	return STATIONS[s].cam + Basis.from_euler(Vector3(a.x, a.y, 0)) * Vector3.FORWARD * 520.0
+
+
+func _guns(dt: float) -> void:
+	if mode == "gun" and not dead:
+		var r = 260.0 * dt
+		look(Vector2((_k(KEY_RIGHT) - _k(KEY_LEFT)) * r, (_k(KEY_DOWN) - _k(KEY_UP)) * r))
+		st_aim[cur] = Vector2(aim_pitch, aim_yaw)
+		st_fire[cur] = (firing or Input.is_physical_key_pressed(KEY_SPACE)) and ammo[cur] > 0 and not turrets_of(cur).is_empty()
+		_aim_t -= dt
+		if _aim_t <= 0.0:
+			_aim_t = 0.049
+			net.send_aim(cur, aim_pitch, aim_yaw, st_fire[cur])
+	for id in bomber.parts.turrets:
+		var s = -1 if dead else turret_station(id)
+		if s < 0:
+			bomber.idle_turret(id, dt)
+		else:
+			bomber.aim_turret(id, _aim_local(s), dt)
+	var any = false
+	for s in range(1, STATIONS.size()):
+		_fire_t[s] -= dt
+		if dead or owners[s] == 0 or not st_fire[s] or _fire_t[s] > 0.0:
+			continue
+		_fire_t[s] = 0.075
+		var aw = bomber.to_global(_aim_local(s))
+		var lag = net.st_lag[s] if net.is_host() else 0
+		var mine = s == cur and mode == "gun"
+		var remote = net.is_host() and owners[s] != net.me()
+		for id in turrets_of(s):
+			var m = bomber.muzzle(id)
+			combat.fire(m, aw, bomber.vel, lag, mine, remote)
+			if remote:
+				net.remote_shots += 1
+			fx.puff(m, bomber.vel, Color(1.0, 0.77, 0.42), 0.9, 0.0, 0.05, true)
+			if s == cur and mode == "gun":
+				ammo[cur] -= 1
+		any = true
+	if any and _gun:
+		_gun.play()
+
+
+## Host: a hostile bullet hit the bomber.
+func on_bomber_hit(kind: String, lp: Vector3, wp: Vector3) -> void:
+	if dead:
+		return
+	hit_fx(wp)
+	var m = bomber.damage(kind, lp)
+	if m != "":
+		net.msg_all(m)
+	if bomber.hp <= 0.0:
+		net.lost("The airframe could not take any more.")
+
+
+func hit_fx(wp: Vector3) -> void:
+	fx.puff(wp, bomber.vel, Color(1, 0.88, 0.63), 1.6, 4.0, 0.15, true)
+	shake = minf(1.0, shake + 0.25)
+
+
+func _engine_fx() -> void:
+	for i in 4:
+		var e = bomber.eng[i]
+		if e < 60 and randf() < (0.9 if e <= 0 else 0.35):
+			var wp = bomber.to_global(Model.ENG_POS[i])
+			fx.puff(wp, Vector3(randf_range(-2, 2), randf_range(1, 4), randf_range(-2, 2)), Color(0.12, 0.12, 0.12) if e <= 0 else Color(0.54, 0.54, 0.54), 2.5, 7.0, 2.2, false, 0.8)
+			if e <= 0 and randf() < 0.4:
+				fx.puff(wp, bomber.vel * 0.6, Color(1.0, 0.48, 0.12), 1.6, 2.0, 0.25, true)
+
+
+func _camera(dt: float) -> void:
+	var fov = 58.0
+	var bt: Transform3D = bomber.get_global_transform_interpolated()
+	if not started or dead or _force_chase or (mode == "pilot" and view == "chase"):
+		var oy = orb_yaw if started else Time.get_ticks_msec() * 0.00008 + 0.7
+		var op = orb_pitch if started else 0.1
+		var d = chase_d if started else 40.0
+		cam.global_position = bt * Vector3(sin(oy) * cos(op) * d, sin(op) * d + 4.0, cos(oy) * cos(op) * d)
+		cam.look_at(bt * Vector3(0, 2, -3), bt.basis.y)
+	else:
+		var lp: Vector3
+		var e: Vector3
+		if mode == "pilot":
+			lp = STATIONS[0].cam
+			if not dragging:
+				cl_yaw *= 1.0 - minf(1.0, dt * 0.8)
+				cl_pitch *= 1.0 - minf(1.0, dt * 0.8)
+			e = Vector3(cl_pitch, cl_yaw, 0)
+			fov = 74.0
+		elif mode == "walk":
+			var fr = Engine.get_physics_interpolation_fraction()
+			if _crew_prev.distance_to(crew.position) > 0.5:
+				_crew_prev = crew.position   # teleported to a station: don't sweep across the cabin
+				_eye_prev = crew.eye
+			var cp = _crew_prev.lerp(crew.position, fr)
+			lp = Vector3(cp.x, lerpf(_eye_prev, crew.eye, fr) + sin(crew.bob) * 0.025, cp.z)
+			e = Vector3(crew.pitch, crew.yaw, 0)
+			fov = 76.0
+		else:
+			lp = STATIONS[cur].cam
+			e = Vector3(aim_pitch, aim_yaw, 0)
+			fov = 24.0 if zoom else 55.0
+		if shake > 0.0:
+			lp += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.04
+		cam.global_transform = bt * Transform3D(Basis.from_euler(e), lp)
+	cam.fov = lerpf(cam.fov, fov, minf(1.0, dt * 8.0))
+
+
+func _world() -> void:
+	var bp = bomber.get_global_transform_interpolated().origin
+	ocean.position = Vector3(bp.x, 0, bp.z)
+	var cb = cam.global_basis
+	for i in cloud_pos.size():
+		var p: Vector3 = cloud_pos[i]
+		if p.x - bp.x > CLOUD_BOX:
+			p.x -= 2 * CLOUD_BOX
+		elif bp.x - p.x > CLOUD_BOX:
+			p.x += 2 * CLOUD_BOX
+		if p.z - bp.z > CLOUD_BOX:
+			p.z -= 2 * CLOUD_BOX
+		elif bp.z - p.z > CLOUD_BOX:
+			p.z += 2 * CLOUD_BOX
+		cloud_pos[i] = p
+		var s: Vector2 = cloud_size[i]
+		clouds.set_instance_transform(i, Transform3D(Basis(cb.x * s.x, cb.y * s.y, cb.z), p))
+
+
+## Floating origin: keep the bomber near (0, y, 0) so 32-bit positions stay precise.
+func _shift_origin() -> void:
+	var d = Vector3(bomber.position.x, 0, bomber.position.z)
+	if d.length() < 2000.0:
+		return
+	bomber.position -= d
+	ox += d.x
+	oz += d.z
+	combat.shift(d)
+	fx.shift(d)
+	net.shift(d)
+	bomber.reset_physics_interpolation()   # a shift is a teleport, not movement
+	combat.reset_physics_interpolation()
+	for i in cloud_pos.size():
+		cloud_pos[i] -= d
+	ocean_mat.set_shader_parameter("origin_offset", Vector2(fposmod(ox, 24000.0), fposmod(oz, 24000.0)))
+
+
+# --- HUD text --------------------------------------------------------------------
+
+func msg(text: String, secs := 3.0) -> void:
+	msg_text = text
+	msg_t = secs
+
+
+func where_text() -> String:
+	return "On foot" if mode == "walk" else STATIONS[cur].name
+
+
+func zone_text() -> String:
+	var t = ""
+	if mode == "walk":
+		t = zone
+	elif mode == "pilot":
+		t = "Chase camera" if view == "chase" else "Cockpit view"
+	else:
+		var n = turrets_of(cur).size()
+		t = "Remote turret sight · %d turret%s" % [n, "" if n == 1 else "s"]
+	if net.online():
+		t += " · crew of %d" % (avatars.size() + 1)
+	if combat.alive_count() == 0 and combat.kills == 0 and combat.spawn_t > 0 and net.is_host():
+		t += " · fighters in %d s" % int(ceil(combat.spawn_t))
+	return t
+
+
+func hints_text() -> String:
+	if mode == "pilot":
+		return "W/S pitch · A/D bank · Q/E rudder · R/F throttle · V cockpit/chase · drag to look · X leave seat"
+	if mode == "walk":
+		return "WASD walk · mouse look · E take station · 1–7 jump to a station · M sound"
+	var t = "Mouse aim · hold click or Space to fire · right-click zoom · arrows fine-aim · X leave station"
+	return t + (" · B drop bomb" if STATIONS[cur].get("bomb", false) else "")
+
+
+func map_pos() -> Vector2:
+	if mode == "walk":
+		return Vector2(crew.position.z, crew.eye)
+	return Vector2(STATIONS[cur].z, STATIONS[cur].cam.y)
+
+
+func nearest_text() -> String:
+	var nd = INF
+	for f in combat.fighters:
+		if not f.dead:
+			nd = minf(nd, f.node.position.distance_to(bomber.position))
+	return "—" if nd == INF else "%.1f km" % (nd / 1000.0)
+
+
+# --- audio -----------------------------------------------------------------------
+
+const ENG_MULT := [1.0, 1.042, 1.52, 2.02]
+
+func _audio_setup() -> void:
+	var gen = AudioStreamGenerator.new()
+	gen.mix_rate = 22050
+	gen.buffer_length = 0.15
+	var ep = AudioStreamPlayer.new()
+	ep.stream = gen
+	ep.volume_db = -16.0
+	add_child(ep)
+	ep.play()
+	_eng_pb = ep.get_stream_playback()
+	var wav = AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 22050
+	var n = int(22050 * 0.07)
+	var data = PackedByteArray()
+	data.resize(n * 2)
+	for i in n:
+		var v = randf_range(-1, 1) * pow(1.0 - float(i) / n, 3.0)
+		data.encode_s16(i * 2, int(v * 26000))
+	wav.data = data
+	_gun = AudioStreamPlayer.new()
+	_gun.stream = wav
+	_gun.max_polyphony = 8
+	_gun.volume_db = -8.0
+	add_child(_gun)
+
+
+func _audio_fill() -> void:
+	if _eng_pb == null:
+		return
+	var base = 54.0 * (0.75 + bomber.throttle * 0.45) * (0.6 + bomber.engines_alive() / 4.0 * 0.4)
+	var frames = _eng_pb.get_frames_available()
+	for i in frames:
+		var s = 0.0
+		for k in 4:
+			_phase[k] = fmod(_phase[k] + base * ENG_MULT[k] / 22050.0, 1.0)
+			s += _phase[k] * 2.0 - 1.0
+		_lp += (s * 0.25 - _lp) * 0.09
+		_eng_pb.push_frame(Vector2(_lp, _lp))
+
+
+# --- scripted tours (for checking the build) -------------------------------------
+
+var TOURS = {
+	"solo": [
+		[0.8, "shot", "00_title"], [1.0, "solo"], [1.1, "spawn"], [2.2, "shot", "01_chase"], [2.4, "view", "cockpit"], [4.0, "shot", "02_cockpit"],
+		[4.3, "leave"], [4.4, "walk", true], [6.2, "shot", "03_ramp"], [9.5, "shot", "04_tunnel"],
+		[14.5, "walk", false], [14.6, "yaw", PI / 2], [15.4, "shot", "05_waist"],
+		[15.6, "station", 2], [15.7, "fire", true], [17.2, "shot", "06_top"],
+		[17.4, "station", 4], [18.9, "shot", "07_left"], [19.1, "station", 6], [20.6, "shot", "08_tail"],
+		[20.8, "fire", false], [20.9, "station", 1], [21.0, "bomb"], [22.4, "shot", "09_nose"],
+		[22.6, "station", 0], [22.7, "view", "chase"], [22.8, "orbit"], [24.2, "shot", "10_side"], [24.6, "quit"],
+	],
+	"host": [
+		[0.5, "host"], [1.5, "view", "cockpit"], [2.0, "roll", 1.0], [4.0, "roll", 0.0], [5.0, "shot", "h1_cockpit"],
+		[6.0, "spawn"], [8.0, "view", "chase"], [8.1, "orbit"], [9.5, "shot", "h2_chase"],
+		[15.5, "leave"], [15.6, "place", Vector3(0.3, 2.31, 3.0)], [17.5, "shot", "h3_sees_gunner"],
+		[23.0, "outside"], [23.2, "shot", "h4_client_flying"], [24.5, "inside"], [25.5, "quit"],
+	],
+	"laghost": [
+		[0.5, "host"], [2.0, "leave"], [3.0, "spawnloop", true], [70.0, "quit"],
+	],
+	"lagclient": [
+		[0.3, "join"], [3.0, "autoaim", true], [20.0, "shot", "l1_gunner"], [38.0, "autoaim", false], [38.2, "fire", false],
+		[38.5, "station", 0], [39.0, "roll", 1.0], [41.5, "roll", 0.0], [43.0, "roll", -1.0], [45.0, "roll", 0.0],
+		[45.5, "shot", "l2_pilot"], [47.0, "quit"],
+	],
+	"client": [
+		[0.3, "join"], [2.5, "shot", "c1_sees_pilot"], [3.0, "yaw", PI], [3.1, "walk", true],
+		[13.0, "walk", false], [13.2, "station", 3], [13.4, "fire", true], [15.0, "shot", "c2_left_gun"],
+		[17.5, "fire", false], [18.2, "station", 0], [18.5, "roll", -1.0], [20.0, "roll", 0.0],
+		[20.5, "shot", "c3_client_pilot"], [22.0, "quit"],
+	],
+}
+
+
+func _tour(dt: float) -> void:
+	_tour_t += dt
+	_tour_log -= dt
+	if _tour_log <= 0.0 and started:
+		_tour_log = 1.0
+		var roll = rad_to_deg(asin(clampf(bomber.basis.x.y, -1, 1)))
+		print("%s t=%.1f abs=(%.0f, %.0f, %.0f) roll=%.0f owners=%s mode=%s cur=%d crew_z=%.2f avatars=%d fighters=%d kills=%d hp=%.1f seen_hits=%d remote_hits=%d/%d lag=%s corr=%.3f fps=%d" % [
+			tour, _tour_t, ox + bomber.position.x, bomber.position.y, oz + bomber.position.z, roll, str(owners), mode, cur,
+			crew.position.z, avatars.size(), combat.alive_count(), combat.kills, bomber.hp, combat.seen_hits, net.remote_hits, net.remote_shots,
+			str(net.st_lag), net.corr_max, Engine.get_frames_per_second()])
+		net.corr_max = 0.0
+	if _tour_spawn and combat.alive_count() < 3:
+		combat.spawn(500, 900)
+	if _tour_aim and started and not dead:
+		_tour_autoaim(dt)
+	var steps: Array = TOURS[tour]
+	while _tour_i < steps.size() and _tour_t >= steps[_tour_i][0]:
+		var s = steps[_tour_i]
+		_tour_i += 1
+		match s[1]:
+			"solo":
+				start_game()
+			"host":
+				my_name = "Host"
+				_on_host()
+			"join":
+				my_name = "Client"
+				var addr = "127.0.0.1"
+				for a in OS.get_cmdline_user_args():
+					if a.begins_with("--join="):
+						addr = a.substr(7)
+				ip_edit.text = addr
+				_on_join()
+			"spawn":
+				for i in 3:
+					combat.spawn(500, 900)
+			"shot":
+				var dir = ProjectSettings.globalize_path("res://_shots")
+				DirAccess.make_dir_recursive_absolute(dir)
+				get_viewport().get_texture().get_image().save_png(dir + "/" + s[2] + ".png")
+				print("%s shot %s" % [tour, s[2]])
+			"station":
+				take_station(s[2])
+			"leave":
+				leave_station()
+			"walk":
+				_tour_walk = s[2]
+			"yaw":
+				crew.yaw = s[2]
+			"place":
+				leave_station()
+				crew.place(Vector3(s[2].x, floor_at(s[2].z) + 0.45, s[2].z), s[2].y)
+			"fire":
+				firing = s[2]
+			"bomb":
+				net.request_bomb()
+			"roll":
+				_tour_input.z = s[2]
+			"view":
+				view = s[2]
+			"spawnloop":
+				_tour_spawn = s[2]
+			"autoaim":
+				_tour_aim = s[2]
+			"orbit":
+				orb_yaw = 1.1
+				orb_pitch = 0.25
+			"outside":
+				_force_chase = true
+				orb_yaw = 0.6
+				orb_pitch = 0.15
+			"inside":
+				_force_chase = false
+			"quit":
+				get_tree().quit()
+
+
+## Lag test: pick a gun station that can bear on the nearest fighter, lead it, and fire.
+func _tour_autoaim(dt: float) -> void:
+	var best = null
+	var bd = 900.0
+	for f in combat.fighters:
+		if not f.dead:
+			var d = f.node.position.distance_to(bomber.position)
+			if d < bd:
+				bd = d
+				best = f
+	if best == null:
+		firing = false
+		return
+	_tour_pick -= dt
+	var ld = bomber.basis.inverse() * (best.node.position - bomber.position)
+	if _tour_pick <= 0.0:
+		_tour_pick = 1.0
+		for i in [2, 3, 4, 5, 6, 1]:
+			if _arc_angles(i, ld) == Vector2.INF:
+				continue
+			if not (i == cur and mode == "gun") and owners[i] == 0:
+				take_station(i)
+			break
+	if mode != "gun":
+		return
+	var sc: Vector3 = bomber.to_global(STATIONS[cur].cam)
+	var p: Vector3 = best.node.position
+	for k in 2:   # lead the target: where it will be when the bullet gets there
+		var t = p.distance_to(sc) / 880.0
+		p = best.node.position + (best.vel - bomber.vel) * t
+	var a = _arc_angles(cur, bomber.basis.inverse() * (p - sc))
+	firing = a != Vector2.INF
+	if firing:
+		aim_pitch = a.x
+		aim_yaw = a.y
+
+
+## Pitch and yaw for a direction in aircraft space, or Vector2.INF if outside station i's arc.
+func _arc_angles(i: int, d: Vector3) -> Vector2:
+	var st = STATIONS[i]
+	if not st.has("yaw"):
+		return Vector2.INF
+	var yaw = atan2(-d.x, -d.z)
+	var pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	var dy = wrapf(yaw - st.yaw, -PI, PI)
+	if absf(dy) > st.yaw_r or pitch < st.pmin or pitch > st.pmax:
+		return Vector2.INF
+	return Vector2(pitch, st.yaw + dy)
+

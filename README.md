@@ -54,6 +54,10 @@ see [Testing](#testing).
   material, with no separate propellers or turrets. At load time the game splits it into
   connected pieces, sorts them by position, and mounts them on spinning hubs and aiming
   pivots. Muzzle positions and barrel directions are measured from the pieces.
+- **A cabin to walk through.** The props are generated from simple shapes by a Blender
+  script and fitted to the hull by casting rays at it. The same script checks that none
+  of them poke through the skin or block the walkway. The bomb bay's load empties as you
+  bomb.
 - **Retracting gear.** A Blender script rebuilds the model with the landing gear and
   control surfaces as separate parts on their real pivots. The elevators are cut from the
   tailplane along the model's own hinge line. The main gear swings forward into the
@@ -131,7 +135,7 @@ without lag compensation. The host logs `remote_hits=hits/shots`, and the client
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
 | `shaders/` | Ocean, islands and tracers |
 | `tools/` | Model viewer, gun and propeller probe, and the gear and control-surface check |
-| `tools/blender/` | Builds `b17_parts.gltf` from the original model, plus preview renders |
+| `tools/blender/` | Builds `b17_parts.gltf` from the original model and the cabin props, plus preview renders |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
 
@@ -139,8 +143,8 @@ without lag compensation. The host logs `remote_hits=hits/shots`, and the client
 
 ## Known limits and next steps
 
-- Behind the cockpit, the aircraft's interior is a bare shell, and its textures are low
-  resolution.
+- The aircraft's textures are low resolution, and the cabin props are plain coloured
+  shapes.
 - Internet play needs port forwarding. A relay or Steam networking would remove that.
 - Fighter AI and the damage model are basic.
 - A packaged build, so people can play without installing Godot.

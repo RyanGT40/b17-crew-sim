@@ -42,17 +42,18 @@ var STATIONS = [
 const TURRET_ORDER := {"chin": [1], "top": [2], "ball": [3], "waistL": [4], "waistR": [5], "tail": [6]}
 
 ## Walkable cabin, nose to tail: [z0, z1, floor_y0, floor_y1, half_width, ceiling].
-## Measured from the model's interior.
+## Measured from the model's interior. The waist deck sits about 0.15 m above the bottom
+## skin, on the plank floor from models/interior (tools/blender/build_interior.py).
 var SEGS = [
 	[-10.9, -9.4, -1.01, -1.01, 0.72, 0.6],     # nose: bombardier and navigator
 	[-9.4, -8.4, -1.01, -0.07, 0.4, 0.78],      # crawlway up to the flight deck
 	[-8.4, -5.9, -0.07, -0.31, 0.75, 1.2],      # flight deck and top turret
 	[-5.9, -4.1, -0.31, -0.11, 0.3, 1.2],       # catwalk through the bomb bay
 	[-4.1, -1.6, -0.11, -0.11, 0.68, 1.15],     # radio room
-	[-1.6, -0.6, -0.11, -1.24, 0.68, 0.95],     # step down into the waist
-	[-0.6, 3.6, -1.24, -1.0, 0.95, 0.75],       # waist, ball turret, waist guns
-	[3.6, 7.4, -1.0, -0.67, 0.72, 0.5],         # rear waist
-	[7.4, 8.2, -0.67, -0.18, 0.36, 0.98],       # step up to the tail
+	[-1.6, -0.6, -0.11, -1.06, 0.68, 0.95],     # step down into the waist
+	[-0.6, 3.6, -1.06, -0.85, 0.95, 0.75],      # waist deck, over the ball turret, waist guns
+	[3.6, 7.4, -0.85, -0.55, 0.72, 0.6],        # rear waist (hull top 0.69 to 0.51)
+	[7.4, 8.2, -0.55, -0.18, 0.36, 0.98],       # step up to the tail
 	[8.2, 10.6, -0.18, -0.18, 0.33, 0.98],      # tail crawlway
 ]
 
@@ -287,6 +288,8 @@ func _build_proxy() -> void:
 		for side in [-1.0, 1.0]:
 			_cbox(body, Vector3(3, 6, dz), Transform3D(Basis(), Vector3(side * (hw + 1.5), ym + 1.0, zm)))
 		_cbox(body, Vector3(2 * hw + 6, 2, dz), Transform3D(Basis(), Vector3(0, s[5] + 1.0, zm)))
+	for bx in bomber.parts.get("solids", []):   # props that reach into the corridors
+		_cbox(body, bx.size, Transform3D(Basis(), bx.get_center()))
 	_cbox(body, Vector3(10, 10, 2), Transform3D(Basis(), Vector3(0, 0, SEGS[0][0] - 1.0)))
 	_cbox(body, Vector3(10, 10, 2), Transform3D(Basis(), Vector3(0, 0, SEGS[SEGS.size() - 1][1] + 1.0)))
 	crew = CrewScript.new()
@@ -797,6 +800,7 @@ func _physics_process(dt: float) -> void:
 		combat.client_tick(dt)
 	_guns(dt)
 	combat.update_bombs(dt)
+	Model.show_bombs(bomber.parts, combat.bombs_left, combat.BOMBS)
 	combat.update_bullets(dt)
 	_engine_fx()
 	_update_avatars(dt)

@@ -14,3 +14,8 @@ hinge line) and reduces the radial engines to a quarter of their triangles. At l
 the game also splits the propellers, gun mounts and turret housings into moving parts,
 and makes the bare-metal skin more metallic. The original files are in `models/b17/`
 (`scene.gltf`, `scene.bin`, `textures/`), unchanged, with the author's `license.txt`.
+
+## Interior props
+
+`models/interior/` is made for this project from simple shapes by
+`tools/blender/build_interior.py`. It contains no third-party assets.

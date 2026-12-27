@@ -13,7 +13,8 @@ var bullets = []
 var bombs = []
 var kills := 0
 var spawn_t := 30.0
-var bombs_left := 40
+const BOMBS := 40
+var bombs_left := BOMBS
 var _bomb_t := 0.0
 var _warned := false
 var _next_id := 1
@@ -54,7 +55,7 @@ func reset() -> void:
 	bombs.clear()
 	kills = 0
 	spawn_t = 30.0
-	bombs_left = 40
+	bombs_left = BOMBS
 	_warned = false
 
 

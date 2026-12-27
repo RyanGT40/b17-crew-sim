@@ -14,6 +14,9 @@ extends RefCounted
 ## In Blender's axes (nose at -X, up +Z) that is (x, y, z) = (by, bz, bx).
 
 const SRC := "res://models/b17/b17_parts.gltf"
+## Cabin props (made by tools/blender/build_interior.py): Bomb_0.. in drop order, and
+## Solid_* boxes that the walking proxy turns into collision.
+const INTERIOR := "res://models/interior/interior.gltf"
 
 ## Main gear: how far the leg swings forward to retract. Tuned with
 ## tools/blender/pose_preview.py so the wheel tucks in with a third of it showing.
@@ -86,6 +89,8 @@ static func build(b: Node3D) -> Dictionary:
 	b.add_child(holder)
 	var scene: Node3D = load(SRC).instantiate()
 	holder.add_child(scene)
+	var inner: Node3D = load(INTERIOR).instantiate()
+	holder.add_child(inner)
 	var to_b = b.global_transform.affine_inverse()
 	# part name -> list of [mesh arrays in aircraft space, material]
 	var pieces = {}
@@ -121,7 +126,40 @@ static func build(b: Node3D) -> Dictionary:
 		if changed:
 			mi.mesh = keep
 	return {"props": _props(b, pieces), "turrets": _turrets(b, pieces), "lights": _lights(b),
-		"gear": _gear(scene, to_b), "surfaces": _surfaces(scene, to_b)}
+		"gear": _gear(scene, to_b), "surfaces": _surfaces(scene, to_b),
+		"bombs": _bombs(inner), "solids": _solids(inner, to_b)}
+
+
+# --- interior -------------------------------------------------------------------------
+
+static func _bombs(inner: Node) -> Array:
+	var out = []
+	while true:
+		var n = inner.find_child("Bomb_%d" % out.size(), true, false)
+		if n == null:
+			break
+		out.append(n)
+	return out
+
+
+## Collision boxes for props that reach into a walking corridor, in aircraft space.
+static func _solids(inner: Node, to_b: Transform3D) -> Array:
+	var out = []
+	for n in inner.find_children("Solid_*", "Node3D", true, false):
+		var xf: Transform3D = to_b * n.global_transform
+		var box = AABB(xf * Vector3(-0.5, -0.5, -0.5), Vector3.ZERO)
+		for c in 8:
+			box = box.expand(xf * Vector3(0.5 if c & 1 else -0.5, 0.5 if c & 2 else -0.5, 0.5 if c & 4 else -0.5))
+		out.append(box)
+	return out
+
+
+## Shows as much of the bomb load as is left; the lowest bombs go first.
+static func show_bombs(parts: Dictionary, left: int, full: int) -> void:
+	var bombs: Array = parts.get("bombs", [])
+	var shown = ceili(float(left) * bombs.size() / full) if full > 0 else 0
+	for i in bombs.size():
+		bombs[i].visible = i >= bombs.size() - shown
 
 
 # --- landing gear and control surfaces --------------------------------------------

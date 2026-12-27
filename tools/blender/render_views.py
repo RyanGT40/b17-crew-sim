@@ -14,11 +14,22 @@ src, out = args[0], args[1]
 views = args[2:] or ["front3q", "side", "top", "bottom"]
 os.makedirs(out, exist_ok=True)
 
-if src.endswith(".blend"):
-    bpy.ops.wm.open_mainfile(filepath=src)
+# Several models can be joined with "+", e.g. the hull plus the interior.
+srcs = src.split("+")
+if srcs[0].endswith(".blend"):
+    bpy.ops.wm.open_mainfile(filepath=srcs[0])
 else:
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=src)
+    bpy.ops.import_scene.gltf(filepath=srcs[0])
+for extra in srcs[1:]:
+    if extra.endswith(".blend"):
+        with bpy.data.libraries.load(extra) as (data_from, data_to):
+            data_to.objects = list(data_from.objects)
+        for o in data_to.objects:
+            if o is not None:
+                bpy.context.scene.collection.objects.link(o)
+    else:
+        bpy.ops.import_scene.gltf(filepath=extra)
 
 scene = bpy.context.scene
 engine = os.environ.get("ENGINE", "WORKBENCH")
@@ -63,19 +74,34 @@ scene.collection.objects.link(cam)
 scene.camera = cam
 cam_data.clip_start = 0.05
 cam_data.clip_end = 500
-if "interior" in " ".join(views):
+inside = [v for v in views if v.startswith(("interior", "g:"))]
+if inside:
     light = bpy.data.objects.new("lamp", bpy.data.lights.new("lamp", "POINT"))
     light.data.energy = 400
     scene.collection.objects.link(light)
 
+def game_view(spec):
+    """'g:NAME:x,y,z:tx,ty,tz:lens' with points in game aircraft space."""
+    _, nm, p, t, lens = spec.split(":")
+    p = [float(v) for v in p.split(",")]
+    t = [float(v) for v in t.split(",")]
+    return nm, ((p[2], p[0], p[1]), (t[2], t[0], t[1]), float(lens))
+
+
 for name in views:
+    if name.startswith("g:"):
+        nm, v = game_view(name)
+        V[nm] = v
+        name = nm
     loc, at, lens = V[name]
     cam.location = loc
     d = Vector(at) - Vector(loc)
-    up = "Y" if name in ("top", "bottom", "tail_top") else "Z"
+    # The camera looks down its local -Z with local +Y up. Straight-down views keep
+    # the old convention (nose to the left of the frame).
+    up = "Y" if name not in ("top", "bottom", "tail_top") else "X"
     cam.rotation_euler = d.to_track_quat("-Z", up).to_euler()
     cam_data.lens = lens
-    if name.startswith("interior"):
+    if name.startswith("interior") or any(v.split(":")[1] == name for v in inside if v.startswith("g:")):
         light.location = loc
     scene.render.filepath = os.path.join(out, name + ".png")
     bpy.ops.render.render(write_still=True)

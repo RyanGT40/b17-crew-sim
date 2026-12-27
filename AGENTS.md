@@ -25,6 +25,9 @@ Working:
 - Walking the full length of the fuselage
 - Co-op multiplayer over ENet, with prediction, interpolation and lag compensation
 - The B-17G model, with spinning propellers and guns that aim
+- A furnished cabin (`models/interior/`): ring frames, a waist deck, the navigator's table
+  and bombsight, radio desk and sets, oxygen bottles, ammo boxes, and a bomb bay with
+  catwalk, racks and 8 bombs that disappear as the load is dropped
 - Moving landing gear and control surfaces. The gear is down at spawn and folds up over
   9 s; the ailerons, elevators and rudder follow the pilot's inputs (`b17_model.gd`, `pose()`)
 
@@ -32,7 +35,9 @@ Not done, or weak:
 
 - No packaged build or GitHub release
 - No automated tests or CI. The checks are the scripted runs described below.
-- The interior behind the cockpit is a bare shell, and textures are low resolution
+- Textures are low resolution, and the interior props are plain coloured shapes with no
+  textures or markings
+- No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle
 - Internet play needs UDP port 24829 forwarded
 - Fighter AI and the damage model are basic
 - Two real computers have never been tested together
@@ -48,6 +53,8 @@ Not done, or weak:
 6. Published to GitHub, with the README written as a case study
 7. Blender pipeline (`tools/blender/`): the model is rebuilt into `b17_parts.gltf` with
    the gear and control surfaces as separate parts on their pivots, and lighter engines
+8. Interior props generated from primitives by `tools/blender/build_interior.py`, fitted
+   to the hull by raycasts. The waist deck was raised to sit on them
 
 ## Next steps
 
@@ -56,7 +63,8 @@ Suggested order. Ryan has not committed to it, so ask before starting something 
 1. **Windows build on the Releases page**, so people can play without installing Godot.
    Needs Godot's export templates.
 2. **Test multiplayer on two real computers**, first on a home network.
-3. **Fill the empty interior** with props: radio desk, ammo boxes, oxygen bottles, seats.
+3. **Detail the interior:** textures and stencils on the props, ammo feed chutes to the
+   guns, crew figures at unmanned stations.
 4. **Internet play without port forwarding**, through a relay or Steam networking.
 5. **Sound, fighter AI and a deeper damage model** (fires, control surfaces, repairs).
 
@@ -99,8 +107,16 @@ The game loads `models/b17/b17_parts.gltf`, which is built from the untouched or
 
 ```
 DECIMATE=0.25 blender -b -P tools/blender/build_parts.py -- models/b17/scene.gltf models/b17/b17_parts.gltf
+blender -b -P tools/blender/build_interior.py -- models/b17/b17_parts.gltf models/interior/interior.gltf
 godot --headless --path . --import
 ```
+
+`build_interior.py` checks its own output and stops with a list of problems when a check
+fails. It requires that no prop vertex sits outside the hull, that every corridor keeps a
+0.6 m gap, that the centre aisle (`LANE`) stays clear of solid props so walking straight
+down the cabin works, and that no station or exit spot is inside a prop. Add any new prop
+there, through `box`/`cyl`, and wrap it in `solid(...)` if it reaches into a corridor.
+`hull_profile.py` prints the hull's cross-section along the fuselage.
 
 The output shares `models/b17/textures/` with the original rather than copying it.
 Other scripts in `tools/blender/`: `inspect_model.py` lists objects and materials,
@@ -139,6 +155,11 @@ A warning about leaked ObjectDB instances at exit is known and harmless so far.
   two-link chain (drag brace and link, meeting at `Gear_?_knee`). The same maths is in
   `pose_preview.py` and `b17_model.gd`, so change both together.
 - **The bomber's state array** (`pack_state`) now ends with `gear`, at index 10.
+- **`SEGS` in `main.gd` is read by `build_interior.py`**, and so is `STATIONS`. After you
+  change either, rebuild the interior so the floor and checks follow. The waist and rear
+  waist floors sit about 0.15 m above the bottom skin, on the plank deck. `Solid_*` nodes
+  in the interior become collision boxes in the walking proxy (`_build_proxy`).
+- **Bombs shown** = bombs left × 8 / `combat.BOMBS`, lowest first (`Model.show_bombs`).
 - **The model parks its turrets facing aft.** That is how the file is made, not a bug. The
   game turns them when it runs.
 - **The tail gunner's sight sits behind an interior wall** on purpose. The model has no rear

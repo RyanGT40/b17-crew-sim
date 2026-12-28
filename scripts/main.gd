@@ -260,7 +260,6 @@ func _build_world() -> void:
 		cloud_pos.append(Vector3(rng.randf_range(-CLOUD_BOX, CLOUD_BOX), rng.randf_range(900, 3400), rng.randf_range(-CLOUD_BOX, CLOUD_BOX)))
 		var s = rng.randf_range(500, 1600)
 		cloud_size.append(Vector2(s * 1.9, s))
-		clouds.set_instance_color(i, Color(1, 1, 1, 0.92))
 	var cmi = MultiMeshInstance3D.new()
 	cmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	cmi.multimesh = clouds
@@ -1031,6 +1030,10 @@ func _world() -> void:
 		cloud_pos[i] = p
 		var s: Vector2 = cloud_size[i]
 		clouds.set_instance_transform(i, Transform3D(Basis(cb.x * s.x, cb.y * s.y, cb.z), p))
+		# A cloud is a flat sheet turned to the camera, so one close by would hide everything
+		# behind plain white. Fade each one out as it comes near, the bigger ones sooner.
+		var seen = smoothstep(0.5, 1.5, p.distance_to(cam.global_position) / s.x)
+		clouds.set_instance_color(i, Color(1, 1, 1, 0.92 * seen))
 
 
 ## Floating origin: keep the bomber near (0, y, 0) so 32-bit positions stay precise.
@@ -1152,10 +1155,10 @@ var TOURS = {
 		[0.8, "shot", "00_title"], [1.0, "solo"], [1.1, "spawn"], [2.2, "shot", "01_chase"], [2.4, "view", "cockpit"], [4.0, "shot", "02_cockpit"],
 		[4.3, "leave"], [4.4, "walk", true], [6.2, "shot", "03_radio_room"], [8.6, "shot", "04_waist"], [9.25, "walk", false],
 		[9.3, "yaw", PI / 2], [10.2, "shot", "05_waist_window"], [10.3, "yaw", PI], [10.4, "walk", true], [14.3, "shot", "06_tail"],
-		[14.4, "walk", false], [14.6, "station", 2], [14.6, "aim", Vector2(-0.03, 2.65)], [14.7, "fire", true], [16.2, "shot", "07_top"],
-		[16.4, "station", 4], [16.4, "aim", Vector2(-0.25, 0.0)], [17.9, "shot", "08_left_waist_gun"],
-		[18.1, "station", 6], [18.1, "aim", Vector2(-0.15, 0.0)], [19.6, "shot", "09_tail_guns"], [19.8, "fire", false],
-		[19.9, "station", 1], [19.9, "aim", Vector2(-0.25, 0.0)], [20.0, "bomb"], [21.4, "shot", "10_nose"],
+		[14.4, "walk", false], [14.6, "station", 2], [14.7, "aim", Vector2(0.04, 3.35)], [14.7, "fire", true], [16.2, "shot", "07_top"],
+		[16.4, "station", 4], [16.5, "aim", Vector2(-0.25, 0.0)], [17.9, "shot", "08_left_waist_gun"],
+		[18.1, "station", 6], [18.2, "aim", Vector2(-0.15, 0.0)], [19.6, "shot", "09_tail_guns"], [19.8, "fire", false],
+		[19.9, "station", 1], [20.0, "aim", Vector2(-0.25, 0.0)], [20.0, "bomb"], [21.4, "shot", "10_nose"],
 		[21.6, "station", 0], [21.7, "view", "chase"], [21.8, "orbit"], [23.2, "shot", "11_side"], [23.6, "quit"],
 	],
 	"host": [
@@ -1233,7 +1236,8 @@ func _tour(dt: float) -> void:
 			"place":
 				leave_station()
 				crew.place(Vector3(s[2].x, floor_at(s[2].z) + 0.45, s[2].z), s[2].y)
-			"aim":                            # pitch, and yaw from the station's own direction
+			"aim":   # pitch, and yaw from the station's own direction. Being given a station resets
+				# the aim, a tick after "station" asks for it, so this has to come later than that
 				aim_pitch = s[2].x
 				aim_yaw = STATIONS[cur].yaw + s[2].y
 			"fire":

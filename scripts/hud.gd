@@ -42,7 +42,7 @@ func _draw() -> void:
 
 
 func _draw_crew_panel() -> void:
-	draw_style_box(_panel, Rect2(14, 14, 340, 176))
+	draw_style_box(_panel, Rect2(14, 14, 340, 184))
 	_text(Vector2(28, 44), g.where_text(), 26, WHITE, true)
 	_text(Vector2(28, 66), g.zone_text(), 14, DIM)
 	map_rect = Rect2(24, 74, 320, 320 * 92.0 / MAP_W)
@@ -62,7 +62,7 @@ func _draw_crew_panel() -> void:
 		Vector2(11.8, -0.25), Vector2(10.0, -0.45), Vector2(6.0, -0.95), Vector2(0.0, -1.5), Vector2(-5.0, -1.65),
 		Vector2(-9.0, -1.45), Vector2(-10.9, -0.95)]), Color("c9ced3"))
 	draw_rect(Rect2(at.call(-5.9, -0.2), Vector2(1.8 * 8, 1.3 * 8) * s), Color(0.35, 0.38, 0.42, 0.6))
-	_text(at.call(-6.6, -1.9), "bomb bay", 10, Color(1, 1, 1, 0.9))
+	_text(at.call(-7.4, -2.75), "bomb bay", 10, Color(1, 1, 1, 0.9))
 	draw_rect(Rect2(at.call(-11.3, 0.4), Vector2(1.0 * 8, 1.4 * 8) * s), Color(0.5, 0.72, 0.86, 0.7))
 	for i in g.STATIONS.size():
 		var st = g.STATIONS[i]
@@ -77,7 +77,7 @@ func _draw_crew_panel() -> void:
 	var mc = mp.call(150 + me.x * 8, 70 - me.y * 8)
 	draw_circle(mc, 5.5, Color(0.07, 0.07, 0.07))
 	draw_circle(mc, 4.2, WHITE)
-	_text(Vector2(28, 180), "Red: free station · grey: taken · blue: crewmates", 12, DIM)
+	_text(Vector2(28, 188), "Red: free station · grey: taken · blue: crewmates", 12, DIM)
 
 
 func _row(x: float, y: float, w: float, label: String, value: String) -> void:

@@ -131,7 +131,7 @@ func _draw_center(vs: Vector2) -> void:
 			draw_line(c + d * 52, c + d * 70, col, 2.0)
 	elif g.mode == "walk":
 		draw_circle(c, 2.5, WHITE)
-	if (g.mode == "walk" or g.mode == "gun") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if (g.mode == "walk" or g.mode == "gun") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and g.tour == "":
 		_pill(Vector2(c.x, vs.y * 0.66), "Click to capture the mouse · Esc releases it", 13)
 	if g.mode == "walk" and g.near >= 0:
 		_pill(Vector2(c.x, vs.y - 110), "[E]  " + g.STATIONS[g.near].name, 16)

@@ -60,7 +60,11 @@ var SEGS = [
 	[-0.84, -0.70, -0.70, -0.833, 0.30, 0.72, 0.72],   # through the door and down into the waist
 	[-0.70, -0.46, -0.833, -1.06, 0.95, 0.72, 0.72],
 	[-0.46, 3.60, -1.06, -0.85, 0.95, 0.72, 0.64],     # waist, past the ball turret and the waist guns
-	[3.60, 7.28, -0.85, -0.55, 0.72, 0.64, 0.58],      # rear waist
+	[3.60, 5.24, -0.85, -0.716, 0.72, 0.64, 0.613],    # rear waist
+	[5.24, 5.46, -0.716, -0.545, 0.40, 0.613, 0.610],  # up over the tail wheel's housing
+	[5.46, 6.44, -0.545, -0.545, 0.40, 0.610, 0.594],
+	[6.44, 6.62, -0.545, -0.604, 0.40, 0.594, 0.591],
+	[6.62, 7.28, -0.604, -0.55, 0.72, 0.591, 0.58],
 	[7.28, 7.78, -0.55, -0.18, 0.27, 0.60, 0.55],      # crawl through to the tail
 	[7.78, 9.70, -0.18, -0.18, 0.33, 0.58, 0.58],      # tail, as far as the gunner's saddle
 ]
@@ -1146,12 +1150,13 @@ func _audio_fill() -> void:
 var TOURS = {
 	"solo": [
 		[0.8, "shot", "00_title"], [1.0, "solo"], [1.1, "spawn"], [2.2, "shot", "01_chase"], [2.4, "view", "cockpit"], [4.0, "shot", "02_cockpit"],
-		[4.3, "leave"], [4.4, "walk", true], [6.2, "shot", "03_ramp"], [9.5, "shot", "04_tunnel"],
-		[14.5, "walk", false], [14.6, "yaw", PI / 2], [15.4, "shot", "05_waist"],
-		[15.6, "station", 2], [15.7, "fire", true], [17.2, "shot", "06_top"],
-		[17.4, "station", 4], [18.9, "shot", "07_left"], [19.1, "station", 6], [20.6, "shot", "08_tail"],
-		[20.8, "fire", false], [20.9, "station", 1], [21.0, "bomb"], [22.4, "shot", "09_nose"],
-		[22.6, "station", 0], [22.7, "view", "chase"], [22.8, "orbit"], [24.2, "shot", "10_side"], [24.6, "quit"],
+		[4.3, "leave"], [4.4, "walk", true], [6.2, "shot", "03_radio_room"], [8.6, "shot", "04_waist"], [9.25, "walk", false],
+		[9.3, "yaw", PI / 2], [10.2, "shot", "05_waist_window"], [10.3, "yaw", PI], [10.4, "walk", true], [14.3, "shot", "06_tail"],
+		[14.4, "walk", false], [14.6, "station", 2], [14.6, "aim", Vector2(-0.03, 2.65)], [14.7, "fire", true], [16.2, "shot", "07_top"],
+		[16.4, "station", 4], [16.4, "aim", Vector2(-0.25, 0.0)], [17.9, "shot", "08_left_waist_gun"],
+		[18.1, "station", 6], [18.1, "aim", Vector2(-0.15, 0.0)], [19.6, "shot", "09_tail_guns"], [19.8, "fire", false],
+		[19.9, "station", 1], [19.9, "aim", Vector2(-0.25, 0.0)], [20.0, "bomb"], [21.4, "shot", "10_nose"],
+		[21.6, "station", 0], [21.7, "view", "chase"], [21.8, "orbit"], [23.2, "shot", "11_side"], [23.6, "quit"],
 	],
 	"host": [
 		[0.5, "host"], [1.5, "view", "cockpit"], [2.0, "roll", 1.0], [4.0, "roll", 0.0], [5.0, "shot", "h1_cockpit"],
@@ -1228,6 +1233,9 @@ func _tour(dt: float) -> void:
 			"place":
 				leave_station()
 				crew.place(Vector3(s[2].x, floor_at(s[2].z) + 0.45, s[2].z), s[2].y)
+			"aim":                            # pitch, and yaw from the station's own direction
+				aim_pitch = s[2].x
+				aim_yaw = STATIONS[cur].yaw + s[2].y
 			"fire":
 				firing = s[2]
 			"bomb":
@@ -1243,6 +1251,7 @@ func _tour(dt: float) -> void:
 			"orbit":
 				orb_yaw = 1.1
 				orb_pitch = 0.25
+				chase_d = 34.0
 			"outside":
 				_force_chase = true
 				orb_yaw = 0.6

@@ -59,8 +59,8 @@ see [Testing](#testing).
   each ammunition chute bends to follow its gun.
 - **A cabin to walk through, built by scripts.** Blender scripts generate the frames, equipment,
   textures and stencils, and fit them to the hull by casting rays at it. The build stops if
-  anything pokes through the cabin wall, blocks the way, or would pass through the player's
-  eye. The bomb bay's load empties as you bomb.
+  anything pokes through the cabin wall, hangs in the air, blocks the way, or would pass
+  through the player's eye. The bomb bay's load empties as you bomb.
 - **Daylight inside a closed hull.** Left alone, the engine lights an enclosed cabin with the
   whole sky, which turned the bare aluminium blue. The cabin's shader works out what reaches
   each point through the windows of its own compartment.

@@ -9,9 +9,10 @@
 # Output nodes, in Godot's axes (-Z out of the muzzle, +Y up):
 #   AN_M2          the basic gun, for turrets. Origin: barrel axis at the receiver's front face
 #   AN_M2_flex     hand-held version: spade grips, ring and post sight, recoil cradle
+#   AN_M2_far      a plain stand-in for either, seen from outside the aircraft
 #   Yoke           fork the flex cradle hangs in; turns with the gun but doesn't tilt
 #   Chute_link     one 25 mm link with a round in it. X across (bullet at +X), Z along the
-#                  chute, open side +Y
+#                  chute, open side +Y. Chute_link_far is the same in few triangles
 #   Chute_end_red, Chute_end_green   end fittings: red for left-hand feed, green for right
 #   Ball_shell     the Sperry ball turret, 46 in across like the model's own, looking along
 #                  -Z. Origin at its centre; pitches and turns with the guns
@@ -148,6 +149,11 @@ def yoke(P):
     K.lathe("pintle", [(-0.176, 0.030), (-0.190, 0.030), (-0.192, 0.018), (-0.250, 0.018)], (0, 0, PIVOT_Z), "y", "steel", seg=18, keep=P)
 
 
+def gun_far(P):
+    K.lathe("far_barrel", [(-MUZZLE, 0.0125), (-MUZZLE + 0.02, 0.0125), (-MUZZLE + 0.02, 0.024), (-COLLAR_L, 0.024), (-COLLAR_L, 0.037), (0, 0.037)], (0, 0, 0), "z", "gun", seg=8, keep=P, caps=False)
+    K.box("far_receiver", (-HALF, BOTTOM_F, 0), (HALF, TOP - 0.01, REAR), "gun", bevel=0, keep=P)
+
+
 def round50(P, y):
     """A .50-calibre round lying along x with its bullet at +x: 138 mm overall."""
     x0 = -0.069
@@ -159,14 +165,18 @@ def round50(P, y):
     K.box("belt_strap", (x0 + 0.032, y + 0.0085, 0.0), (x0 + 0.058, y + 0.0112, 0.0255), "gun", bevel=0, keep=P)
 
 
-def chute_link(P):
-    # Over 400 of these are drawn, so it is folded from single sheets and kept to about 100 triangles
+def chute_link(P, far=False):
+    # Over 400 of these are drawn, so it is folded from single sheets
     W, H, L = 0.149, 0.040, 0.0285          # pitch is 25 mm, so each link laps the next
     ends = [(Vector((0, 0, z)), Vector((1, 0, 0)), Vector((0, 1, 0))) for z in (-L / 2, L / 2)]
     for s in (-1, 1):
         K.sweep("side", [(s * (W / 2 - 0.030), H / 2), (s * W / 2, H / 2), (s * W / 2, -H / 2), (s * (W / 2 - 0.030), -H / 2)], ends, "steel", keep=P, caps=False)
     K.sweep("bar", [(-W / 2, -H / 2 - 0.0015), (W / 2, -H / 2 - 0.0015)], [(p * 0.42, a, b) for p, a, b in ends], "steel", keep=P, caps=False)
-    round50(P, 0.0)
+    if far:
+        K.lathe("case", [(0, 0.0102), (0.090, 0.0085)], (-0.069, 0, 0), "x", "brass", seg=4, start=math.pi / 4, keep=P, caps=False)
+        K.lathe("bullet", [(0.090, 0.0065), (0.1385, 0.0)], (-0.069, 0, 0), "x", "copper", seg=4, start=math.pi / 4, keep=P, caps=False)
+    else:
+        round50(P, 0.0)
 
 
 def chute_end(P, colour):
@@ -251,7 +261,8 @@ def ball_yoke(P):
         K.lathe("arm_hub", [(0, 0.105), (0.018, 0.095), (0.020, 0.0)], (s * (R2 - 0.006), 0, 0), (s, 0, 0), "hull", seg=24, keep=P)
 
 
-for name, make in (("AN_M2", [gun]), ("AN_M2_flex", [gun, flex]), ("Yoke", [yoke]), ("Chute_link", [chute_link]),
+for name, make in (("AN_M2", [gun]), ("AN_M2_flex", [gun, flex]), ("AN_M2_far", [gun_far]), ("Yoke", [yoke]), ("Chute_link", [chute_link]),
+                   ("Chute_link_far", [lambda P: chute_link(P, True)]),
                    ("Chute_end_red", [lambda P: chute_end(P, "red")]), ("Chute_end_green", [lambda P: chute_end(P, "green")]), ("Ball_shell", [ball]), ("Ball_yoke", [ball_yoke])):
     parts = []
     for fn in make:

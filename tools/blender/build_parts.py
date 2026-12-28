@@ -8,7 +8,7 @@
 #   Gear_L_drag / Gear_R_drag   drag brace, origin at its nacelle end
 #   Gear_L_link / Gear_R_link   knee-to-axle link, origin at its axle end
 #   Gear_L_knee / Gear_R_knee   empty at the knee joint (drag and link meet here)
-#   Gear_T                      tail wheel, origin at its centre
+#   Gear_T, Gear_T_arm          tail wheel, and the arm that holds it (airframe.py); origin at the wheel's centre
 #   Ctl_aileron_L/R, Ctl_elevator_L/R, Ctl_rudder
 #                               control surfaces, origin on the hinge line, local +X
 #                               along the hinge (outboard, or up for the rudder)
@@ -403,7 +403,7 @@ for o in meshes:
     o.name = "Airframe_" + o.name
 
 # --- openings for the guns, and what the nose lacks ------------------------------------------
-print("AIRFRAME " + json.dumps(airframe.build(shop, meshes, pieces, bounds)))
+print("AIRFRAME " + json.dumps(airframe.build(shop, meshes, pieces, bounds, shop.G(objs["Gear_T"].matrix_world.translation))))
 shop.merge("Airframe_fit_")
 
 if DECIMATE > 0:

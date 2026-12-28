@@ -141,6 +141,26 @@ class Hull:
         h = self.ray((x, y0, z), (0.0, 1.0 if up else -1.0, 0.0), shell=True)
         return h[0].y if h else (1.0 if up else -1.4)
 
+    def bulkhead(self, x, y, z, f):
+        """Where the bulkhead near station z really is, seen from behind it (f=1) or ahead (f=-1)."""
+        h = self.ray((x, y, z + f * 0.10), (0.0, 0.0, -f), 0.2, shell=True)
+        return h[0].z if h and abs(h[3].z) > 0.9 and abs(h[0].z - z) < 0.03 else z
+
+    def inside(self, p, slack=0.004):
+        """Whether p can be seen from the middle of the cabin, give or take `slack`."""
+        for y in [cabin.axis_y(p[2])] + ([0.55] if -8.45 < p[2] < -5.8 else []):      # the pilots' platform hides the walls from below
+            o = Vector((0.0, y, p[2]))
+            d = Vector(p) - o
+            h = self.ray(o, d, d.length, shell=True)
+            if h is None or d.length - h[1] < slack:
+                return True
+        return False
+
+    def nestle(self, z, length, y, r, side, gap):
+        """|x| for a cylinder of radius r lying along the cabin at height y, `gap` off the wall."""
+        turn = [math.radians(d) for d in range(-90, 91, 15)]
+        return min(self.wall(z + q * length, y + r * math.sin(a), side) - r * math.cos(a) for q in (-0.5, 0.0, 0.5) for a in turn) - gap
+
     def skin(self, z, deg):
         """Point and inward normal of the bare skin `deg` degrees round from the top (positive
         to the right), or None where there is a window or no wall."""

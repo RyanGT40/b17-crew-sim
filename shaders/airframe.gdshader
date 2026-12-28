@@ -18,6 +18,8 @@ uniform float plain = 0.0;          // 1 for parts with no sheet of their own: a
 uniform float detail = 1.0;         // 0 for parts with no rivets or panels: gear, propeller blades
 uniform float cloth = 0.0;          // 1 for the control surfaces: doped fabric over ribs (local x is the hinge)
 
+const vec3 OLIVE = vec3(0.101, 0.0945, 0.070);
+
 varying vec3 p;
 varying vec3 n;
 
@@ -78,15 +80,35 @@ void fragment() {
 	float blue = smoothstep(0.0, 0.03, s.b - s.r);
 	float bare = smoothstep(0.36, 0.48, hi) * (1.0 - white) * (1.0 - smoothstep(mix(0.12, 0.30, blue), mix(0.20, 0.42, blue), sat));
 
+	// the sheet's olive paint is mustard. OLIVE is the wartime standard, ANA 613: Munsell 7.0Y 3.62/1.5
+	float olive = smoothstep(0.26, 0.40, sat) * smoothstep(0.20, 0.30, hi) * (1.0 - smoothstep(0.55, 0.68, hi)) * smoothstep(0.76, 0.84, s.g / max(s.r, 0.01)) * step(s.b, s.g);
+	c = mix(c, OLIVE * dot(c, vec3(0.2126, 0.7152, 0.0722)) / 0.149, olive);
+	// the anti-glare panel on the nose is drawn here, in the same place as on the sheet, whose
+	// edge is ragged up close. It ends in a point on each side of the windscreen's foot
+	vec2 q = 0.28 - vec2(p.x + 9.82, 1.5 * (p.y - 0.465 - 0.137 * (p.x + 9.3) - 0.9 * max(p.x + 8.42, 0.0)));
+	float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - 0.28;
+	d = max(d, 0.94 * (p.x + 8.46 - 0.36 * abs(p.z)));
+	float w = clamp(fwidth(d), 0.001, 0.05);
+	float nose = step(-9.95, p.x) * step(p.x, -8.10) * step(abs(p.z), 0.80) * step(0.35, p.y);
+	float panel = nose * (1.0 - smoothstep(-w, w, d));
+	float stray = nose * smoothstep(-0.07, -0.01, s.r - s.b) * (1.0 - panel);      // bare skin on the sheet is bluish
+	c = mix(mix(c, vec3(0.43, 0.46, 0.60), stray), OLIVE, panel);
+	bare = max(bare, stray) * (1.0 - panel);
+
 	vec2 uv = lost ? vec2(0.0) : lay(p, normalize(n));
 	float shade = mix(1.0, texture(tone, uv).r * 2.0, detail);
 	float g = (texture(gloss, uv).r - 0.5) * detail;
-	vec3 grey = vec3(dot(c, vec3(0.30, 0.59, 0.11)));
+	// the sheet has its own light and dark panels painted in, which look like camouflage once they
+	// are metal. Keep a little over half of that
+	vec3 grey = vec3(mix(0.46, dot(c, vec3(0.30, 0.59, 0.11)), 0.55));
 	vec3 alu = grey * vec3(1.40, 1.35, 1.27);          // warmer than it looks: it mirrors a blue sky
 	ALBEDO = mix(c, alu, bare) * mix(1.0, shade, mix(0.55, 1.0, bare));
 	METALLIC = 0.92 * bare * (1.0 - 0.6 * cloth);
-	ROUGHNESS = mix(mix(0.62 + g * 0.3, 0.44 + g * 0.55, bare), 0.62, cloth);
+	ROUGHNESS = mix(mix(0.62 + g * 0.3, 0.44 + g * 0.25, bare), 0.62, cloth);
 	SPECULAR = 0.45;
+	float flat_paint = max(olive * (1.0 - stray), panel);          // the olive was dead flat, against glare
+	ROUGHNESS = mix(ROUGHNESS, 0.92, flat_paint);
+	SPECULAR = mix(SPECULAR, 0.22, flat_paint);
 	// rivets fade out once they are much smaller than a pixel, before they can sparkle
 	vec2 px = fwidth(uv) * vec2(textureSize(relief, 0));
 	float near = 1.0 - smoothstep(3.0, 14.0, max(px.x, px.y));

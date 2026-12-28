@@ -12,7 +12,7 @@ out, gear = args[0], float(args[1])
 ctl = math.radians(float(args[2])) if len(args) > 2 else 0.0
 
 GEAR_UP = math.radians(float(__import__("os").environ.get("GEAR_UP", "58")))   # leg swing, forward
-TAIL_UP = 0.30   # tail wheel rise, metres
+TAIL_UP = 0.44   # tail wheel rise, metres
 O = bpy.data.objects
 
 
@@ -64,7 +64,8 @@ for s in "LR":
     print(f"gear {s}: axle {tuple(round(v, 2) for v in B)} -> {tuple(round(v, 2) for v in B2)}, "
           f"knee {tuple(round(v, 2) for v in K)} -> {tuple(round(v, 2) for v in K2)}")
 
-O["Gear_T"].location.z += TAIL_UP * gear
+for n in ("Gear_T", "Gear_T_arm"):
+    O[n].location.z += TAIL_UP * gear
 for n in ("Ctl_aileron_L", "Ctl_aileron_R", "Ctl_elevator_L", "Ctl_elevator_R", "Ctl_rudder"):
     rot_about_x_local(O[n], ctl)
 bpy.ops.wm.save_as_mainfile(filepath=out)

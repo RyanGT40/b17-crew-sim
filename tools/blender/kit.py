@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 TEX = os.path.join(ROOT, "models", "textures")
 
 # Metres covered by one repeat of each tiling sheet (textures.py).
-TILE = {"skin": 1.0, "ply": 0.36, "fabric": 1.0, "mat": 0.25, "paint": 0.5, "crinkle": 0.09, "canvas": 0.12, "gun": 0.4}
+TILE = {"skin": 1.0, "ply": 0.36, "fabric": 1.0, "mat": 0.25, "paint": 0.5, "crinkle": 0.09, "canvas": 0.09, "gun": 0.4}
 
 # name: (sheet, sRGB colour the sheet is multiplied by, metalness, roughness)
 # With a sheet that has an _orm map, metalness and roughness scale that map.
@@ -60,6 +60,8 @@ MATERIALS = {
     "rubber": (None, (30, 30, 31), 0.0, 0.85),
     "lamp": (None, (255, 226, 170), 0.0, 0.4),
     "hull": (None, (178, 180, 186), 1.0, 0.36),                # outside skin; the game swaps in its airframe shader
+    "well": (None, (74, 77, 66), 0.0, 0.75),                   # outside, but in its own shade: the engine lights this
+    "undercarriage": (None, (92, 92, 94), 0.6, 0.5),           # and this
     "pane": (None, (24, 30, 34), 0.0, 0.08),                   # glass with something dark behind it
     "glass": (None, (196, 214, 214), 0.0, 0.06),               # the game swaps in its glass shader
 }
@@ -286,7 +288,7 @@ class Kit:
         return self.lathe(name, prof, c, axis, m, seg=seg, keep=keep)
 
     def tube(self, name, pts, r, m, seg=8, keep=None, closed=False):
-        """Round pipe through game points, mitred at the corners."""
+        """Round pipe through game points, mitred at the corners. r may be a list, one per point."""
         P = [Vector(p) for p in pts]
         n = len(P)
         bm = bmesh.new()
@@ -304,7 +306,7 @@ class Kit:
                 u = (prev - t * prev.dot(t)).normalized()
             prev = u
             v = t.cross(u)
-            rings.append([bm.verts.new(self.B(p + (u * math.cos(2 * math.pi * k / seg) + v * math.sin(2 * math.pi * k / seg)) * r)) for k in range(seg)])
+            rings.append([bm.verts.new(self.B(p + (u * math.cos(2 * math.pi * k / seg) + v * math.sin(2 * math.pi * k / seg)) * (r[i] if isinstance(r, list) else r))) for k in range(seg)])
         pairs = list(zip(rings, rings[1:])) + ([(rings[-1], rings[0])] if closed else [])
         for p, q in pairs:
             for k in range(seg):
@@ -353,13 +355,28 @@ class Kit:
             bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=1, affect="EDGES")
         return self.add(name, bm, m, keep=keep, grain=grain or axis, smooth_angle=30)
 
-    def sweep(self, name, section, frames, m, bands=None, u0=0.0, keep=None, caps=True):
+    def block(self, name, a, b, m, keep=None):
+        """A block between two four-cornered faces, each four game points in the same order."""
+        bm = bmesh.new()
+        a, b = ([bm.verts.new(self.B(p)) for p in q] for q in (a, b))
+        bm.faces.new(a)
+        bm.faces.new(b)
+        for i in range(4):
+            j = (i + 1) % 4
+            bm.faces.new((a[i], a[j], b[j], b[i]))
+        return self.add(name, bm, m, keep=keep, grain="y", smooth_angle=30)
+
+    def sweep(self, name, section, frames, m, bands=None, u0=0.0, keep=None, caps=True, roots=None):
         """Runs an open or closed cross-section along frames [(point, side, up), ...] (game
         vectors). section = [(side, up), ...]. bands gives each strip its part of the strut
-        sheet; u runs along the sweep at the sheet's 0.5 m repeat."""
+        sheet; u runs along the sweep at the sheet's 0.5 m repeat. roots gives, for each frame, a
+        point to use for the section's first one: where a frame's edge meets an uneven wall."""
         bm = bmesh.new()
         uv = bm.loops.layers.uv.verify()
-        rows = [[bm.verts.new(self.B(Vector(p) + Vector(s) * a + Vector(u) * b)) for a, b in section] for p, s, u in frames]
+        at = [[Vector(p) + Vector(s) * a + Vector(u) * b for a, b in section] for p, s, u in frames]
+        for row, q in zip(at, roots or []):
+            row[0] = Vector(q)
+        rows = [[bm.verts.new(self.B(q)) for q in row] for row in at]
         dist, run = [u0], u0
         for (p, _, _), (q, _, _) in zip(frames, frames[1:]):
             run += (Vector(q) - Vector(p)).length

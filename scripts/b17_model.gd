@@ -25,7 +25,7 @@ const ARMS := "res://models/guns/guns.gltf"
 ## Main gear: how far the leg swings forward to retract. Tuned with
 ## tools/blender/pose_preview.py so the wheel tucks in with a third of it showing.
 const GEAR_SWING := deg_to_rad(58.0)
-const TAIL_RISE := 0.30
+const TAIL_RISE := 0.44
 ## Control surfaces: input that drives each, full throw in radians, and the way its
 ## trailing edge moves for positive input (+pitch nose up, +roll left wing down, +yaw left).
 const SURFACES := {
@@ -77,6 +77,7 @@ const LINK := 0.025            # length of chute one link covers
 ## Cabin parts and chutes are drawn only this near to their middle. That covers the
 ## compartment you are in and those you can see through its doors, and nothing from outside.
 const NEAR := 13.0
+const LINK_NEAR := 2.5         # beyond this from its middle, a chute is drawn with plainer links
 
 
 ## Which moving part a piece belongs to: a turret housing, a propeller, or "" for neither.
@@ -115,6 +116,8 @@ static func build(b: Node3D) -> Dictionary:
 				mi.set_surface_override_material(s, Finish.loose(mi.mesh.surface_get_material(s), "cloth" if mi.name.begins_with("Ctl_") else "smooth"))
 			continue
 		var mesh: Mesh = mi.mesh
+		if mesh.surface_get_material(0).resource_name.contains("engine"):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # 144,000 triangles inside closed cowlings
 		var xf: Transform3D = to_b * mi.global_transform
 		var keep = ArrayMesh.new()
 		var changed = false
@@ -205,9 +208,7 @@ static func _gear(scene: Node, to_b: Transform3D) -> Dictionary:
 		if leg.is_empty() or drag.is_empty() or link.is_empty() or knee.is_empty():
 			continue
 		out[s] = {"leg": leg, "drag": drag, "link": link, "knee": knee.rest.origin}
-	var tail = _rig(scene, to_b, "Gear_T")
-	if not tail.is_empty():
-		out["T"] = tail
+	out["T"] = [_rig(scene, to_b, "Gear_T"), _rig(scene, to_b, "Gear_T_arm")].filter(func(r): return not r.is_empty())
 	return out
 
 
@@ -244,8 +245,8 @@ static func pose(parts: Dictionary, gear: float, pitch: float, roll: float, yaw:
 	for s in ["L", "R"]:
 		if g.has(s):
 			_pose_main(g[s], gear)
-	if g.has("T"):
-		_place(g.T, Transform3D(Basis(), Vector3(0, TAIL_RISE * gear, 0)) * g.T.rest)
+	for r in g.get("T", []):
+		_place(r, Transform3D(Basis(), Vector3(0, TAIL_RISE * gear, 0)) * r.rest)
 	var c: Dictionary = parts.get("controls", {})
 	for s in ["L", "R"]:
 		# pulling back tips the column aft; banking left turns the wheel to the left
@@ -484,7 +485,7 @@ static func _turrets(b: Node3D, pieces: Dictionary, arms: Node, scene: Node, to_
 			trim.transform = node.transform.affine_inverse() * at
 		var tips = []
 		for at in g.guns:
-			_piece(arms, "AN_M2_flex" if g.get("flex", false) else "AN_M2", pivot).position = at
+			_gun(arms, g.get("flex", false), pivot).position = at
 			if g.get("flex", false):
 				_piece(arms, "Yoke", node).position = at
 			var tip = Node3D.new()
@@ -505,6 +506,14 @@ static func _piece(arms: Node, name: String, parent: Node3D) -> MeshInstance3D:
 	return mi
 
 
+## A machine gun, with a plain stand-in for when it is far away.
+static func _gun(arms: Node, flex: bool, parent: Node3D) -> MeshInstance3D:
+	var mi = _piece(arms, "AN_M2_flex" if flex else "AN_M2", parent)
+	mi.visibility_range_end = NEAR
+	_piece(arms, "AN_M2_far", mi).visibility_range_begin = NEAR
+	return mi
+
+
 # --- guns nobody mans, and the ammunition chutes ------------------------------------
 
 static func _mark(inner: Node, to_b: Transform3D, name: String) -> Variant:
@@ -518,7 +527,7 @@ static func _fixed_guns(b: Node3D, inner: Node, to_b: Transform3D, arms: Node) -
 	for id in ["cheekL", "cheekR", "radio"]:
 		var at: Vector3 = _mark(inner, to_b, "Gun_%s_at" % id)
 		var to: Vector3 = _mark(inner, to_b, "Gun_%s_to" % id)
-		var gun = _piece(arms, "AN_M2_flex", b)
+		var gun = _gun(arms, true, b)
 		gun.transform = Transform3D(Basis.looking_at(to - at), at)
 		out[id] = gun.transform
 		# The hatch gun rides in a yoke; the cheek guns swing in their windows' sockets.
@@ -546,17 +555,19 @@ static func _chutes(b: Node3D, inner: Node, to_b: Transform3D, turrets: Dictiona
 			if v == null:
 				break
 			c.via.append(v)
-		var mm = MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = (arms.find_child("Chute_link", true, false) as MeshInstance3D).mesh
-		var mi = MultiMeshInstance3D.new()
-		mi.name = "Chute_" + id
-		mi.multimesh = mm
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = NEAR
-		mi.visibility_range_end_margin = 0.5
-		b.add_child(mi)
-		c["mm"] = mm
+		c["mm"] = []
+		for link in ["Chute_link", "Chute_link_far"]:
+			var mm = MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = (arms.find_child(link, true, false) as MeshInstance3D).mesh
+			var mi = MultiMeshInstance3D.new()
+			mi.name = "%s_%s" % [link, id]
+			mi.multimesh = mm
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_begin = 0.0 if link == "Chute_link" else LINK_NEAR
+			mi.visibility_range_end = LINK_NEAR if link == "Chute_link" else NEAR
+			b.add_child(mi)
+			c.mm.append(mm)
 		# end fittings, banded red for a gun fed from its left and green for the right
 		var fitting = "Chute_end_green" if c.side > 0 else "Chute_end_red"
 		c["ends"] = [_piece(arms, fitting, b), _piece(arms, fitting, b)]
@@ -613,11 +624,11 @@ static func follow(parts: Dictionary) -> void:
 
 static func _lay(c: Dictionary, gun: Transform3D) -> void:
 	var links = chute_links(c, gun)
-	var mm: MultiMesh = c.mm
-	if mm.instance_count != links.size():
-		mm.instance_count = links.size()
-	for i in links.size():
-		mm.set_instance_transform(i, links[i])
+	for mm in c.mm:
+		if mm.instance_count != links.size():
+			mm.instance_count = links.size()
+		for i in links.size():
+			mm.set_instance_transform(i, links[i])
 	c.ends[0].transform = links[0].translated(links[0].basis.z * 0.004)
 	c.ends[1].transform = links[links.size() - 1].translated(links[links.size() - 1].basis.z * -0.004)
 

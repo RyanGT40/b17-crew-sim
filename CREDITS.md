@@ -20,10 +20,13 @@ Changes: `models/b17/b17_parts.gltf` is a modified copy, made by
 - opens or closes the skin where guns come through: closed cheek windows, slots in the top
   turret, a well for the ball turret, a finished radio hatch, a canvas-covered tail opening
 - trims parts of the tailplane and wing roots that reached into the cabin, and moves the aerial
+- adds an astrodome, and a well and a supporting arm for the tail wheel
+- replaces the clear nose cone with a rounder one that has a flat aiming pane
 
 At load time the game also splits the propellers and the chin and top turret housings into
 moving parts, and draws the skin with its own shader, which adds metal, panel seams and rivets
-to the original colours and markings. The original files are in `models/b17/` (`scene.gltf`,
+to the original colours and markings, corrects the olive paint, and redraws the edge of the
+anti-glare panel on the nose. The original files are in `models/b17/` (`scene.gltf`,
 `scene.bin`, `textures/`), unchanged, with the author's `license.txt`.
 
 ## Guns, cabin and added textures

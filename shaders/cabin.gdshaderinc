@@ -33,9 +33,9 @@ const vec3 DAY = vec3(1.55, 1.60, 1.66);        // what comes in through a windo
 const vec3 SKY = vec3(0.86, 0.92, 0.98);        // what a window looks like mirrored in metal
 
 // Each opening: centre and area in square metres, then the way it faces into the cabin.
-const int N = 16;
+const int N = 17;
 const vec4 AT[N] = {
-	vec4(0.0, -0.35, -10.95, 1.20), vec4(-0.96, -0.08, -9.35, 0.20), vec4(0.96, -0.08, -9.35, 0.20),
+	vec4(0.0, -0.35, -10.95, 1.20), vec4(-0.96, -0.08, -9.35, 0.20), vec4(0.96, -0.08, -9.35, 0.20), vec4(0.0, 0.70, -9.33, 0.15),
 	vec4(-0.34, 0.91, -8.04, 0.26), vec4(0.34, 0.91, -8.04, 0.26), vec4(-0.62, 0.88, -7.30, 0.40), vec4(0.62, 0.88, -7.30, 0.40),
 	vec4(-0.40, 1.15, -7.60, 0.12), vec4(0.40, 1.15, -7.60, 0.12), vec4(0.0, 1.45, -6.05, 0.55),
 	vec4(0.0, 1.10, -1.48, 0.50),
@@ -43,7 +43,7 @@ const vec4 AT[N] = {
 	vec4(-0.29, 0.82, 10.20, 0.18), vec4(0.29, 0.82, 10.20, 0.18)
 };
 const vec3 IN[N] = {
-	vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), vec3(-1.0, 0.0, 0.0),
+	vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), vec3(-1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0),
 	vec3(0.3, -0.35, 0.88), vec3(-0.3, -0.35, 0.88), vec3(0.98, -0.2, 0.0), vec3(-0.98, -0.2, 0.0),
 	vec3(0.2, -0.98, 0.0), vec3(-0.2, -0.98, 0.0), vec3(0.0, -1.0, 0.0),
 	vec3(0.0, -1.0, 0.0),
@@ -53,7 +53,7 @@ const vec3 IN[N] = {
 // The compartments, nose to tail: where each ends, and which openings light it (the first, and
 // one past the last). The bomb bay has none of its own; a little comes in by its two doors.
 const float ENDS[5] = { -8.47, -5.80, -4.25, -0.82, 7.61 };
-const ivec2 LIT_BY[6] = { ivec2(0, 3), ivec2(3, 10), ivec2(3, 11), ivec2(10, 11), ivec2(11, 14), ivec2(14, 16) };
+const ivec2 LIT_BY[6] = { ivec2(0, 4), ivec2(4, 11), ivec2(4, 12), ivec2(11, 12), ivec2(12, 15), ivec2(15, 17) };
 const int BOMB_BAY = 2;
 
 varying vec3 at;
@@ -134,7 +134,7 @@ void daylight(vec3 p, vec3 n, vec3 r, float gloss, out vec3 diffuse, out vec3 mi
 	int here = room(p.z);
 	float g = 1.0;
 	if (here == BOMB_BAY) {
-		g = 0.035;
+		g = 0.055;
 	} else if (here == 1) {
 		g = mix(0.035, 1.0, smoothstep(-0.42, -0.24, p.y));    // the crawlway is under the flight deck
 	}
@@ -149,8 +149,8 @@ void daylight(vec3 p, vec3 n, vec3 r, float gloss, out vec3 diffuse, out vec3 mi
 		fill += g * AT[i].w / (q * 0.6 + 1.2);
 	}
 	vec3 bounce = vec3(0.052, 0.050, 0.046) + vec3(0.34, 0.335, 0.315) * fill;
-	diffuse += bounce * (0.80 + 0.20 * n.y);
-	mirror += bounce * (1.15 + 0.35 * r.y);
+	diffuse += bounce * (0.72 + 0.28 * n.y);
+	mirror += bounce * (1.00 + 0.70 * r.y);         // the roof mirrors a lit floor less than the floor a lit roof
 }
 
 void vertex() {

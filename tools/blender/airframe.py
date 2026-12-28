@@ -3,11 +3,14 @@
 #
 #   cheek windows   had only a front frame standing before an open hole. On the real aircraft
 #                   they were closed bulges, so the gun could point nearly straight ahead
-#   nose cone       gets the metal ring that held the one-piece moulding
+#   nose cone       gets the metal ring that held the one-piece moulding, and the flat glass pane
+#                   the bombardier aimed through
+#   nose roof       gets the navigator's astrodome, which the model left out
 #   top turret      gets slots for its barrels
 #   radio hatch     loses the cross-frame that held its panes, and gets a finished edge
 #   ball turret     gets a round well in the belly to hang in
 #   tail            gets the opening its two guns sweep, and the canvas boot that closed it
+#   tail wheel      hung in the air under unbroken skin. It gets a well, and the arm that held it
 #
 # It also stops the outside showing inside (the tailplane roots, and places where the coarse
 # skin dips through the cabin wall), and moves the aerial off the middle of the radio hatch.
@@ -38,6 +41,9 @@ SLOT_X, SLOT_W = 0.155, 0.034       # its barrels, and half the width of the slo
 TAIL = (0.0, 0.03)                  # x, y of the tail guns' opening
 TAIL_W, TAIL_H = 0.325, 0.195       # half its width and height
 TAIL_GUN = 0.145                    # its guns' distance from the centreline
+WHEEL_TOP = -0.565                  # top of the tail wheel's well, just under the waist's floor
+DOME_Z, DOME_R = -9.33, 0.215       # the astrodome's middle, and the radius of the hole under it
+PANE_TOP, PANE_TILT = (0.0, -0.30, -11.295), 56      # where the flat in the nose cone starts, and its slope from level
 
 
 # --- tools -------------------------------------------------------------------------------------
@@ -132,6 +138,18 @@ def sheet(K, name, rows, m, smooth=50):
 
 def screw(K, name, p, n, r=0.0045, keep=None):
     K.lathe(name, [(0, r), (r * 0.33, r * 0.7), (r * 0.45, 0.0)], tuple(p), tuple(n), "hull", seg=6, keep=keep)
+
+
+def smooth(points, steps=6):
+    """A curve through every one of the points (Catmull-Rom)."""
+    P = [Vector(p) for p in points]
+    P = [P[0] * 2 - P[1]] + P + [P[-1] * 2 - P[-2]]
+    out = []
+    for a, b, c, d in zip(P, P[1:], P[2:], P[3:]):
+        for i in range(steps):
+            t = i / steps
+            out.append(b * 2 * 0.5 + (c - a) * 0.5 * t + (a * 2 - b * 5 + c * 4 - d) * 0.5 * t * t + (b * 3 - a - c * 3 + d) * 0.5 * t ** 3)
+    return out + [P[-2]]
 
 
 # --- inside and outside kept apart ---------------------------------------------------------------
@@ -299,32 +317,157 @@ def cheeks(K, meshes, pieces, bounds, skin):
         K.lathe("cheek_boot", [(-0.020, 0.0255), (-0.060, 0.030), (-0.066, 0.0255)], tuple(c), tuple(d), "rubber", seg=20, caps=False)
 
 
-def cone_ring(K, meshes, pieces, bounds):
-    """A flat band with screws round the open edge of the nose cone."""
+def spline(P, k, closed):
+    """k steps between each point and the next along a cubic curve through all of them."""
+    n = len(P)
+    ends = [P[-1]] + P + P[:2] if closed else [P[0] * 2 - P[1]] + P + [P[-1] * 2 - P[-2]]
+    out = []
+    for i in range(n if closed else n - 1):
+        a, b, c, d = ends[i:i + 4]
+        for q in range(k):
+            t = q / k
+            out.append(b + (c - a) * 0.5 * t + (a * 2 - b * 5 + c * 4 - d) * 0.5 * t * t + (b * 3 - a - c * 3 + d) * 0.5 * t ** 3)
+    return out if closed else out + [P[-1]]
+
+
+def nose_cone(K, meshes, pieces, bounds):
+    """Rebuilds the clear nose with a rounder one through the same points, since the model's has
+    32 sides, and puts a flat band with screws round its open edge. Returns the new cone."""
     for o in meshes:
         if "transparent" not in material(o):
             continue
         for comp in pieces(o):
             if bounds(o, comp)[0].x > -11.2:
                 continue
-            count = {}
-            for i in comp:
-                for e in o.data.polygons[i].edge_keys:
-                    k = tuple(sorted(tuple(round(c, 3) for c in o.data.vertices[v].co) for v in e))
-                    count[k] = count.get(k, 0) + 1
-            pts = {p for k, n in count.items() if n == 1 for p in k}
-            my, mz = sum(p[1] for p in pts) / len(pts), sum(p[2] for p in pts) / len(pts)
-            loop = [K.G(Vector(p)) for p in sorted(pts, key=lambda p: math.atan2(p[1] - my, p[2] - mz))]
-            dense = [q for a, b in zip(loop, loop[1:] + loop[:1]) for q in (a, a.lerp(b, 0.5))]
+            V = {tuple(round(c, 4) for c in o.data.vertices[v].co): K.G(o.data.vertices[v].co) for f in comp for v in o.data.polygons[f].vertices}
+            V = sorted(V.values(), key=lambda p: p.z)
+            tip = min(V, key=lambda p: math.hypot(p.x, p.y + 0.225))
+            V.remove(tip)
+            if len(V) % 32:
+                raise SystemExit(f"the nose cone is not made of rings of 32: {len(V)} points")
+            rings = [V[k:k + 32] for k in range(0, len(V), 32)]
+            for r in rings:
+                my = (min(p.y for p in r) + max(p.y for p in r)) / 2
+                r.sort(key=lambda p: math.atan2(p.x, p.y - my))
+            around = [spline(r, 4, True) for r in rings]
+            n = len(around[0])
+            rows = []
+            for k in range(n):                               # each from the tip to the open edge
+                across = around[0][(k + n // 2) % n]
+                rows.append(spline([across, tip] + [r[k] for r in around], 4, False)[4:])
+            bm = bmesh.new()
+            top = bm.verts.new(K.B(tip))
+            grid = [[bm.verts.new(K.B(p)) for p in row[1:]] for row in rows]
+            for a, b in zip(grid, grid[1:] + grid[:1]):
+                bm.faces.new((top, a[0], b[0]))
+                for q in range(len(a) - 1):
+                    bm.faces.new((a[q], a[q + 1], b[q + 1], b[q]))
+            cone = K.add("nose_cone", bm, "glass", smooth_angle=60)
+            gone = {K.G(o.data.polygons[i].center).freeze() for i in comp}
+            cut(o, lambda c: c.z < -10.6 and any((c - g).length < 1e-5 for g in gone), [])
+            edge = [row[-1] for row in rows]
+            mid = (min(p.y for p in edge) + max(p.y for p in edge)) / 2
             fr = []
-            for p in dense + dense[:1]:
-                r = Vector((p.x, p.y - mz, 0)).normalized()
+            for p in edge + edge[:1]:
+                r = Vector((p.x, p.y - mid, 0)).normalized()
                 fr.append((p + r * 0.001, Vector((0, 0, 1)), r))
-            K.sweep("cone_ring", [(-0.030, 0.0), (-0.028, 0.0055), (0.024, 0.0055), (0.028, 0.0)], fr, "hull", caps=False)
-            for p, _, r in fr[:-1]:
+            K.sweep("cone_ring", [(-0.030, -0.004), (-0.028, 0.0055), (0.024, 0.0055), (0.028, -0.004)], fr, "hull", caps=False)
+            for p, _, r in fr[:-1:2]:
                 screw(K, "cone_screw", p + r * 0.0055 + Vector((0, 0, -0.014)), r)
-            return len(loop)
+            return cone
     raise SystemExit("no nose cone found")
+
+
+def circle(n):
+    return [math.tau * i / n for i in range(n + 1)]
+
+
+def astrodome(K, meshes, skin, shell):
+    """The navigator's dome for star sights, fitted from late in B-17F production: a shallow cap
+    of plexiglass on a low painted fairing. Size and place are from a three-view drawing, good to
+    a few percent, and the shape from photographs. The model has plain skin there."""
+    at, up = ray(skin, (0, 3, DOME_Z), (0, -1, 0))
+    up = Vector((0, abs(up.y), up.z if up.y > 0 else -up.z)).normalized()
+    side, aft = Vector((1, 0, 0)), Vector((0, -up.z, up.y))
+    rise, rim, turn = 0.030, 0.258, circle(64)               # the flange stands this far off the skin
+
+    def spot(t, r, h=0.0):
+        return at + side * (r * math.cos(t)) + aft * (r * math.sin(t)) + up * h
+
+    def drop(p):
+        return ray(skin, p + up * 0.3, -up)[0]
+    rows = []
+    for t in turn:                                           # longer fore and aft than sideways
+        far = 0.335 * abs(math.cos(t)) ** 2 + (0.40 if math.sin(t) > 0 else 0.45) * math.sin(t) ** 2
+        stand = (spot(t, rim, rise) - drop(spot(t, rim))).dot(up)
+        rows.append([drop(spot(t, rim + (far - rim) * q)) + up * (stand * (1 - q) ** 1.7 + 0.0015) for q in (0.0, 0.15, 0.33, 0.55, 0.78, 1.0)])
+    sheet(K, "dome_fairing", rows, "hull", smooth=60)        # airframe.gdshader paints it
+    fr = [(spot(t, 0.220, rise), (spot(t, 1) - at).normalized(), up) for t in turn]
+    K.sweep("dome_flange", [(-0.004, -0.004), (-0.004, 0.0035), (0.034, 0.0035), (0.038, 0.0)], fr, "hull", caps=False)
+    for p, o, n in fr[:-1:4]:
+        screw(K, "dome_screw", p + o * 0.022 + n * 0.0035, n, 0.0038)
+    r, h = 0.224, 0.120                                      # the cap: its base radius and height
+    R = (r * r + h * h) / 2 / h
+    far = math.asin(r / R)
+    K.lathe("dome_glass", [(rise + h - R + R * math.cos(far * (1 - i / 9)), R * math.sin(far * (1 - i / 9)) if i < 9 else 0.0) for i in range(10)], tuple(at), tuple(up), "glass", seg=40, caps=False)
+
+    # inside: a deep ring that the cut stringers end on
+    def lining(p):
+        got, q = None, p - up * 0.4
+        while (h := ray(shell, q, up, 0.6)) is not None:
+            got, q = h[0], h[0] + up * 0.001
+        return got
+    low = [(lining(spot(t, DOME_R + 0.010)) - at).dot(up) for t in turn[:-1]]
+    for _ in range(12):                                      # the lining's facets would make it wavy
+        low = [(low[i - 1] + 2 * low[i] + low[(i + 1) % len(low)]) / 4 for i in range(len(low))]
+    low = [spot(t, 0.216, h - 0.028) for t, h in zip(turn, low + low[:1])]
+    sheet(K, "dome_coaming", [[spot(t, 0.216, rise), p] for t, p in zip(turn, low)], "strut")
+    K.sweep("dome_lip", [(-0.002, 0.0), (-0.002, -0.003), (0.022, -0.003), (0.022, 0.0)], [(p, f[1], f[2]) for p, f in zip(low, fr)], "strut", caps=False)
+    planes, area = round_planes(at, (side, aft), (DOME_R, DOME_R), 32), []
+    for o in meshes:
+        if "texture" in material(o) or "alu" in [m.name for m in o.data.materials]:
+            a = cut(o, lambda c: c.y > 0.45 and -9.95 < c.z < -8.40 and abs(c.x) < 0.5, planes)
+            if a > 0:
+                area.append(round(a, 3))
+    return area
+
+
+def bomb_pane(K, o):
+    """The flat pane the bombardier aimed through, tempered glass let into the plexiglass so that
+    it didn't distort. From block G-15 it was wide at the top and narrow at the bottom, and
+    stopped well short of the metal ring. The model's cone is round all over, so this cuts a
+    slice off the cone o and moulds the rest down to the pane's edge."""
+    a = math.radians(PANE_TILT)
+    top, side = Vector(PANE_TOP), Vector((1, 0, 0))
+    down, out = Vector((0, -math.sin(a), math.cos(a))), Vector((0, -math.cos(a), -math.sin(a)))
+    cone = BVHTree.FromPolygons([v.co.copy() for v in o.data.vertices], [list(p.vertices) for p in o.data.polygons])
+    on = lambda x, s: top + side * x + down * s
+    path = K.bend([on(0, 0.080), on(0.155, 0.080), on(0.082, 0.665), on(-0.082, 0.665), on(-0.155, 0.080), on(0, 0.080)], 0.055)
+    path = [Vector(p) for p in path]
+    pts = []
+    for p, q in zip(path, path[1:]):
+        m = max(1, round((q - p).length / 0.035))
+        pts += [p.lerp(q, i / m) for i in range(m)]
+    mid, fr, rows = on(0, 0.36), [], []
+    for i in range(len(pts) + 1):
+        p, b, c = pts[i % len(pts)], pts[i % len(pts) - 1], pts[(i + 1) % len(pts)]
+        w = (c - b).normalized().cross(out).normalized()
+        fr.append((p, w if w.dot(p - mid) > 0 else -w, out))
+        h = ray(cone, mid, p - mid, 1.0)
+        if h is None or (h[0] - mid).length < (p - mid).length + 0.004:
+            raise SystemExit(f"the aiming pane doesn't fit in the nose cone near {tuple(round(q, 2) for q in p)}")
+        far, row = h[0] + (h[0] - p).normalized() * 0.003, []      # laps under the cone, to leave no gap
+        for q in (0.0, 0.12, 0.28, 0.46, 0.64, 0.82, 1.0):
+            r = p.lerp(far, q)
+            up = ray(cone, r, out, 0.2)                            # how far the cone stood above the flat here
+            row.append(r + out * ((up[0] - r).length if up else 0.0) * q * q * (3 - 2 * q))
+        rows.append(row)
+    sheet(K, "pane_surround", rows, "glass", smooth=80)
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new(K.B(p)) for p in pts])
+    K.add("aiming_pane", bm, "glass")
+    K.sweep("pane_edge", [(-0.007, -0.0025), (-0.007, 0.0025), (0.007, 0.0025), (0.007, -0.0025), (-0.007, -0.0025)], fr, "rubber", caps=False)
+    return round(cut(o, lambda c: c.z < -10.60 and c.y < 0.2, [(top, -out)]), 3)
 
 
 # --- turrets ---------------------------------------------------------------------------------------
@@ -482,6 +625,8 @@ def tail_opening(K, meshes, skin):
     K.sweep("tail_rim", [(-0.006, -0.030), (-0.006, 0.006), (0.026, 0.006), (0.030, 0.0)], fr, "hull", caps=False)
     for p, out, n in fr[:-1]:
         screw(K, "tail_snap", p + out * 0.011 + n * 0.006, n, 0.005)
+    # its inner lip, which would mirror the sky inside the dark cabin
+    K.sweep("tail_rim_in", [(-0.0070, -0.013), (-0.0070, -0.032), (0.045, -0.034)], fr, "strut", caps=False)
     tail_boot(K, [p - n * 0.012 + out * 0.004 for p, out, n in fr])
     return area
 
@@ -527,7 +672,64 @@ def tail_boot(K, rim):
     K.join("Boot_tail", keep)
 
 
-def build(K, meshes, pieces, bounds):
+def tail_wheel(K, meshes, skin, shell, axle):
+    """Taken from photographs of two B-17Gs and the remains of a third: one curved arm on the
+    right side, from the axle up to a knuckle about a third of the wheel's diameter ahead of it,
+    and a short collar into the well. The rest of the strut, which folded, is out of sight."""
+    ax, ay, az = axle                                        # its centre with the wheel down
+    zk = az - 0.23                                           # where the knuckle turns
+    hx, z0, z1, r, top = 0.26, az - 0.39, az + 0.37, 0.10, WHEEL_TOP      # the well
+    ring = []
+    for cx, cz, a0 in ((hx - r, z1 - r, 0), (r - hx, z1 - r, 90), (r - hx, z0 + r, 180), (hx - r, z0 + r, 270)):
+        ring += [(cx + r * math.cos(math.radians(a0 + 22.5 * i)), cz + r * math.sin(math.radians(a0 + 22.5 * i))) for i in range(5)]
+    sides = list(zip(ring, ring[1:] + ring[:1]))
+    planes = [((xa, 0, za), (zb - za, 0, xa - xb)) for (xa, za), (xb, zb) in sides]
+    area = []
+    for o in meshes:
+        if "texture" in material(o) or "alu" in [m.name for m in o.data.materials]:
+            a = cut(o, lambda c: abs(c.x) < 0.6 and -1.2 < c.y < -0.62 and z0 - 0.5 < c.z < z1 + 0.5, planes)
+            if a > 0:
+                area.append(round(a, 2))
+    path = []
+    for (xa, za), (xb, zb) in sides:
+        n = max(1, round(math.hypot(xb - xa, zb - za) / 0.08))
+        path += [(xa + (xb - xa) * i / n, za + (zb - za) * i / n) for i in range(n)]
+    low, rows = [], []
+    m = len(path)
+    for i in range(m + 1):
+        (x, z), (xa, za), (xb, zb) = path[i % m], path[i % m - 1], path[(i + 1) % m]
+        out = Vector((zb - za, 0, xa - xb)).normalized()
+        h = ray(skin, (x + out.x * 0.004, -2.0, z + out.z * 0.004), (0, 1, 0))
+        n = h[1] if h[1].y < 0 else -h[1]
+        low.append((h[0], (out - n * out.dot(n)).normalized(), n))
+        rows.append([h[0], Vector((x, (h[0].y + top) / 2, z)), Vector((x, top, z))])
+    K.sweep("tail_well_rim", [(-0.006, -0.004), (-0.006, 0.004), (0.024, 0.004), (0.027, 0.0)], low, "hull", caps=False)
+    for p, out, n in low[:-1:2]:
+        screw(K, "tail_well_screw", p + out * 0.011 + n * 0.004, n, 0.004)
+    sheet(K, "tail_well_side", rows, "well")
+    K.prism("tail_well_top", ring, "y", top - 0.002, top + 0.002, "well")
+    for z in (z0 + 0.16, z1 - 0.16):
+        K.box("tail_well_rib", (0.015 - hx, top - 0.040, z - 0.012), (hx - 0.015, top - 0.001, z + 0.012), "well", bevel=0.002)
+    K.lathe("tail_collar", [(top, 0.050), (ay + 0.470, 0.050), (ay + 0.462, 0.070), (ay + 0.396, 0.070), (ay + 0.390, 0.046)], (0, 0, zk), "y", "undercarriage", seg=20)
+
+    P = []
+    K.lathe("tail_spindle", [(0.394, 0.0), (0.394, 0.040), (0.388, 0.052), (0.380, 0.063), (0.312, 0.063), (0.302, 0.052), (0.302, 0.0)], (0, ay, zk), "y", "undercarriage", seg=20, keep=P)
+    K.box("tail_lug", (-0.018, ay + 0.318, zk - 0.100), (0.018, ay + 0.366, zk - 0.045), "undercarriage", bevel=0.006, keep=P)
+    arm = smooth([(0.010, ay + 0.345, zk), (0.090, ay + 0.350, zk - 0.010), (0.166, ay + 0.310, zk - 0.004), (0.194, ay + 0.200, zk + 0.050), (0.195, ay + 0.075, zk + 0.165), (0.190, ay, az)])
+    K.tube("tail_arm", [tuple(p) for p in arm], [0.043 - 0.009 * i / (len(arm) - 1) for i in range(len(arm))], "undercarriage", seg=14, keep=P)
+    K.lathe("tail_axle", [(0.095, 0.030), (0.146, 0.030), (0.152, 0.046), (0.226, 0.046), (0.236, 0.036), (0.236, 0.020), (0.248, 0.018), (0.248, 0.0)], (0, ay, az), "x", "undercarriage", seg=18, keep=P)
+    for s in (-1, 1):                                        # a dished cover over each side of the wheel, with its holes
+        K.lathe("tail_disc", [(0.103, 0.030), (0.103, 0.062), (0.114, 0.084), (0.114, 0.118), (0.109, 0.127), (0.111, 0.131), (0.121, 0.135), (0.125, 0.142), (0.123, 0.151), (0.111, 0.157)],
+                (0, ay, az), (s, 0, 0), "undercarriage", seg=48, keep=P, caps=False)       # its rolled lip closes on the tyre
+        for k in range(8):
+            a = math.tau * (k + 0.5) / 8
+            K.lathe("tail_hole", [(0.1145, 0.013), (0.1145, 0.0)], (0, ay + 0.103 * math.sin(a), az + 0.103 * math.cos(a)), (s, 0, 0), "dark", seg=10, keep=P, caps=False)
+    K.lathe("tail_cap", [(0.100, 0.044), (0.120, 0.042), (0.128, 0.030), (0.130, 0.0)], (0, ay, az), (-1, 0, 0), "undercarriage", seg=18, keep=P)
+    K.join("Gear_T_arm", P, origin=axle)
+    return area
+
+
+def build(K, meshes, pieces, bounds, tail_axle):
     def big(o, comp):
         lo, hi, _ = bounds(o, comp)
         return "texture" in material(o) and max(hi - lo) >= 1.5
@@ -540,13 +742,15 @@ def build(K, meshes, pieces, bounds):
     shell = tree_of(meshes, pieces, lambda o, comp: o is cabin)
     report["trimmed_tail_wing_m2"] = trim(meshes, shell)
     report["aerial_to"] = aerial(K, meshes, pieces, bounds, skin)
-    report["cone_ring_points"] = cone_ring(K, meshes, pieces, bounds)
+    report["aiming_pane_m2"] = bomb_pane(K, nose_cone(K, meshes, pieces, bounds))
+    report["astrodome_m2"] = astrodome(K, meshes, skin, shell)
     cheeks(K, meshes, pieces, bounds, skin)
     report["top_slots_m2"] = top_slots(K, meshes, pieces, bounds)
     report["radio_hatch_m2"] = radio_hatch(K, meshes, skin, shell)
     report["belly_well_m2"] = belly_well(K, meshes, skin, shell)
     report["tail_opening_m2"] = tail_opening(K, meshes, skin)
-    for k, n in (("radio_hatch_m2", 2), ("belly_well_m2", 2), ("tail_opening_m2", 2)):
+    report["tail_well_m2"] = tail_wheel(K, meshes, skin, shell, tail_axle)
+    for k, n in (("astrodome_m2", 2), ("radio_hatch_m2", 2), ("belly_well_m2", 2), ("tail_opening_m2", 2), ("tail_well_m2", 2)):
         if len(report[k]) != n:
             raise SystemExit(f"{k}: expected to cut the skin and the cabin, got {report[k]}")
     return report

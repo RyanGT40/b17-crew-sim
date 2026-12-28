@@ -152,11 +152,6 @@ def strut():
     rivets(h, row(0, W, 32 / px) + 7, np.full(16, b * 2.5), 3.6 / px * 1.0, 1.1, 0.1)
     for k in range(1, 4):
         h[k * b - 2:k * b + 2, :] -= 0.3
-    # the web has shallow pressed dishes to stiffen it
-    for cx in row(0, W, 125 / px):
-        yy, xx = np.mgrid[0:b, 0:W]
-        d = np.hypot((xx - cx) * px, (yy - b / 2) * (55.0 / b))
-        h[3 * b:4 * b, :] -= 1.6 * smooth(20 - d, 0, 5)
     grime = smooth(field(W, H, 2.4, 13), 0.4, 2.6)
     col = tint(np.clip(base, 0, 1), np.array([1.0, 0.99, 0.97], np.float32))
     col = over(col, grime, rgb(96, 88, 74), 0.07)
@@ -265,7 +260,7 @@ def mat():
     h = 1.9 * np.clip(1 - np.maximum(u[None, :], u[:, None]), 0, 0.8)
     dust = np.clip(1 - h / 0.8, 0, 1) * (0.55 + 0.12 * field(N, N, 1.0, 51))
     wear = np.clip((h - 0.9) / 0.6, 0, 1)
-    col = tint(0.07 + 0.045 * wear + 0.006 * field(N, N, 0.5, 53), np.array([1, 1, 1.01], np.float32))
+    col = tint(0.10 + 0.08 * wear + 0.006 * field(N, N, 0.5, 53), np.array([1, 1, 1.01], np.float32))
     col = over(col, np.clip(dust, 0, 1), rgb(112, 104, 88), 0.40)
     save("mat", col)
     save("mat_n", normal_map(h, 250.0 / N), jpg=False)

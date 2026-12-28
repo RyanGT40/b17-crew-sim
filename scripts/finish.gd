@@ -4,7 +4,7 @@ extends RefCounted
 ##   cabin     everything inside, and the guns (cabin_cut for sheets with holes in them,
 ##             cabin_decal for stencils)
 ##   propeller the disc a turning propeller smears into
-## Engines and anything else keep the material they were imported with.
+## Engines and the tail wheel's strut and well keep the material they were imported with.
 
 const CABIN = preload("res://shaders/cabin.gdshader")
 const CABIN_CUT = preload("res://shaders/cabin_cut.gdshader")
@@ -36,6 +36,8 @@ static func _swap(m: BaseMaterial3D) -> Material:
 	if name.contains("engine"):
 		m.metallic = 0.5
 		m.roughness = 0.5
+		return m
+	if name == "well" or name == "undercarriage":      # outside the hull, but not part of its skin
 		return m
 	var out = ShaderMaterial.new()
 	out.resource_name = name       # b17_model.gd still sorts surfaces by material name

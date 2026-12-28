@@ -1,573 +1,512 @@
-# Builds models/interior/interior.gltf: the props that fill the B-17's bare cabin.
+# Builds models/interior/interior.gltf: everything inside the B-17's cabin that isn't the
+# aircraft model's own shell.
 #
-# Everything is made here from primitives, so it is this project's own work (see
-# CREDITS.md). Props are fitted to the real inside of the hull by casting rays against
-# b17_parts.gltf, and kept clear of the walking corridors (SEGS, read from main.gd).
+# This file makes the structure (frames, stringers, floors, door and window surrounds) and
+# checks the result. The equipment is in props.py. It is all modelled here from simple
+# shapes, so it is this project's own work (see CREDITS.md). Everything is fitted to the
+# hull by casting rays against b17_parts.gltf, and kept clear of the walking route that
+# scripts/main.gd defines (SEGS, LINTELS, LANE, STATIONS).
 #
 # Output nodes:
-#   Interior_<material>   static props, merged per material
-#   Bomb_0 .. Bomb_7      the bomb load, in drop order (the game hides them as bombs go)
-#   Solid_<name>          empties whose unit cube, as transformed, is a collision box for
-#                         a prop that reaches into a walking corridor
+#   Interior_<zone>_<material>   static props and structure, merged per compartment and
+#                            material, so the game can skip the compartments you are not near
+#   Bomb_0 .. Bomb_7         the bomb load, in drop order (the game hides them as bombs go)
+#   Col_L/R, Wheel_L/R       control columns and wheels, origins on their pivots
+#   Throttle                 the four throttle levers, origin on their pivot
+#   Solid_<name>             empties whose unit cube, as transformed, is a collision box
+#   Chute_<id>_p0, _d, _x, _v0..   where an ammunition chute leaves its box: position, a point
+#                            the way it heads, a point the way the bullets point, and points
+#                            it passes on its way to the gun
+#   Gun_<id>_at, _to         a gun nobody mans: a point on its barrel axis, and one further on
 #
 # blender -b -P tools/blender/build_interior.py -- models/b17/b17_parts.gltf models/interior/interior.gltf
-#
-# Coordinates below are game aircraft space: x right, y up, -z forward (the nose).
-# Blender's are (x, y, z) = (game z, game x, game y).
 import json
 import math
 import os
-import re
-import shutil
 import sys
-import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
+import cabin
+import props
+from hull import Hull
+from kit import CAP, FLANGE, FRAME_FLANGE, ROOT, WEB, Kit
+
 args = sys.argv[sys.argv.index("--") + 1:]
-HULL, OUT = args[0], args[1]
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# --- the walking corridors, from main.gd ---------------------------------------------
-src = open(os.path.join(ROOT, "scripts", "main.gd")).read()
-block = src[src.index("var SEGS = ["):]
-block = block[:block.index("\n]")]
-SEGS = [[float(v) for v in m.split(",")] for m in re.findall(r"\[\s*(-?[\d.]+(?:\s*,\s*-?[\d.]+){5})\s*\]", block)]
-assert len(SEGS) >= 8, SEGS
+H = Hull(args[0], os.path.join(ROOT, "scripts", "main.gd"))
+OUT = args[1]
+K = Kit("hull")
+report = {}
 
 
-def seg(z):
-    for s in SEGS:
-        if s[0] <= z < s[1]:
-            return s
-    return SEGS[0] if z < SEGS[0][0] else SEGS[-1]
+def frange(a, b, step):
+    n = int(round((b - a) / step))
+    return [round(a + (b - a) * i / n, 4) for i in range(n + 1)]
 
 
-def floor_at(z):
-    s = seg(z)
-    return s[2] + (s[3] - s[2]) * min(max((z - s[0]) / (s[1] - s[0]), 0.0), 1.0)
+class Site:
+    """Collision boxes, chute paths and gun positions, exported as empties."""
+
+    def __init__(self):
+        self.boxes = []
+
+    def _empty(self, name, p, size=None):
+        e = bpy.data.objects.new(name, None)
+        e.location = K.B(p)
+        if size is not None:
+            b = K.B(size)
+            e.scale = Vector((abs(b.x), abs(b.y), abs(b.z)))
+        K.coll.objects.link(e)
+
+    def solid(self, name, lo, hi):
+        lo, hi = Vector([min(a, b) for a, b in zip(lo, hi)]), Vector([max(a, b) for a, b in zip(lo, hi)])
+        lo.y = min(lo.y, H.floor_at((lo.z + hi.z) / 2) - 0.02)      # the crew's body is only 0.8 m tall: no walking under
+        self._empty(f"Solid_{name}_{len(self.boxes)}", (lo + hi) / 2, hi - lo)
+        self.boxes.append((name, lo, hi))
+
+    def chute(self, cid, start, out, bullet, via=()):
+        p = Vector(start)
+        self._empty(f"Chute_{cid}_p0", p)
+        self._empty(f"Chute_{cid}_d", p + Vector(out).normalized() * 0.1)
+        if Vector(bullet).length > 0:           # otherwise either way round will do
+            self._empty(f"Chute_{cid}_x", p + Vector(bullet).normalized() * 0.1)
+        for i, v in enumerate(via):
+            self._empty(f"Chute_{cid}_v{i}", v)
+
+    def gun_at(self, gid, at, to, up=None):
+        """at: the gun's origin; to: a point ahead of it; up: a point above its mount."""
+        self._empty(f"Gun_{gid}_at", at)
+        self._empty(f"Gun_{gid}_to", to)
+        if up is not None:
+            self._empty(f"Gun_{gid}_up", up)
 
 
-# --- the hull, for raycasts -------------------------------------------------------------
-bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=HULL)
-verts, polys, pmat = [], [], []
-for o in bpy.data.objects:
-    if o.type != "MESH" or o.name.startswith(("Gear_", "Ctl_")):
-        continue
-    if any(m and ("guns" in m.name or "engine" in m.name) for m in o.data.materials):
-        continue
-    base = len(verts)
-    mw = o.matrix_world
-    verts += [mw @ v.co for v in o.data.vertices]
-    for p in o.data.polygons:
-        polys.append([base + i for i in p.vertices])
-        m = o.data.materials[p.material_index] if o.data.materials else None
-        pmat.append(m.name if m else "")
-tree = BVHTree.FromPolygons(verts, polys)
-for o in list(bpy.data.objects):
-    bpy.data.objects.remove(o)
-for m in list(bpy.data.meshes):
-    bpy.data.meshes.remove(m)
+S = Site()
+props.K, props.H, props.S = K, H, S
+
+# --- structure ------------------------------------------------------------------------------
+# From the flight deck's rear bulkhead aft the G was bare metal, so its frames (every 0.5 m
+# here) and stringers (every 10 degrees) all show. The nose has its own in the model.
+RUNS = [(-5.76, -4.30), (-4.215, -0.86), (-0.78, 7.59), (7.63, 10.70)]
+FRAME_Z = [z for z in frange(-5.5, 10.5, 0.5)]
 
 
-def B(x, y, z):
-    """Game point -> Blender point."""
-    return Vector((z, x, y))
+def lowest(z):
+    """Structure below this is out of sight under a floor."""
+    if z < -4.26:
+        return -1.30
+    if z < -0.82:
+        return cabin.RADIO_FLOOR
+    if z < 7.6:
+        return H.floor_at(z) - 0.16
+    return H.floor_at(z)
 
 
-def ray(o, d, far=3.0):
-    loc, nrm, idx, dist = tree.ray_cast(B(*o), B(*d).normalized(), far)
-    if loc is None:
+def inward(deg):
+    a = math.radians(deg)
+    return Vector((-math.sin(a), -math.cos(a), 0.0))
+
+
+def bare(z, deg):
+    s = H.skin(z, deg)
+    if s is None or s[0].y < lowest(z):
         return None
-    return (loc.y, loc.z, loc.x), dist, pmat[idx]
+    if 2.145 < z < 3.21 and -0.085 < s[0].y < 0.635:      # the waist windows' frames take over here
+        return None
+    return s[0]
 
 
-def wall(z, y, side=1.0):
-    """|x| of the hull wall at height y, station z, on one side."""
-    h = ray((0.0, y, z), (side, 0.0, 0.0))
-    return abs(h[0][0]) if h else 1.0
+def spans(test, values):
+    """Runs of consecutive values where test(v) gives a point, with their ends refined."""
+    out, cur, last = [], [], None
+    for v in values:
+        p = test(v)
+        if p is not None and not cur and last is not None:
+            a, b = last, v                      # find where it starts
+            for _ in range(6):
+                m = (a + b) / 2
+                a, b = (a, m) if test(m) is not None else (m, b)
+            cur.append((b, test(b)))
+        if p is not None:
+            cur.append((v, p))
+        elif cur:
+            a, b = cur[-1][0], v                # and where it ends
+            for _ in range(6):
+                m = (a + b) / 2
+                a, b = (m, b) if test(m) is not None else (a, m)
+            if a > cur[-1][0] + 1e-6:
+                cur.append((a, test(a)))
+            out.append(cur)
+            cur = []
+        last = v
+    if cur:
+        out.append(cur)
+    return [r for r in out if len(r) > 1]
 
 
-def skin_y(x, z, up, y0=0.0):
-    """Height of the skin (or floor) straight above or below (x, y0, z)."""
-    h = ray((x, y0, z), (0.0, 1.0 if up else -1.0, 0.0))
-    return h[0][1] if h else (1.0 if up else -1.4)
+def follow_skin(run, deg, off=0.002, depth=3):
+    """Adds points to a run along the cabin wherever the skin strays from the line between two."""
+    out = [run[0]]
+    for (z0, p0), (z1, p1) in zip(run, run[1:]):
+        def halve(a, pa, b, pb, n):
+            m = (a + b) / 2
+            p = bare(m, deg)
+            if n and p is not None and (p - (pa + pb) / 2).length > off:
+                halve(a, pa, m, p, n - 1)
+                out.append((m, p))
+                halve(m, p, b, pb, n - 1)
+        halve(z0, p0, z1, p1, depth)
+        out.append((z1, p1))
+    return out
 
 
-def wall_min(z0, z1, y0, y1, side=1.0):
-    """Narrowest wall |x| over a box's z and y range, so its outer edge stays inside."""
-    return min(wall(z, y, side) for z in (z0, (z0 + z1) / 2, z1) for y in (y0, (y0 + y1) / 2, y1))
+def stringers():
+    n = 0
+    hat = [(-0.0150, 0.0010), (-0.0080, 0.0140), (0.0080, 0.0140), (0.0150, 0.0010)]
+    for deg in range(-170, 181, 10):
+        for z0, z1 in RUNS:
+            tail = z0 > 7.6                      # its roof climbs into the fin: shorter steps, and
+            for run in spans(lambda z: bare(z, deg), frange(z0, z1, 0.10 if tail else 0.25)):
+                run = follow_skin(run, deg)
+                # square to the skin, which is not always square to the hull's axis
+                off = [Vector((s.x, s.y, 0)).normalized() for s in (H.skin(z, deg)[1] for z, _ in run)]
+                off = [sum(off[max(i - 1, 0):i + 2], Vector()).normalized() for i in range(len(off))]
+                fr = [(p - q * 0.002, Vector((0, 0, 1)).cross(q), q) for (_, p), q in zip(run, off)]
+                k = 0.8 if tail else 1.0          # and a lighter section, to fit the crease below the fin
+                K.sweep("stringer", [(a * k, b * k) for a, b in hat], fr, "strut", bands=[FLANGE, CAP, FLANGE], u0=run[0][0], caps=False)
+                n += 1
+    return n
 
 
-# --- materials ----------------------------------------------------------------------------
-MATS = {}
+def frames():
+    n = 0
+    depth = 0.052
+    channel = [(0.0, -0.002), (0.0, depth), (0.022, depth), (0.022, depth - 0.010)]
+    for z in FRAME_Z:
+        if any(abs(z - e) < 0.12 for r in RUNS for e in r):
+            continue                              # a bulkhead is there already
+        tail = z > 7.6                            # as with the stringers, sit square to the skin here
+        for run in spans(lambda d: bare(z, d), [d * 2.5 for d in range(-70, 73)] if tail else list(range(-175, 181, 5))):
+            fr = [(p, Vector((0, 0, 1)), inward(d)) for d, p in run]
+            if tail:
+                off = [Vector((s.x, s.y, 0)).normalized() for s in (H.skin(z, d)[1] for d, _ in run)]
+                off = [sum(off[max(i - 2, 0):i + 3], Vector()).normalized() for i in range(len(off))]
+                fr = [(p, Vector((0, 0, 1)), q) for (_, p), q in zip(run, off)]
+            K.sweep("frame", channel, fr, "strut", bands=[WEB, FRAME_FLANGE, (0.70, 0.75)], caps=False)
+            n += 1
+    return n
 
 
-def mat(name, rgb, rough=0.7, metal=0.0):
-    if name not in MATS:
-        m = bpy.data.materials.new(name)
-        bsdf = m.node_tree.nodes.get("Principled BSDF")
-        bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
-        bsdf.inputs["Roughness"].default_value = rough
-        bsdf.inputs["Metallic"].default_value = metal
-        m.diffuse_color = (*rgb, 1.0)       # what Blender's preview renderer shows
-        MATS[name] = m
-    return MATS[name]
+def loop_frames(pts, normals=None):
+    """Frames for a closed outline: points with mitred outward directions."""
+    out = []
+    n = len(pts)
+    for i in range(n + 1):
+        a, p, b = pts[(i - 1) % n], pts[i % n], pts[(i + 1) % n]
+        t0, t1 = (p - a).normalized(), (b - p).normalized()
+        yield p, t0, t1, i % n
 
 
-ZINC = ("zinc_chromate", (0.42, 0.48, 0.22), 0.75)      # interior primer
-OD = ("olive_drab", (0.18, 0.19, 0.11), 0.8)
-BLACK = ("crinkle_black", (0.035, 0.035, 0.04), 0.55)
-DIAL = ("dial_face", (0.72, 0.68, 0.55), 0.4)
-YELLOW = ("oxygen_yellow", (0.8, 0.58, 0.06), 0.45, 0.1)
-RED = ("extinguisher_red", (0.55, 0.05, 0.04), 0.4, 0.1)
-WOOD = ("plywood", (0.42, 0.3, 0.17), 0.85)
-CANVAS = ("canvas", (0.36, 0.31, 0.21), 0.95)
-STEEL = ("steel", (0.45, 0.45, 0.47), 0.4, 0.8)
-BOMB = ("bomb_olive", (0.2, 0.22, 0.13), 0.6, 0.1)
-BAND = ("bomb_band", (0.75, 0.6, 0.08), 0.5)
-PAPER = ("chart_paper", (0.78, 0.74, 0.62), 0.9)
-
-PARTS = []          # (object, material key) for static props
-COLL = bpy.data.collections.new("Interior")
-bpy.context.scene.collection.children.link(COLL)
-
-
-def _obj(name, bm, m):
-    me = bpy.data.meshes.new(name)
-    bm.to_mesh(me)
-    bm.free()
-    me.materials.append(mat(*m))
-    ob = bpy.data.objects.new(name, me)
-    COLL.objects.link(ob)
-    return ob
+def door_trims():
+    for name, d in cabin.DOORS.items():
+        pts = [Vector((x, y, 0)) for x, y in cabin.outline(d)]
+        z0, z1 = min(d["z"]) - 0.006, max(d["z"]) + 0.006
+        fr = []
+        for p, t0, t1, _ in loop_frames(pts):
+            o0, o1 = Vector((t0.y, -t0.x, 0)), Vector((t1.y, -t1.x, 0))
+            o = (o0 + o1).normalized()
+            fr.append((Vector((p.x, p.y, z0)), Vector((0, 0, 1)), o / max(0.5, o.dot(o0))))
+        w = z1 - z0
+        m = "bronze_green" if name == "bay_fwd" else "strut"
+        K.sweep("door_" + name, [(0, 0.030), (0, -0.007), (w, -0.007), (w, 0.030)], fr, m, bands=[FRAME_FLANGE, CAP, FRAME_FLANGE], caps=False)
+        for z, f in ((z0, -1), (z1, 1)):        # screws round the lip
+            for x, y in cabin.outline(d, 3, 0.018)[::1]:
+                K.lathe("door_rivet", [(0, 0.0042), (0.0014, 0.0030), (0.0020, 0.0)], (x, y, z), (0, 0, f), m, seg=6)
 
 
-def box(name, lo, hi, m, bevel=0.008, keep=None):
-    """Axis-aligned box between game corners lo and hi."""
-    lo, hi = B(*lo), B(*hi)
-    size = Vector(abs(a - b) for a, b in zip(hi, lo))
-    c = (lo + hi) / 2
-    bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=1.0)
-    bmesh.ops.scale(bm, vec=size, verts=bm.verts)
-    bmesh.ops.translate(bm, vec=c, verts=bm.verts)
-    if bevel > 0 and min(size) > bevel * 3:
-        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=1, affect="EDGES")
-    ob = _obj(name, bm, m)
-    (keep if keep is not None else PARTS).append(ob)
-    return ob
+def window(s, zc, yc, z_lim, y_lim, name, depth):
+    """Finds a window's opening in the shell, from a point (zc, yc) inside it, and lines it
+    with a pressed frame that reaches `depth` out toward the skin. s: side. Returns its edges."""
+    def open_at(z, y):
+        return H.ray((0.0, y, z), (s, 0, 0), 1.3, shell=True) is None
+
+    def edge(f, a, b):
+        for _ in range(12):
+            m = (a + b) / 2
+            a, b = (m, b) if f(m) else (a, m)
+        return (a + b) / 2
+    if not open_at(zc, yc):
+        raise SystemExit(f"no opening where the {name} was expected")
+    z0, z1 = (edge(lambda z: open_at(z, yc), zc, q) for q in z_lim)
+    y0, y1 = (edge(lambda y: open_at(zc, y), yc, q) for q in y_lim)
+    r, pts = 0.05, []
+    for cz, cy, a0 in ((z1 - r, y1 - r, 0), (z0 + r, y1 - r, 90), (z0 + r, y0 + r, 180), (z1 - r, y0 + r, 270)):
+        for i in range(5):
+            a = math.radians(a0 + 22.5 * i)
+            pts.append((cz + r * math.cos(a), cy + r * math.sin(a)))
+    dense = []
+    for (za, ya), (zb, yb) in zip(pts, pts[1:] + pts[:1]):
+        m = max(1, int(math.hypot(zb - za, yb - ya) / 0.08))
+        dense += [(za + (zb - za) * i / m, ya + (yb - ya) * i / m) for i in range(m)]
+    mid_z, mid_y = (z0 + z1) / 2, (y0 + y1) / 2
+
+    def on_skin(z, y):
+        """The shell just outside the opening, carried back to its edge."""
+        dz, dy = z - mid_z, y - mid_y
+        q = math.hypot(dz, dy)
+        for off in (0.02, 0.04, 0.07, 0.10, 0.14):
+            h = H.ray((0.0, y + dy / q * off, z + dz / q * off), (s, 0, 0), 1.4, shell=True)
+            if h:
+                return Vector((h[0].x, y, z)), h[3]
+        raise SystemExit(f"no skin beside the {name} at z={z:.2f}, y={y:.2f}")
+    P = [on_skin(z, y) for z, y in dense]
+    fr = []
+    for p, t0, t1, i in loop_frames([q[0] for q in P]):
+        t = (t0 + t1).normalized()
+        n = P[i][1]
+        n = (n - t * n.dot(t)).normalized()
+        o = t.cross(n).normalized()
+        if o.dot(p - Vector((p.x, mid_y, mid_z))) < 0:
+            o = -o
+        fr.append((p, o, n))
+    K.sweep(name, [(-0.012, -depth), (-0.012, 0.012), (0.045, 0.012), (0.045, -0.002)], fr, "strut",
+            bands=[CAP, FRAME_FLANGE, (0.70, 0.75)], caps=False)
+    for p, o, n in fr[:-1]:
+        K.lathe("window_rivet", [(0, 0.0045), (0.0016, 0.0032), (0.0022, 0.0)], tuple(p + o * 0.027 + n * 0.012), tuple(n), "strut", seg=6)
+    return [round(v, 3) for v in (z0, z1, y0, y1)]
 
 
-def cyl(name, c, r, length, axis, m, r2=None, seg=16, keep=None):
-    """Cylinder (or cone, with r2) centred at game point c along game axis 'x', 'y' or 'z'."""
-    bm = bmesh.new()
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=seg, radius1=r, radius2=r if r2 is None else r2, depth=length)
-    rot = {"y": Matrix.Identity(3), "z": Matrix.Rotation(math.pi / 2, 3, "Y"),
-           "x": Matrix.Rotation(-math.pi / 2, 3, "X")}[axis]
-    bmesh.ops.rotate(bm, verts=bm.verts, matrix=rot)
-    bmesh.ops.translate(bm, vec=B(*c), verts=bm.verts)
-    ob = _obj(name, bm, m)
-    (keep if keep is not None else PARTS).append(ob)
-    return ob
-
-
-SOLIDS = []
-
-
-def solid(name, lo, hi):
-    """A collision box for the walking proxy (game corners)."""
-    e = bpy.data.objects.new("Solid_" + name, None)
-    a, b = B(*lo), B(*hi)
-    e.location = (a + b) / 2
-    e.scale = Vector(abs(p - q) for p, q in zip(a, b))
-    COLL.objects.link(e)
-    SOLIDS.append(e)
-
-
-def strip(name, zs, half, y, thick, m):
-    """A floor plank along z: half(z) half-width, y(z) top surface height."""
+def floor_strip(name, zs, half, y, thick, m):
+    """A floor along z: half(z) gives each edge's |x| as (left, right), y(z) its top."""
     bm = bmesh.new()
     rows = []
     for z in zs:
-        h, t = half(z), y(z)
-        rows.append([bm.verts.new(B(x, yy, z)) for x, yy in ((-h, t), (h, t), (h, t - thick), (-h, t - thick))])
+        l, r = half(z)
+        t = y(z)
+        rows.append([bm.verts.new(K.B(x, yy, z)) for x, yy in ((-l, t), (r, t), (r, t - thick), (-l, t - thick))])
     for a, b in zip(rows, rows[1:]):
         for i in range(4):
             bm.faces.new((a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]))
     bm.faces.new(list(reversed(rows[0])))
     bm.faces.new(rows[-1])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    PARTS.append(_obj(name, bm, m))
+    K.add(name, bm, m, grain="z", smooth_angle=20)
 
 
-def frange(a, b, step):
-    out, v = [], a
-    while v <= b + 1e-6:
-        out.append(round(v, 4))
-        v += step
-    return out
-
-
-report = {}
-
-# --- ring frames ----------------------------------------------------------------------------
-# Bands on the inside of the skin every 0.5 m, broken where a ray meets glass or something
-# inside the cabin, and stopped at the floor (in the bomb bay, at the bay doors).
-nframes = 0
-for z in frange(-9.5, 10.5, 0.5):
-    if abs(z + 6.0) < 0.2:      # top turret ring
-        continue
-    s = seg(z)
-    fl = -1.38 if -5.9 <= z < -4.1 else floor_at(z)
-    yc = (fl + s[5]) / 2 if not (-5.9 <= z < -4.1) else 0.0
+def floors():
+    def edges(limit, dy=0.0, gap=0.015):
+        def half(z):
+            y = H.floor_at(z) + dy
+            return tuple(min(limit(z), min(H.wall(z, y - 0.03, s), H.wall(z, y, s)) - gap) for s in (-1, 1))
+        return half
+    # Radio room: plywood under pyramid-tread rubber matting, wall to wall
+    zs = frange(-4.222, -0.848, 0.21)
+    floor_strip("radio_floor", zs, edges(lambda z: 2.0), lambda z: cabin.RADIO_FLOOR - 0.006, 0.02, "ply_floor")
+    floor_strip("radio_mat", zs, edges(lambda z: 2.0, gap=0.020), lambda z: cabin.RADIO_FLOOR, 0.006, "mat")
+    # Flight deck: a mat round the turret, up to the steps
+    floor_strip("deck_mat", frange(-6.60, -5.83, 0.2), lambda z: (0.60, 0.60), lambda z: -0.31 + 0.005, 0.005, "mat")
+    # Waist: a plywood walkway, wide where the gunners stand, with the skin showing either side
+    wide = lambda z: 0.60 if z < 3.55 else (0.60 - (z - 3.55) * 0.5 if z < 4.05 else 0.35)
+    zs = frange(0.56, 7.30, 0.21)
+    floor_strip("waist_floor", zs, edges(wide), H.floor_at, 0.016, "ply_floor")
+    for z in zs[2::5]:                          # cleats and the edge battens' screws
+        l, r = edges(wide)(z)
+        K.box("cleat", (-l + 0.02, H.floor_at(z) - 0.055, z - 0.02), (r - 0.02, H.floor_at(z) - 0.016, z + 0.02), "spruce", bevel=0)
+    # boards round the ball turret, over the ring gear
+    for s in (-1, 1):
+        w = min(H.wall(z, -1.02, s) for z in (-0.7, -0.4, 0.0, 0.3, 0.55)) - 0.02
+        K.box("ball_walk", (min(s * 0.40, s * w), -1.000, -0.785), (max(s * 0.40, s * w), -0.984, 0.60), "ply_floor", bevel=0.002, grain="z")
+        for z in (-0.62, 0.30):
+            K.box("ball_walk_leg", (min(s * 0.42, s * (w - 0.01)), -1.035, z - 0.02), (max(s * 0.42, s * (w - 0.01)), -1.000, z + 0.02), "spruce", bevel=0)
+    # Lower half of the tail bulkhead, which the model leaves open, with a step up through it
+    zb = 7.612
     pts = []
-    for i in range(0, 360, 5):
-        a = math.radians(i)
-        h = ray((0.0, yc, z), (math.cos(a), math.sin(a), 0.0))
-        ok = h is not None and h[1] > 0.3 and h[0][1] > fl + 0.04 and "transparent" not in h[2]
-        pts.append((Vector(h[0]), h[1]) if ok else None)
-    # A ray that stops well short of its neighbours hit equipment, not the skin: drop it.
-    n = len(pts)
-    clean = []
-    for i, p in enumerate(pts):
-        a2, b2 = pts[(i - 3) % n], pts[(i + 3) % n]
-        if p is not None and a2 is not None and b2 is not None and p[1] < 0.8 * (a2[1] + b2[1]) / 2:
-            p = None
-        clean.append(p[0] if p is not None else None)
-    pts = clean
-    # split into runs of consecutive good points (the list wraps round)
-    if all(p is not None for p in pts):
-        runs = [pts + [pts[0]]]
-    else:
-        k = pts.index(None)
-        pts = pts[k:] + pts[:k]
-        runs, cur = [], []
-        for p in pts:
-            if p is None:
-                if len(cur) > 1:
-                    runs.append(cur)
-                cur = []
-            else:
-                cur.append(p)
-        if len(cur) > 1:
-            runs.append(cur)
-    centre = Vector((0.0, yc, z))
-    for r, run in enumerate(runs):
-        bm = bmesh.new()
-        quads = []
-        for p in run:
-            inward = (centre - p)
-            inward.z = 0
-            q = p + inward.normalized() * 0.055
-            quads.append([bm.verts.new(B(v.x, v.y, z + dz)) for v, dz in ((p, -0.022), (q, -0.022), (q, 0.022), (p, 0.022))])
-        for a, b in zip(quads, quads[1:]):
-            for i in range(4):
-                bm.faces.new((a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]))
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        PARTS.append(_obj(f"frame_{z}_{r}", bm, ZINC))
-        nframes += 1
-report["frames"] = nframes
+    for d in range(-178, 179, 4):
+        h = H.ray((0.0, -0.30, zb - 0.02), (math.sin(math.radians(d)), math.cos(math.radians(d)), 0), 1.4, shell=True)
+        if h and h[0].y < -0.18:
+            pts.append((d, h[0].x * 0.997, h[0].y))
+    pts.sort(key=lambda q: math.atan2(q[1], -(q[2] + 0.18)))
+    K.prism("tail_wall", [(-0.655, -0.176)] + [(x, y) for _, x, y in pts] + [(0.655, -0.176)], "z", zb - 0.004, zb + 0.004, "strut")
+    K.box("tail_step", (-0.17, H.floor_at(7.3) + 0.03, 7.36), (0.17, H.floor_at(7.3) + 0.19, 7.60), "spruce", bevel=0.004)
 
-# --- nose: navigator and bombardier ---------------------------------------------------------
-fl = -1.01
-w = wall_min(-9.98, -9.45, -0.33, -0.29, -1)
-box("nav_table", (-w + 0.02, -0.33, -9.98), (-0.42, -0.29, -9.45), WOOD)
-box("nav_chart", (-w + 0.08, -0.29, -9.9), (-0.5, -0.285, -9.55), PAPER, bevel=0)
-box("nav_leg", (-0.47, fl, -9.55), (-0.43, -0.33, -9.51), STEEL)
-cyl("nav_lamp", (-w + 0.12, -0.18, -9.88), 0.03, 0.22, "y", BLACK, r2=0.012)
-solid("nav_table", (-w, fl, -9.98), (-0.42, -0.29, -9.45))
-# Norden bombsight, right of centre so the chin-turret sight looks past it.
-sb = max(skin_y(0.32, z, False, -0.6) for z in (-10.72, -10.64)) + 0.02    # the nose floor curves up off the centreline
-cyl("sight_stand", (0.28, (sb - 0.72) / 2, -10.68), 0.035, -0.72 - sb, "y", STEEL)
-box("sight_body", (0.17, -0.72, -10.84), (0.39, -0.48, -10.54), BLACK)
-cyl("sight_eyepiece", (0.28, -0.44, -10.6), 0.03, 0.09, "y", BLACK)
-for sd in (-1, 1):
-    w = wall_min(-10.25, -9.95, fl + 0.01, fl + 0.24, sd)
-    box(f"cheek_ammo_{sd}", (sd * (w - 0.24), fl, -10.25), (sd * (w - 0.02), fl + 0.24, -9.95), OD)
-report["nose_wall_at_table"] = round(wall(-9.7, -0.3, -1), 3)
 
-# --- flight deck --------------------------------------------------------------------------------
-for i, z in enumerate((-6.5, -6.28)):
-    f = floor_at(z)
-    w = wall_min(z - 0.1, z + 0.1, f + 0.03, f + 0.58, 1)
-    cyl(f"o2_deck_{i}", (w - 0.12, f + 0.27, z), 0.095, 0.48, "y", YELLOW)
-    cyl(f"o2_deck_cap_{i}", (w - 0.12, f + 0.54, z), 0.03, 0.07, "y", STEEL)
-f = floor_at(-6.45)
-w = wall_min(-6.52, -6.38, f + 0.02, f + 0.5, -1)
-cyl("extinguisher", (-w + 0.09, f + 0.22, -6.45), 0.065, 0.4, "y", RED)
-cyl("extinguisher_neck", (-w + 0.09, f + 0.46, -6.45), 0.02, 0.08, "y", STEEL)
-for sd in (-1, 1):
-    f = floor_at(-6.0)
-    w = wall_min(-6.2, -5.85, f + 0.01, f + 0.3, sd)
-    box(f"top_ammo_{sd}", (sd * (w - 0.24), f, -6.2), (sd * (w - 0.02), f + 0.3, -5.85), OD)
-    solid(f"top_ammo_{sd}", (sd * (w - 0.24), f, -6.2), (sd * (w - 0.02), f + 0.3, -5.85))
+def stiffeners():
+    """Vertical hat sections on the bulkheads you see from the bare compartments."""
+    hat = [(-0.016, 0.0), (-0.009, 0.015), (0.009, 0.015), (0.016, 0.0)]
+    n = 0
+    for z, f, y_lo in ((-5.777, 1, -1.30), (-4.283, -1, -1.30), (-4.227, 1, cabin.RADIO_FLOOR), (-0.843, -1, cabin.RADIO_FLOOR), (-0.797, 1, -1.10), (7.607, -1, -0.17)):
+        door = next(d for d in cabin.DOORS.values() if any(abs(q - z) < 0.02 for q in d["z"]))
+        for k in range(-6, 7):
+            x = k / 6.0
+            if abs(x) > H.wall(z + f * 0.02, 0.1, math.copysign(1.0, x)) - 0.03:
+                continue                          # the hull is narrower than this here
+            top, bot = H.skin_y(x, z + f * 0.02, True, 0.1) - 0.01, max(y_lo, H.skin_y(x, z + f * 0.02, False, 0.1) + 0.01)
+            inside = abs(x) < door["hw"] + 0.045
+            for a, b in ([(door["y1"] + 0.045, top), (bot, door["y0"] - 0.045)] if inside else [(bot, top)]):
+                if b - a < 0.08 or abs(x) > 1.05:
+                    continue
+                fr = [(Vector((x, y, z)), Vector((1, 0, 0)), Vector((0, 0, f))) for y in (a, b)]
+                K.sweep("stiffener", hat, fr, "strut", bands=[FLANGE, CAP, FLANGE], u0=a, caps=False)
+                n += 1
+    return n
 
-# --- bomb bay: catwalk, racks and the load ---------------------------------------------
-zb0, zb1 = -5.9, -4.1
-strip("catwalk", frange(zb0, zb1, 0.3), lambda z: 0.12, floor_at, 0.04, WOOD)
-for z in frange(zb0 + 0.3, zb1 - 0.3, 0.6):
-    box(f"catwalk_strut_{z}", (-0.02, -1.38, z - 0.02), (0.02, floor_at(z) - 0.04, z + 0.02), STEEL)
-BOMB_Y = [-0.92, -0.52, -0.12, 0.28]
-RACK_X = 0.84
-LANE = (-0.28, 0.33)   # centre aisle no solid prop may reach (walk line x 0..0.08, plus 0.25)
-BOMB_R = 0.178
-bombs = []
-for level, y in enumerate(BOMB_Y):
-    for sd in (-1, 1):
-        w = min(wall(-5.0, y - BOMB_R, sd), wall(-5.0, y + BOMB_R, sd), wall(-5.0, y, sd))
-        x = min(0.64, w - BOMB_R - 0.03)
-        if x - BOMB_R < 0.34:
-            raise SystemExit(f"bomb at y={y} would reach the catwalk (x={x:.2f})")
-        bx = sd * x
-        parts = []
-        zc = -5.0
-        cyl("b_body", (bx, y, zc - 0.05), BOMB_R, 0.8, "z", BOMB, keep=parts)
-        # cones: r is the forward end, r2 the aft end
-        cyl("b_nose", (bx, y, zc - 0.6), 0.05, 0.3, "z", BOMB, r2=BOMB_R, keep=parts)
-        cyl("b_band", (bx, y, zc - 0.38), BOMB_R + 0.004, 0.05, "z", BAND, keep=parts)
-        cyl("b_tail", (bx, y, zc + 0.48), BOMB_R, 0.26, "z", BOMB, r2=0.07, keep=parts)
-        for k in range(4):
-            # a thin radial plate, made pointing +x and turned about the bomb's axis
-            a = math.pi / 4 + k * math.pi / 2
-            fin = box("b_fin", (bx + 0.06, y - 0.004, zc + 0.42), (bx + 0.21, y + 0.004, zc + 0.68),
-                      BOMB, bevel=0, keep=parts)
-            pivot = B(bx, y, 0.0)
-            fin.data.transform(Matrix.Translation(pivot) @ Matrix.Rotation(a, 4, "X") @ Matrix.Translation(-pivot))
-        bombs.append((level, sd, parts, bx, y))
-        # rack: two posts outboard of the bomb and a shackle arm to each
-        for zp in (zb0 + 0.3, zb1 - 0.3):
-            xo = min(RACK_X, wall_min(zp - 0.03, zp + 0.03, y + BOMB_R - 0.02, y + BOMB_R + 0.02, sd) - 0.02)
-            box(f"shackle_{level}_{sd}_{zp:.1f}", (min(bx, sd * xo), y + BOMB_R - 0.02, zp - 0.03),
-                (max(bx, sd * xo), y + BOMB_R + 0.02, zp + 0.03), STEEL, bevel=0)
-for sd in (-1, 1):
-    for zp in (zb0 + 0.3, zb1 - 0.3):
-        xs = sd * RACK_X
-        # the post runs between the skin above and below its outer edge
-        xe = sd * (RACK_X + 0.03)
-        y0 = max(skin_y(xe, zp - 0.04, False), skin_y(xe, zp + 0.04, False)) + 0.01
-        y1 = min(skin_y(xe, zp - 0.04, True), skin_y(xe, zp + 0.04, True)) - 0.01
-        box(f"rack_post_{sd}_{zp:.1f}", (xs - 0.025, y0, zp - 0.04), (xs + 0.025, y1, zp + 0.04), STEEL)
-# Drop order: bottom level first, left then right.
-bombs.sort(key=lambda b: (b[0], b[1]))
-for i, (level, sd, parts, bx, y) in enumerate(bombs):
-    bpy.ops.object.select_all(action="DESELECT")
-    for p in parts:
-        p.select_set(True)
-    bpy.context.view_layer.objects.active = parts[0]
-    bpy.ops.object.join()
-    ob = bpy.context.view_layer.objects.active
-    ob.name = ob.data.name = f"Bomb_{i}"
-report["bombs"] = [[round(b[3], 2), b[4]] for b in bombs]
 
-# --- radio room -----------------------------------------------------------------------------
-# The floor here is at the hull's widest point and the walls close in above it, so the
-# desk is a little low and reaches 0.32 m from the wall (into the corridor: solid).
-fl = -0.11
-top = fl + 0.62
-w = wall_min(-3.05, -2.15, top - 0.04, top, -1)
-dx0, dx1 = -w + 0.02, -w + 0.34
-box("radio_desk", (dx0, top - 0.04, -3.05), (dx1, top, -2.15), WOOD)
-for zl in (-3.00, -2.20):
-    box(f"radio_desk_leg_{zl}", (dx1 - 0.05, fl, zl - 0.02), (dx1 - 0.01, top - 0.04, zl + 0.02), STEEL)
-solid("radio_desk", (dx0, fl, -3.05), (dx1, top, -2.15))
-rx = -wall_min(-2.85, -2.42, top, top + 0.22, -1) + 0.02      # receiver's back edge
-box("receiver", (rx, top, -2.85), (rx + 0.24, top + 0.22, -2.42), BLACK)
-cyl("receiver_dial", (rx + 0.245, top + 0.13, -2.62), 0.06, 0.012, "x", DIAL, seg=20)
-for k, zk in enumerate((-2.78, -2.48)):
-    cyl(f"receiver_knob_{k}", (rx + 0.255, top + 0.05, zk), 0.02, 0.03, "x", BLACK, seg=10)
-box("key", (dx1 - 0.12, top, -2.35), (dx1 - 0.02, top + 0.025, -2.27), BLACK)
-box("log_book", (dx1 - 0.2, top, -3.00), (dx1 - 0.04, top + 0.02, -2.88), PAPER, bevel=0)
-# liaison transmitter on the right, command sets on top of it
-w = wall_min(-3.98, -3.33, fl + 0.01, fl + 0.58, 1)
-tx0, tx1, ttop = w - 0.34, w - 0.03, fl + 0.58
-box("transmitter", (tx0, fl, -3.98), (tx1, ttop, -3.33), BLACK)
-for k, yk in enumerate((fl + 0.42, fl + 0.22)):
-    cyl(f"transmitter_dial_{k}", (tx0 - 0.005, yk, -3.65), 0.06, 0.012, "x", DIAL, seg=20)
-wt = wall_min(-3.95, -3.36, ttop, ttop + 0.19, 1)
-for k, (z0, z1) in enumerate(((-3.95, -3.66), (-3.63, -3.36))):
-    box(f"command_set_{k}", (wt - 0.27, ttop, z0), (wt - 0.04, ttop + 0.19, z1), BLACK)
-    cyl(f"command_dial_{k}", (wt - 0.275, ttop + 0.11, (z0 + z1) / 2), 0.04, 0.01, "x", DIAL, seg=16)
-solid("transmitter", (tx0, fl, -3.98), (tx1, ttop + 0.19, -3.33))
-w = wall_min(-2.2, -1.85, fl + 0.01, fl + 0.36, 1)
-box("tuning_units", (w - 0.28, fl, -2.2), (w - 0.03, fl + 0.36, -1.85), OD)
-solid("tuning_units", (w - 0.28, fl, -2.2), (w - 0.03, fl + 0.36, -1.85))
-# operator's seat, facing the desk
-# pushed in under the desk edge; only its post is solid, so the centre aisle stays clear
-sx = dx1 + 0.08
-cyl("radio_seat_post", (sx, fl + 0.17, -2.60), 0.025, 0.34, "y", STEEL)
-box("radio_seat", (sx - 0.15, fl + 0.34, -2.75), (sx + 0.15, fl + 0.4, -2.45), CANVAS)
-box("radio_seat_back", (sx + 0.11, fl + 0.4, -2.73), (sx + 0.15, fl + 0.72, -2.47), CANVAS)
-solid("radio_seat_post", (sx - 0.04, fl, -2.64), (sx + 0.04, fl + 0.34, -2.56))
-report["radio"] = {"desk_x": [round(dx0, 2), round(dx1, 2)], "seat_x": round(sx, 2), "transmitter_x": [round(tx0, 2), round(tx1, 2)]}
+def runs_along():
+    """Pipes and cables that run the length of the cabin."""
+    # oxygen line and a wiring bundle on the left, a conduit on the right
+    for y, r, m, s in ((-0.265, 0.0075, "copper", -1), (-0.300, 0.0075, "copper", -1), (-0.345, 0.013, "rubber", -1), (-0.30, 0.012, "bare", 1)):
+        for z0, z1 in ((-4.20, -0.87), (-0.77, 7.55)):
+            pts = []
+            for z in frange(z0, z1, 0.45):
+                yy = y + max(0.0, z - 3.6) * 0.075
+                pts.append((s * (H.wall(z, yy, s) - 0.058 - r), yy, z))
+            K.tube("line", pts, r, m, seg=6)
+    # control cables under the roof, in pairs over fairleads
+    for x in (-0.20, -0.17, -0.055, 0.055, 0.17, 0.20):
+        pts = []
+        for z in frange(-0.70, 7.5, 1.02):
+            pts.append((x, H.skin_y(x, z, True, 0.0) - 0.088, z))
+        K.tube("cable", pts, 0.0028, "steel", seg=4)
+    for z in (0.5, 1.5, 3.5, 4.5, 5.5, 6.5):
+        for s in (-1, 1):
+            y = min(H.skin_y(s * x, z, True) for x in (0.14, 0.23)) - 0.075
+            K.box("fairlead", (min(s * 0.14, s * 0.235), y - 0.020, z + 0.022), (max(s * 0.14, s * 0.235), y + 0.012, z + 0.030), "ply", bevel=0.002, grain="x")
+    # dome lights
+    for z in (-3.2, 1.1, 4.1, 6.1):
+        y = H.skin_y(0, z, True) - 0.002
+        K.lathe("dome_base", [(0, 0.055), (0.012, 0.055), (0.016, 0.045)], (0, y, z), (0, -1, 0), "black", seg=18)
+        K.lathe("dome_lens", [(0.014, 0.046), (0.028, 0.036), (0.036, 0.018), (0.038, 0.0)], (0, y, z), (0, -1, 0), "lamp", seg=16)
 
-# --- waist ------------------------------------------------------------------------------------
-# The deck spans the hull at its own underside, so its edges stay inside the skin.
-strip("waist_floor", frange(-0.55, 7.4, 0.25),
-      lambda z: max(0.15, min(0.62, wall(z, floor_at(z) - 0.03, 1) - 0.02, wall(z, floor_at(z) - 0.03, -1) - 0.02)),
-      floor_at, 0.03, WOOD)
-# ball turret support yoke
-zt = -0.17
-ft = floor_at(zt)
-# the ceiling curves down at the sides: the beam sits under the skin at the posts' outer edge
-ybeam = min(skin_y(sd * 0.6, z, True) for sd in (-1, 1) for z in (zt - 0.05, zt + 0.05)) - 0.02
-for sd in (-1, 1):
-    box(f"yoke_post_{sd}", (sd * 0.55 - 0.04, ft, zt - 0.05), (sd * 0.55 + 0.04, ybeam - 0.08, zt + 0.05), STEEL)
-    solid(f"yoke_post_{sd}", (sd * 0.55 - 0.04, ft, zt - 0.05), (sd * 0.55 + 0.04, ybeam, zt + 0.05))
-box("yoke_beam", (-0.59, ybeam - 0.08, zt - 0.05), (0.59, ybeam, zt + 0.05), STEEL)
-cyl("yoke_hub", (0.0, ybeam - 0.15, zt), 0.09, 0.14, "y", STEEL)
-report["yoke_beam_y"] = round(ybeam, 2)
-# waist gun ammo boxes, forward of each gunner's spot
-for sd in (-1, 1):
-    z0, z1 = 1.75, 2.2
-    f = floor_at(z1)
-    w = wall_min(z0, z1, f + 0.01, f + 0.43, sd)
-    xi = w - 0.24
-    box(f"waist_ammo_{sd}", (sd * xi if sd > 0 else -w + 0.01, f, z0), (sd * (w - 0.01) if sd > 0 else -xi, f + 0.4, z1), OD)
-    solid(f"waist_ammo_{sd}", (min(sd * xi, sd * (w - 0.01)), f, z0), (max(sd * xi, sd * (w - 0.01)), f + 0.4, z1))
-    box(f"waist_ammo_lid_{sd}", (min(sd * xi, sd * (w - 0.01)) - 0.005, f + 0.4, z0 - 0.005),
-        (max(sd * xi, sd * (w - 0.01)) + 0.005, f + 0.43, z1 + 0.005), OD)
-# oxygen bottles on the left wall, extinguisher on the right
-for i, z in enumerate((0.95, 1.22)):
-    w = wall_min(z - 0.1, z + 0.1, -0.29, 0.19, -1)
-    cyl(f"o2_waist_{i}", (-w + 0.11, -0.05, z), 0.095, 0.48, "y", YELLOW)
-    box(f"o2_strap_{i}", (-w + 0.01, -0.12, z - 0.1), (-w + 0.03, -0.08, z + 0.1), STEEL, bevel=0)
-w = wall_min(1.03, 1.17, -0.4, 0.0, 1)
-cyl("extinguisher_waist", (w - 0.09, -0.2, 1.1), 0.065, 0.4, "y", RED)
-# oxygen line along the left wall from the radio room to the tail
-pts = []
-for z in frange(-3.9, 9.8, 0.5):
-    y = 0.42 if z < 7.4 else 0.55
-    if -1.6 <= z < 3.6:
-        y = 0.35
-    pts.append((-(wall(z, y, -1) - 0.03), y, z))
-for a, b in zip(pts, pts[1:]):
-    va, vb = Vector(a), Vector(b)
-    d = vb - va
-    ob = cyl("o2_line", ((va + vb) / 2)[:], 0.012, d.length + 0.01, "z", STEEL, seg=6)
-    # turn the segment (made along game z = Blender X) to follow the wall
-    c = B(*((va + vb) / 2)[:])
-    rot = Vector((1.0, 0.0, 0.0)).rotation_difference(B(*d[:]).normalized()).to_matrix().to_4x4()
-    ob.data.transform(Matrix.Translation(c) @ rot @ Matrix.Translation(-c))
 
-# --- rear waist and tail ---------------------------------------------------------------
-# The hull narrows aft: put it at the aft-most spot where it fits beside the centre aisle
-# and clear of the waist gunners.
-fits = []
-for z0 in frange(3.3, 7.0, 0.05):
-    z1 = z0 + 0.35
-    f = floor_at(z1)
-    w = wall_min(z0, z1, f + 0.01, f + 0.36, 1)
-    if w - 0.34 >= LANE[1] + 0.01:
-        fits.append((z0, z1, f, w))
-if fits:
-    z0, z1, f, w = fits[-1]
-    box("toilet", (w - 0.34, f, z0), (w - 0.03, f + 0.34, z1), OD)
-    box("toilet_lid", (w - 0.33, f + 0.34, z0 + 0.01), (w - 0.04, f + 0.36, z1 - 0.01), BLACK)
-    solid("toilet", (w - 0.34, f, z0), (w - 0.03, f + 0.36, z1))
-report["toilet_z"] = round(fits[-1][0], 2) if fits else None
-fl = -0.18
-for sd in (-1, 1):
-    w = wall_min(9.4, 9.9, fl + 0.01, fl + 0.3, sd)
-    lo, hi = sorted((sd * 0.36, sd * (w - 0.02)))
-    box(f"tail_ammo_{sd}", (lo, fl, 9.4), (hi, fl + 0.3, 9.9), OD)
-    box(f"knee_pad_{sd}", (sd * 0.17 - 0.08, fl, 10.42), (sd * 0.17 + 0.08, fl + 0.06, 10.68), CANVAS)
-cyl("tail_seat_post", (0.0, fl + 0.15, 10.85), 0.025, 0.3, "y", STEEL)
-box("tail_seat", (-0.13, fl + 0.3, 10.75), (0.13, fl + 0.36, 10.98), CANVAS)
+report["stringers"] = stringers()
+report["frames"] = frames()
+door_trims()
+report["waist_windows"] = [window(s, 2.68, 0.25, (1.9, 3.5), (-0.4, 0.74), "waist_window", 0.095) for s in (-1, 1)]
+report["cheek_windows"] = [window(s, -9.34, -0.08, (-9.9, -8.9), (-0.6, 0.45), "cheek_window", 0.060) for s in (-1, 1)]
+floors()
+report["stiffeners"] = stiffeners()
+runs_along()
+first_prop = len(K.parts)
 
-# --- check nothing pokes through the skin ---------------------------------------------
-# Each prop's vertices must lie inside the hull wall at their own height (frames sit on
-# the skin by construction; the catwalk struts and rack posts reach down into the bay).
-outside = {}
-for ob in PARTS + [o for o in COLL.objects if o.name.startswith("Bomb_")]:
-    if ob.name.startswith(("frame_", "catwalk_strut", "o2_line")):
-        continue
-    bad = 0
-    vs = list(ob.data.vertices)
-    for v in vs[:: max(1, len(vs) // 60)]:
-        g = Vector((v.co.y, v.co.z, v.co.x))
-        side = 1.0 if g.x >= 0 else -1.0
-        if abs(g.x) < 0.05:
-            continue
-        if abs(g.x) > wall(g.z, g.y, side) + 0.004:
-            bad += 1
-    if bad:
-        outside[ob.name] = bad
-report["outside_hull"] = outside
+props.nose()
+props.flight_deck()
+report["bombs"] = props.bomb_bay()
+props.radio_room()
+props.waist()
+props.tail()
 
-# --- check the corridors are still walkable ---------------------------------------------
-# Besides a wide enough gap, the centre aisle must be clear end to end, so walking
-# straight down the cabin never runs into a prop (the crew capsule is 0.25 m in radius).
-
-# Every 5 cm along the cabin: the widest clear gap across the corridor, below head height,
-# must fit the crew capsule (0.5 m) with room to spare. Station and exit spots must be clear.
-boxes = []
-for e in SOLIDS:
-    c = Vector((e.location.y, e.location.z, e.location.x))          # back to game axes
-    h = Vector((e.scale.y, e.scale.z, e.scale.x)) / 2
-    boxes.append((e.name, c - h, c + h))
+# --- checks ------------------------------------------------------------------------------------
 problems = []
-narrowest = (9.0, None)
-for z in frange(SEGS[0][0] + 0.05, SEGS[-1][1] - 0.05, 0.05):
-    s, f = seg(z), floor_at(z)
-    hw = s[4]
-    cuts = sorted((max(lo.x, -hw), min(hi.x, hw)) for n, lo, hi in boxes
-                  if lo.z - 0.25 < z < hi.z + 0.25 and lo.y < f + 1.2 and hi.y > f + 0.05 and hi.x > -hw and lo.x < hw)
-    best, x = 0.0, -hw
-    for a, b in cuts:
-        best = max(best, a - x)
-        x = max(x, b)
-    best = max(best, hw - x)
-    if best < narrowest[0]:
-        narrowest = (best, z)
-    if best < 0.6:
-        problems.append(f"corridor only {best:.2f} m clear at z={z}")
-st = src[src.index("var STATIONS = ["):]
-st = st[:st.index("\n]")]
-spots = []
-for m in re.finditer(r'"name": "([^"]+)", "x": (-?[\d.]+), "z": (-?[\d.]+), "exit": Vector2\((-?[\d.]+), (-?[\d.]+)\)', st):
-    spots += [(m.group(1), float(m.group(2)), float(m.group(3))), (m.group(1) + " exit", float(m.group(4)), float(m.group(5)))]
-assert len(spots) == 14, spots
-for name, x, z in spots:
-    for n, lo, hi in boxes:
-        if lo.x - 0.25 < x < hi.x + 0.25 and lo.z - 0.25 < z < hi.z + 0.25 and hi.y > floor_at(z) + 0.05:
-            problems.append(f"{name} at ({x}, {z}) is inside {n}")
-for n, lo, hi in boxes:
-    zc = (lo.z + hi.z) / 2
-    if hi.x > LANE[0] and lo.x < LANE[1] and lo.y < floor_at(zc) + 1.2 and hi.y > floor_at(zc) + 0.05:
-        problems.append(f"{n} reaches the centre aisle (x {lo.x:.2f} to {hi.x:.2f})")
-report["narrowest_corridor"] = [round(narrowest[0], 2), narrowest[1]]
-if problems:
-    raise SystemExit("walkway check failed:\n  " + "\n  ".join(problems))
 
-# --- merge, check, export -------------------------------------------------------------------
-groups = {}
-for ob in PARTS:
-    groups.setdefault(ob.data.materials[0].name, []).append(ob)
-for name, obs in groups.items():
-    bpy.ops.object.select_all(action="DESELECT")
-    for ob in obs:
-        ob.select_set(True)
-    bpy.context.view_layer.objects.active = obs[0]
-    if len(obs) > 1:
-        bpy.ops.object.join()
-    ob = bpy.context.view_layer.objects.active
-    ob.name = ob.data.name = "Interior_" + name
-tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in COLL.objects if o.type == "MESH")
-report["triangles"] = tris
-report["solids"] = len(SOLIDS)
-report["objects"] = sorted(o.name for o in COLL.objects if o.type == "MESH")
+# 1. Nothing pokes out through the cabin wall, looking from the middle of the hull at the same
+#    station. The window frames may: reaching out toward the skin is what they are for.
+#    On the flight deck the pilots' platform hides the walls from below, so look from above it too.
+#    A point on a bulkhead may belong to the compartment on either side.
+OPENINGS = {"waist_window", "cheek_window", "window_rivet"}
+
+
+def beyond_wall(g):
+    """How far a point is outside the cabin wall, or 0."""
+    far = 9.0
+    for z in (g.z, g.z - 0.025, g.z + 0.025):
+        for y in [cabin.axis_y(z)] + ([0.55] if -8.45 < z < -5.8 else []):
+            o, d = Vector((0.0, y, z)), Vector((g.x, g.y - y, 0.0))
+            h = H.ray(o, d, d.length, shell=True) if d.length > 0.05 else None
+            if h is None:
+                return 0.0
+            far = min(far, (d.length - h[1]) * abs(d.normalized().dot(h[3])))      # square to the wall
+    return far
+
+
+outside = {}
+for ob in K.coll.objects:
+    name = ob.name.split(".")[0]
+    if ob.type != "MESH" or name in OPENINGS:
+        continue
+    vs = list(ob.data.vertices)
+    for v in vs[:: max(1, len(vs) // 80)]:
+        g = K.G(ob.matrix_world @ v.co)
+        far = beyond_wall(g)
+        if far > outside.get(name, (0.012,))[0]:
+            outside[name] = (round(far, 3), tuple(round(c, 2) for c in g))
+for name, (far, g) in outside.items():
+    problems.append(f"{name} reaches {far} m through the cabin wall at {g}")
+
+# 2. The way through is clear: the crew capsule (0.25 m radius) follows LANE nose to tail.
+CAPSULE = 0.25
+for z in frange(H.lane[0][0], H.lane[-1][0], 0.02):
+    x, f = H.lane_x(z), H.floor_at(z)
+    for n, lo, hi in S.boxes:
+        if lo.y < f + 0.80 and hi.y > f + 0.08:
+            dx = max(lo.x - x, 0.0, x - hi.x)
+            dz = max(lo.z - z, 0.0, z - hi.z)
+            if math.hypot(dx, dz) < CAPSULE + 0.01:
+                problems.append(f"{n} is {math.hypot(dx, dz):.2f} m from the way through at z={z}")
+                break
+    if abs(x) + CAPSULE > H.seg(z)[4] + 0.02:
+        problems.append(f"the way through leaves its corridor at z={z}")
+
+# 3. Every station can be reached on foot, and leaving one doesn't put you inside something.
+for name, x, z in H.spots:
+    if name.endswith(" exit"):
+        for n, lo, hi in S.boxes:
+            if lo.x - CAPSULE < x < hi.x + CAPSULE and lo.z - CAPSULE < z < hi.z + CAPSULE and lo.y < H.floor_at(z) + 0.8 and hi.y > H.floor_at(z) + 0.08:
+                problems.append(f"{name} at ({x}, {z}) is inside {n}")
+    else:
+        d = min(math.hypot(x - H.lane_x(q), z - q) for q in frange(H.lane[0][0], H.lane[-1][0], 0.05))
+        if d > 0.95:
+            problems.append(f"{name} is {d:.2f} m from the way through; you can take it from 1 m")
+
+# 4. The player's eye never passes through anything on the way (6 cm margin), either way.
+pv, pf = [], []
+names = []
+for ob in K.coll.objects:
+    if ob.type == "MESH" and ob.data.materials[0].name != "marks":
+        base = len(pv)
+        pv += [ob.matrix_world @ v.co for v in ob.data.vertices]
+        for p in ob.data.polygons:
+            pf.append([base + i for i in p.vertices])
+            names.append(ob.name)
+ptree = BVHTree.FromPolygons(pv, pf)
+hits = {}
+for way in ("aft", "forward"):
+    path = [Vector(p) for p in H.walk(way == "aft")][::2]
+    for dx, dy in ((0, 0), (0.06, 0), (-0.06, 0), (0, 0.06), (0, -0.06)):
+        off = Vector((dx, dy, 0))
+        for a, b in zip(path, path[1:]):
+            d = b - a
+            h = H.ray(a + off, d, d.length)
+            if h:
+                hits.setdefault((way, "the model's " + (h[2] or "?")), (round(a.z, 2), round(a.y + dy, 2)))
+            loc, _, idx, _ = ptree.ray_cast(K.B(a + off), K.B(d).normalized(), d.length)
+            if loc is not None:
+                hits.setdefault((way, names[idx].split(".")[0]), (round(a.z, 2), round(a.y + dy, 2)))
+for (way, n), (z, y) in hits.items():
+    problems.append(f"walking {way}, the eye passes through {n} at z={z}, y={y}")
+report["solids"] = len(S.boxes)
+
+# --- export -----------------------------------------------------------------------------------------
+ZONES = [("nose", -8.47), ("deck", -5.80), ("bay", -4.26), ("radio", -0.82), ("waist", 7.61)]      # and where each ends
+report["triangles_static"] = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in K.parts)
+heavy = {}
+for o in K.parts:
+    k = o.name.split(".")[0]
+    heavy[k] = heavy.get(k, 0) + sum(len(p.vertices) - 2 for p in o.data.polygons)
+report["heaviest"] = dict(sorted(heavy.items(), key=lambda t: -t[1])[:12])
+K.merge("Interior_", lambda g: next((n for n, end in ZONES if g.z < end), "tail"))
+report["triangles"] = K.triangles()
+report["groups"] = sum(o.name.startswith("Interior_") for o in K.coll.objects)
 print("INTERIOR " + json.dumps(report))
-
+if problems:
+    print("CHECK FAILED:\n  " + "\n  ".join(dict.fromkeys(problems)))
+    if not os.environ.get("ANYWAY"):
+        raise SystemExit(1)
 if OUT.endswith(".blend"):
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(OUT))
 else:
-    os.makedirs(os.path.dirname(os.path.abspath(OUT)), exist_ok=True)
-    bpy.ops.object.select_all(action="SELECT")
-    bpy.ops.export_scene.gltf(filepath=os.path.abspath(OUT), export_format="GLTF_SEPARATE", use_selection=True,
-                              export_apply=True, export_yup=True)
+    K.export(OUT)
 print("WROTE", OUT)

@@ -53,11 +53,17 @@ see [Testing](#testing).
 - **Moving parts from a static model.** The B-17 model came as geometry split only by
   material, with no separate propellers or turrets. At load time the game splits it into
   connected pieces, sorts them by position, and mounts them on spinning hubs and aiming
-  pivots. Muzzle positions and barrel directions are measured from the pieces.
-- **A cabin to walk through.** The props are generated from simple shapes by a Blender
-  script and fitted to the hull by casting rays at it. The same script checks that none
-  of them poke through the skin or block the walkway. The bomb bay's load empties as you
-  bomb.
+  pivots.
+- **Guns at their real size.** The model's guns were about two thirds of full size. They are
+  replaced by .50-calibre guns built from the proportions in a wartime training manual, and
+  each ammunition chute bends to follow its gun.
+- **A cabin to walk through, built by scripts.** Blender scripts generate the frames, equipment,
+  textures and stencils, and fit them to the hull by casting rays at it. The build stops if
+  anything pokes through the cabin wall, blocks the way, or would pass through the player's
+  eye. The bomb bay's load empties as you bomb.
+- **Daylight inside a closed hull.** Left alone, the engine lights an enclosed cabin with the
+  whole sky, which turned the bare aluminium blue. The cabin's shader works out what reaches
+  each point through the windows of its own compartment.
 - **Retracting gear.** A Blender script rebuilds the model with the landing gear and
   control surfaces as separate parts on their real pivots. The elevators are cut from the
   tailplane along the model's own hinge line. The main gear swings forward into the
@@ -110,6 +116,9 @@ The game can play itself through scripted runs. In these commands, `godot` stand
 Godot 4.8 executable. Open the project in the editor once first, so the model is imported.
 
 ```
+# Walk the length of the aircraft and use every station (needs no display)
+godot --headless --path . -s res://tools/walk_check.gd
+
 # Solo: visit the stations and save screenshots to _shots/
 godot --path . -- --tour
 
@@ -129,13 +138,14 @@ without lag compensation. The host logs `remote_hits=hits/shots`, and the client
 | `scripts/main.gd` | World, camera, input, stations, crew avatars, game flow, scripted tests |
 | `scripts/net.gd` | Hosting, joining, prediction, lag compensation and every network message |
 | `scripts/bomber.gd` | Flight model, autopilot, turret aiming, damage |
-| `scripts/b17_model.gd` | Loads the B-17, separates its moving parts, hit volumes |
+| `scripts/b17_model.gd` | Loads the B-17, separates its moving parts, guns and chutes, hit volumes |
+| `scripts/finish.gd` | Gives the aircraft its shaders |
 | `scripts/crew.gd` | Walking inside the aircraft |
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
-| `shaders/` | Ocean, islands and tracers |
-| `tools/` | Model viewer, gun and propeller probe, and the gear and control-surface check |
-| `tools/blender/` | Builds `b17_parts.gltf` from the original model and the cabin props, plus preview renders |
+| `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, ocean, islands and tracers |
+| `tools/` | Walk check, model viewer, gun and propeller probe, gear and control-surface check |
+| `tools/blender/` | Builds the aircraft from the original model, and its guns, cabin and textures |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
 
@@ -143,8 +153,9 @@ without lag compensation. The host logs `remote_hits=hits/shots`, and the client
 
 ## Known limits and next steps
 
-- The aircraft's textures are low resolution, and the cabin props are plain coloured
-  shapes.
+- The detailed aircraft is heavier to draw than before, and has not yet been measured on a
+  graphics card. Bringing that down is the current work.
+- The markings on the outside are low resolution.
 - Internet play needs port forwarding. A relay or Steam networking would remove that.
 - Fighter AI and the damage model are basic.
 - A packaged build, so people can play without installing Godot.

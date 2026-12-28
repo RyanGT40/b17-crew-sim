@@ -12,8 +12,16 @@
 #   Ctl_aileron_L/R, Ctl_elevator_L/R, Ctl_rudder
 #                               control surfaces, origin on the hinge line, local +X
 #                               along the hinge (outboard, or up for the rudder)
-#   Airframe_*                  everything else, unchanged (the game still splits the
-#                               turrets and propellers out of these by material/position)
+#   Turret_top                  metal edges of the top turret's gun slots; turns with it
+#   Boot_tail                   canvas round the tail guns; its shader stretches it as they swing
+#   Airframe_*                  everything else (the game still splits the chin and top
+#                               turret housings and the propellers out of these by
+#                               material and position)
+#
+# It also reworks the cabin shell (cabin.py: doorways, floors, finishes), and removes the
+# parts that models/guns replaces: every gun, and the ball turret, which was a glass
+# sphere with ribs. The waist window panes go too: this aircraft, a G-45-BO, had open ones.
+# airframe.py then opens the skin where the guns come through, and closes the cheek windows.
 #
 # Optional: DECIMATE=0.25 reduces the very dense radial engines to that ratio.
 #
@@ -29,6 +37,11 @@ import sys
 import bmesh
 import bpy
 from mathutils import Matrix, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import airframe
+import cabin
+from kit import Kit, dress
 
 args = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = args[0], args[1]
@@ -118,6 +131,52 @@ def label(o, faces):
             return "Ctl_rudder"
     return ""
 
+
+def replaced(o, faces):
+    """Pieces that models/guns/guns.gltf replaces: all the guns, and the ball turret."""
+    mat = o.data.materials[o.data.polygons[faces[0]].material_index].name if o.data.materials else ""
+    if "guns" in mat:
+        return "guns"
+    if "texture" in mat or "transparent" in mat:
+        lo, hi, _ = bounds(o, faces)
+        c, size = (lo + hi) / 2, hi - lo
+        if -0.8 < c.x < 0.45 and c.z < -1.05 and abs(c.y) < 0.65 and max(size) < 1.25:
+            return "ball"
+        if "transparent" in mat and 2.1 < c.x < 3.3 and abs(c.y) > 0.5:
+            return "waist glass"        # the waist was open until the staggered windows of the G-50-BO
+        if "transparent" in mat and -1.9 < c.x < -1.0 and abs(c.y) < 0.45 and c.z > 0.9:
+            return "hatch glass"        # the radio hatch came off to use its gun
+    return ""
+
+
+removed = {}
+for o in list(meshes):
+    drop = []
+    for faces in pieces(o):
+        why = replaced(o, faces)
+        if why:
+            drop += faces
+            removed[why] = removed.get(why, 0) + 1
+            continue
+        if "interior" not in o.data.materials[0].name:      # cabin.py does the inside of these
+            plate = [f for f in faces if all(cabin.on_gun_plate(o.data.vertices[i].co) for i in o.data.polygons[f].vertices)]
+            drop += plate
+            if plate:
+                removed["faces of waist gun plates"] = removed.get("faces of waist gun plates", 0) + len(plate)
+    if drop:
+        gone = set(drop)
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index in gone], context="FACES")
+        bm.to_mesh(o.data)
+        bm.free()
+        if not o.data.polygons:
+            meshes.remove(o)
+            bpy.data.objects.remove(o)
+print("REMOVED " + json.dumps(removed))
+if removed.get("ball", 0) < 10 or removed.get("guns", 0) < 40:
+    raise SystemExit(f"expected to find the guns and the ball turret, got {removed}")
 
 # Cut labelled pieces out of every mesh into per-label meshes.
 parts = {}     # label -> list of bmesh-able mesh copies
@@ -333,8 +392,19 @@ a, b = hinge(ob, 2)
 set_frame(ob, a, b - a)
 info["Ctl_rudder"] = {"bottom": list(a), "top": list(b)}
 
+# --- the cabin shell --------------------------------------------------------------------
+shells = [o for o in meshes if any(m and "interior" in m.name for m in o.data.materials)]
+if len(shells) != 1:
+    raise SystemExit(f"expected one cabin mesh, found {[o.name for o in shells]}")
+shop = Kit("hull")
+print("CABIN " + json.dumps(cabin.rework(shells[0], shop)))
+
 for o in meshes:
     o.name = "Airframe_" + o.name
+
+# --- openings for the guns, and what the nose lacks ------------------------------------------
+print("AIRFRAME " + json.dumps(airframe.build(shop, meshes, pieces, bounds)))
+shop.merge("Airframe_fit_")
 
 if DECIMATE > 0:
     before = after = 0
@@ -375,6 +445,7 @@ elif OUT.endswith(".gltf"):
     for b in doc["buffers"]:
         shutil.copy(os.path.join(tmp, b["uri"]), os.path.join(out_dir, b["uri"]))
     shutil.rmtree(tmp)
+    dress(os.path.abspath(OUT))      # the cabin's finishes, from models/textures
 else:
     bpy.ops.export_scene.gltf(filepath=os.path.abspath(OUT), export_format="GLB", export_extras=True,
                               export_apply=True, export_yup=True)

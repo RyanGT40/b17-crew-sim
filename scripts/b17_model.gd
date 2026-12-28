@@ -3,20 +3,24 @@ extends RefCounted
 ##
 ## b17_parts.gltf is built from the original scene.gltf by tools/blender/build_parts.py.
 ## That step cuts out the landing gear and control surfaces as named nodes with their
-## origins on their pivots (Gear_*, Ctl_*), and thins out the very dense engines.
+## origins on their pivots (Gear_*, Ctl_*), reworks the cabin shell, and removes the
+## model's own guns and ball turret, which were too small and too plain.
 ##
-## Turrets and propellers are still cut out here at load time: every surface that could
-## hold one is split into connected pieces, and each piece is sorted by where it sits.
-## Propeller blades go to spinning hubs; turret housings and guns go to yaw/pitch pivots
-## placed so the guns point exactly where the gunner aims.
+## The guns, their feed chutes and the ball turret come from models/guns; the cabin's
+## contents from models/interior. The chin and top turret housings and the propeller blades
+## are still cut out here at load time: every surface that could hold one is split into
+## connected pieces, and each piece is sorted by where it sits.
 ##
 ## Aircraft space (game axes): -Z forward, +X right, +Y up, origin at the model's centre.
 ## In Blender's axes (nose at -X, up +Z) that is (x, y, z) = (by, bz, bx).
+
+const Finish = preload("res://scripts/finish.gd")
 
 const SRC := "res://models/b17/b17_parts.gltf"
 ## Cabin props (made by tools/blender/build_interior.py): Bomb_0.. in drop order, and
 ## Solid_* boxes that the walking proxy turns into collision.
 const INTERIOR := "res://models/interior/interior.gltf"
+const ARMS := "res://models/guns/guns.gltf"
 
 ## Main gear: how far the leg swings forward to retract. Tuned with
 ## tools/blender/pose_preview.py so the wheel tucks in with a third of it showing.
@@ -38,34 +42,45 @@ const ENG_POS := [Vector3(-6.5, -0.2, -6.9), Vector3(-3.02, -0.6, -7.5), Vector3
 ## Approximate propeller hubs; the exact centre is measured from the blades.
 const HUBS := [Vector3(-6.505, -0.225, -7.84), Vector3(-3.02, -0.625, -8.42), Vector3(3.015, -0.625, -8.42), Vector3(6.505, -0.225, -7.84)]
 
-## Gun mounts: rest yaw for idling, and pitch limits.
+## Gun mounts. at: the point the mount turns about. y0: heading when nobody mans it.
+## parked: the heading the model's housing was built at. guns: where each gun's origin (its
+## barrel axis at the receiver's front face) sits when the mount points straight ahead.
+## flex: a hand-held gun on a yoke, rather than one in a turret.
 const GUNS := {
-	"chin": {"y0": 0.0, "pmin": -1.2, "pmax": 0.45},
-	"top": {"y0": 0.0, "pmin": -0.05, "pmax": 1.45},
-	"ball": {"y0": 0.0, "pmin": -1.55, "pmax": 0.05},
-	"waistL": {"y0": PI / 2, "pmin": -1.0, "pmax": 0.9},
-	"waistR": {"y0": -PI / 2, "pmin": -1.0, "pmax": 0.9},
-	"tail": {"y0": PI, "pmin": -0.6, "pmax": 0.6},
+	"chin": {"at": Vector3(0, -1.35, -10.08), "y0": 0.0, "parked": 0.0, "pmin": -1.2, "pmax": 0.45,
+		"guns": [Vector3(-0.16, 0, -0.36), Vector3(0.16, 0, -0.36)]},
+	"top": {"at": Vector3(0, 1.42, -6.02), "y0": 0.0, "parked": PI, "pmin": -0.05, "pmax": 1.45,
+		"guns": [Vector3(-0.155, 0, -0.28), Vector3(0.155, 0, -0.28)]},
+	"ball": {"at": Vector3(0, -1.6, -0.165), "y0": 0.0, "pmin": -1.55, "pmax": 0.05,
+		"guns": [Vector3(-0.30, 0, -0.38), Vector3(0.30, 0, -0.38)]},
+	"waistL": {"at": Vector3(-0.92, 0.118, 2.68), "y0": PI / 2, "pmin": -1.0, "pmax": 0.9, "flex": true, "guns": [Vector3(0, 0.052, -0.10)]},
+	"waistR": {"at": Vector3(0.92, 0.118, 2.68), "y0": -PI / 2, "pmin": -1.0, "pmax": 0.9, "flex": true, "guns": [Vector3(0, 0.052, -0.10)]},
+	"tail": {"at": Vector3(0, 0.03, 10.98), "y0": PI, "pmin": -0.5, "pmax": 0.5,
+		"guns": [Vector3(-0.145, 0, 0), Vector3(0.145, 0, 0)]},
 }
+const MUZZLE := -0.79          # from a gun's origin, just past the end of its barrel
+## Where a belt enters the receiver, on the gun's right (mirror x for the left).
+const FEED := Vector3(0.0515, 0.030, 0.144)
+## Ammunition chutes: which gun each feeds and from which side (1 its right, -1 its left).
+## len: a loose chute of that length (48 in was standard), which arches up and in along lean,
+## clear of the wall, as the gun moves. The others follow points from models/interior.
+const CHUTES := {
+	"waistL": {"gun": "waistL", "n": 0, "side": 1, "len": 1.22, "lean": Vector3(0.77, 0.64, 0)},
+	"waistR": {"gun": "waistR", "n": 0, "side": -1, "len": 1.22, "lean": Vector3(-0.77, 0.64, 0)},
+	"tailL": {"gun": "tail", "n": 1, "side": 1},
+	"tailR": {"gun": "tail", "n": 0, "side": -1},
+	"cheekL": {"fixed": "cheekL", "side": 1},
+	"cheekR": {"fixed": "cheekR", "side": -1},
+	"radio": {"fixed": "radio", "side": 1},
+}
+const LINK := 0.025            # length of chute one link covers
+## Cabin parts and chutes are drawn only this near to their middle. That covers the
+## compartment you are in and those you can see through its doors, and nothing from outside.
+const NEAR := 13.0
 
 
-## Which moving part a piece of a gun surface belongs to, or "" to leave it in place.
-static func _gun_part(c: Vector3) -> String:
-	if c.z < -9.5 and c.y < -0.95 and absf(c.x) < 0.7:
-		return "chin"
-	if c.z > -6.6 and c.z < -5.0 and c.y > 1.1 and absf(c.x) < 0.6:
-		return "top"
-	if c.z > -0.8 and c.z < 1.05 and c.y < -1.05 and absf(c.x) < 0.7:
-		return "ball"
-	if c.z > 2.2 and c.z < 3.2 and absf(c.x) > 0.7 and absf(c.x) < 1.45:
-		return "waistL" if c.x < 0.0 else "waistR"
-	if c.z > 10.7 and absf(c.x) < 0.5:
-		return "tail"
-	return ""
-
-
-## Which part a piece of any other surface belongs to: turret housings and prop blades.
-static func _other_part(c: Vector3, size: Vector3) -> String:
+## Which moving part a piece belongs to: a turret housing, a propeller, or "" for neither.
+static func _part_of(c: Vector3, size: Vector3) -> String:
 	var big = maxf(size.x, maxf(size.y, size.z))
 	for i in 4:
 		var h: Vector3 = HUBS[i]
@@ -77,8 +92,6 @@ static func _other_part(c: Vector3, size: Vector3) -> String:
 		return "chin_h"
 	if c.z > -6.55 and c.z < -5.5 and c.y > 1.1 and absf(c.x) < 0.55:
 		return "top_h"
-	if c.z > -0.8 and c.z < 0.45 and c.y < -1.05 and absf(c.x) < 0.65:
-		return "ball_h"
 	return ""
 
 
@@ -91,12 +104,16 @@ static func build(b: Node3D) -> Dictionary:
 	holder.add_child(scene)
 	var inner: Node3D = load(INTERIOR).instantiate()
 	holder.add_child(inner)
+	var arms: Node3D = load(ARMS).instantiate()
+	Finish.apply([scene, inner, arms])
 	var to_b = b.global_transform.affine_inverse()
 	# part name -> list of [mesh arrays in aircraft space, material]
 	var pieces = {}
 	for mi in scene.find_children("*", "MeshInstance3D", true, false):
-		if mi.name.begins_with("Gear_") or mi.name.begins_with("Ctl_"):
-			continue   # already separate, posed by pose()
+		if mi.name.begins_with("Gear_") or mi.name.begins_with("Ctl_"):   # posed by pose()
+			for s in mi.mesh.get_surface_count():
+				mi.set_surface_override_material(s, Finish.loose(mi.mesh.surface_get_material(s), "cloth" if mi.name.begins_with("Ctl_") else "smooth"))
+			continue
 		var mesh: Mesh = mi.mesh
 		var xf: Transform3D = to_b * mi.global_transform
 		var keep = ArrayMesh.new()
@@ -105,15 +122,12 @@ static func build(b: Node3D) -> Dictionary:
 			var mat: Material = mi.get_active_material(s)
 			var arr = mesh.surface_get_arrays(s)
 			var mname = mat.resource_name if mat else ""
-			if mname.contains("texture"):
-				_metal(mat)
-			var is_gun = mname.contains("guns")
-			var maybe = is_gun or mname.contains("texture") or mname.contains("transparent")
+			var maybe = mname.contains("texture") or mname.contains("transparent")
 			if not maybe or (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() > 40000:
 				keep.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 				keep.surface_set_material(keep.get_surface_count() - 1, mat)
 				continue
-			var split = _split(arr, xf, is_gun)
+			var split = _split(arr, xf)
 			for part in split:
 				if part == "":
 					keep.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, split[part])
@@ -125,9 +139,17 @@ static func build(b: Node3D) -> Dictionary:
 					pieces[part].append([split[part], mat])
 		if changed:
 			mi.mesh = keep
-	return {"props": _props(b, pieces), "turrets": _turrets(b, pieces), "lights": _lights(b),
-		"gear": _gear(scene, to_b), "surfaces": _surfaces(scene, to_b),
+	var parts = {"props": _props(b, pieces), "turrets": _turrets(b, pieces, arms, scene, to_b), "lights": _lights(b),
+		"gear": _gear(scene, to_b), "surfaces": _surfaces(scene, to_b), "controls": _controls(inner, to_b),
 		"bombs": _bombs(inner), "solids": _solids(inner, to_b)}
+	parts["boot"] = _boot(scene, to_b)
+	parts["chutes"] = _chutes(b, inner, to_b, parts.turrets, _fixed_guns(b, inner, to_b, arms), arms)
+	arms.free()
+	for g in inner.find_children("*", "MeshInstance3D", true, false):
+		g.visibility_range_end = NEAR
+		g.visibility_range_end_margin = 0.5
+	follow(parts)
+	return parts
 
 
 # --- interior -------------------------------------------------------------------------
@@ -205,8 +227,16 @@ static func _surfaces(scene: Node, to_b: Transform3D) -> Array:
 	return out
 
 
+## The pilots' columns, wheels and throttle levers.
+static func _controls(inner: Node, to_b: Transform3D) -> Dictionary:
+	var out = {}
+	for name in ["Col_L", "Col_R", "Wheel_L", "Wheel_R", "Throttle"]:
+		out[name] = _rig(inner, to_b, name)
+	return out
+
+
 ## Places the moving parts. gear: 0 down, 1 up. pitch/roll/yaw: -1..1 control inputs.
-static func pose(parts: Dictionary, gear: float, pitch: float, roll: float, yaw: float) -> void:
+static func pose(parts: Dictionary, gear: float, pitch: float, roll: float, yaw: float, throttle := 0.75) -> void:
 	var inp = [pitch, roll, yaw]
 	for c in parts.get("surfaces", []):
 		c.node.transform = c.local * Transform3D(Basis(Vector3.RIGHT, inp[c.in] * c.k), Vector3.ZERO)
@@ -216,6 +246,14 @@ static func pose(parts: Dictionary, gear: float, pitch: float, roll: float, yaw:
 			_pose_main(g[s], gear)
 	if g.has("T"):
 		_place(g.T, Transform3D(Basis(), Vector3(0, TAIL_RISE * gear, 0)) * g.T.rest)
+	var c: Dictionary = parts.get("controls", {})
+	for s in ["L", "R"]:
+		# pulling back tips the column aft; banking left turns the wheel to the left
+		var tip = _about(c["Col_" + s].rest.origin, pitch * 0.17)
+		_place(c["Col_" + s], tip * c["Col_" + s].rest)
+		var w: Transform3D = c["Wheel_" + s].rest
+		_place(c["Wheel_" + s], tip * _about(w.origin, roll * 1.1, Vector3(0, 0.33, 1).normalized()) * w)
+	_place(c.Throttle, _about(c.Throttle.rest.origin, (0.75 - throttle) * 0.8) * c.Throttle.rest)
 
 
 ## Main gear: the leg swings forward about its top pivot; the drag brace and link fold at
@@ -252,26 +290,19 @@ static func _knee(a: Vector2, ra: float, b: Vector2, rb: float) -> Vector2:
 	return c1 if c1.y > c2.y else c2
 
 
-## Rotation by `angle` about the aircraft's X axis through point p.
-static func _about(p: Vector3, angle: float) -> Transform3D:
-	return Transform3D(Basis(), p) * Transform3D(Basis(Vector3.RIGHT, angle), Vector3.ZERO) * Transform3D(Basis(), -p)
+## Rotation by `angle` about an axis through point p; by default the aircraft's X axis.
+static func _about(p: Vector3, angle: float, axis := Vector3.RIGHT) -> Transform3D:
+	return Transform3D(Basis(), p) * Transform3D(Basis(axis, angle), Vector3.ZERO) * Transform3D(Basis(), -p)
 
 
 static func _place(r: Dictionary, xf_b: Transform3D) -> void:
 	r.node.transform = r.parent.affine_inverse() * xf_b
 
 
-## Bare aluminium rather than the file's flat white.
-static func _metal(mat: Material) -> void:
-	if mat is StandardMaterial3D:
-		mat.metallic = 0.55
-		mat.roughness = 0.42
-
-
 ## Splits one surface into parts. Returns part name -> surface arrays. Positions of the
 ## returned moving parts are converted to aircraft space; the "" remainder stays in the
 ## mesh's own space.
-static func _split(arr: Array, xf: Transform3D, is_gun: bool) -> Dictionary:
+static func _split(arr: Array, xf: Transform3D) -> Dictionary:
 	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
 	if idx.is_empty():
@@ -306,7 +337,7 @@ static func _split(arr: Array, xf: Transform3D, is_gun: bool) -> Dictionary:
 	var label = {}
 	for r in boxes:
 		var bx: AABB = boxes[r]
-		label[r] = _gun_part(bx.get_center()) if is_gun else _other_part(bx.get_center(), bx.size)
+		label[r] = _part_of(bx.get_center(), bx.size)
 	# Gather triangles per part, re-indexing vertices.
 	var out = {}
 	var maps = {}
@@ -360,15 +391,16 @@ static func _subset(arr: Array, verts: PackedInt32Array, idx: PackedInt32Array, 
 
 
 ## Adds a part's pieces as meshes under `parent`, whose aircraft-space transform is `at`.
-static func _attach(parent: Node3D, at: Transform3D, list: Array) -> void:
+static func _attach(parent: Node3D, at: Transform3D, list: Array, finish := "metal") -> MeshInstance3D:
 	var m = ArrayMesh.new()
 	for e in list:
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, e[0])
-		m.surface_set_material(m.get_surface_count() - 1, e[1])
+		m.surface_set_material(m.get_surface_count() - 1, Finish.loose(e[1], finish))
 	var mi = MeshInstance3D.new()
 	mi.mesh = m
 	mi.transform = at.affine_inverse()
 	parent.add_child(mi)
+	return mi
 
 
 static func _verts(list: Array) -> PackedVector3Array:
@@ -399,126 +431,286 @@ static func _props(b: Node3D, pieces: Dictionary) -> Array:
 			for p in v:
 				c += p
 			c /= v.size()   # three blades at 120 degrees: the average is the hub
-			_attach(hub, Transform3D(Basis(), c), list)
+			var r = 0.0
+			for p in v:
+				r = maxf(r, Vector2(p.x - c.x, p.y - c.y).length())
+			_attach(hub, Transform3D(Basis(), c), list, "smooth").name = "Blades"
+			var disc = MeshInstance3D.new()
+			disc.name = "Disc"
+			disc.mesh = QuadMesh.new()
+			disc.mesh.size = Vector2(2, 2)
+			disc.mesh.material = Finish.propeller()
+			disc.scale = Vector3(r, r, 1)
+			disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			hub.add_child(disc)
+			blur_prop(hub, false)
 		hub.position = c
 		b.add_child(hub)
 		props.append(hub)
 	return props
 
 
+## A turning propeller is drawn as the disc its blades smear into, a stopped one as blades.
+static func blur_prop(hub: Node3D, turning: bool) -> void:
+	if hub.has_node("Disc"):
+		hub.get_node("Disc").visible = turning
+		hub.get_node("Blades").visible = not turning
+
+
 ## One gun mount per GUNS entry: a yaw node, a pitch pivot, the guns, and muzzle tips.
-static func _turrets(b: Node3D, pieces: Dictionary) -> Dictionary:
+static func _turrets(b: Node3D, pieces: Dictionary, arms: Node, scene: Node, to_b: Transform3D) -> Dictionary:
 	var out = {}
 	for id in GUNS:
-		var guns: Array = pieces.get(id, [])
-		if guns.is_empty():
-			push_warning("B-17: no guns found for " + id)
-			continue
-		# Each gun is a few pieces; the receiver is the biggest, the muzzle the one
-		# farthest from it. That gives the direction the guns point in the model.
-		var parts = _pieces(guns)
-		parts.sort_custom(func(a, c): return a.n > c.n)
-		var receivers = parts.filter(func(p): return p.n >= parts[0].n)
-		# The muzzle is the piece farthest from the receiver. With twin guns it may be
-		# the other gun's muzzle, but the sideways error cancels out over both guns.
-		var dir = Vector3.ZERO
-		for r in receivers:
-			var far = r
-			for p in parts:
-				if p.c.distance_to(r.c) < 1.3 and p.c.distance_to(r.c) > far.c.distance_to(r.c):
-					far = p
-			dir += far.c - r.c
-		dir = dir.normalized()
-		var tips = []
-		for r in receivers:
-			var best = r
-			var score = -INF
-			for p in parts:
-				var d: Vector3 = p.c - r.c
-				var along = d.dot(dir)
-				var sc = along - 3.0 * (d - dir * along).length()
-				if d.length() < 1.3 and sc > score:
-					score = sc
-					best = p
-			tips.append(best.c)
-		var housing: Array = pieces.get(id + "_h", [])
-		var at: Vector3 = _box(housing).get_center() if not housing.is_empty() else _box(guns).get_center()
-		var rest_yaw = atan2(-dir.x, -dir.z)
-		var rest_pitch = asin(clampf(dir.y, -1.0, 1.0))
+		var g: Dictionary = GUNS[id]
 		var node = Node3D.new()
 		node.name = "Gun_" + id
-		node.position = at
-		node.rotation.y = rest_yaw
+		node.position = g.at
+		node.rotation.y = g.get("parked", g.y0)
 		b.add_child(node)
 		var pivot = Node3D.new()
-		pivot.rotation.x = rest_pitch
 		node.add_child(pivot)
-		var node_xf = node.transform
-		var pivot_xf = node_xf * pivot.transform
-		if not housing.is_empty():
-			if id == "ball":
-				_attach(pivot, pivot_xf, housing)   # the ball turns in both axes
-			else:
-				_attach(node, node_xf, housing)
-		_attach(pivot, pivot_xf, guns)
-		var tip_nodes = []
-		for t in tips:
-			var tn = Node3D.new()
-			tn.position = pivot_xf.affine_inverse() * (t + dir * 0.05)
-			pivot.add_child(tn)
-			tip_nodes.append(tn)
-		var g = GUNS[id]
-		out[id] = {"node": node, "pivot": pivot, "tips": tip_nodes, "y0": g.y0, "yaw": rest_yaw, "pitch": rest_pitch,
+		if id == "ball":
+			_piece(arms, "Ball_yoke", node)
+			_piece(arms, "Ball_shell", pivot)   # the ball turns in both axes
+		elif pieces.has(id + "_h"):
+			_attach(node, node.transform, pieces[id + "_h"])
+		elif g.has("parked"):
+			push_warning("B-17: no housing found for " + id)
+		var trim = scene.find_child("Turret_" + id, true, false) as Node3D   # fittings that turn with it
+		if trim:
+			var at = to_b * trim.global_transform
+			trim.get_parent().remove_child(trim)
+			node.add_child(trim)
+			trim.transform = node.transform.affine_inverse() * at
+		var tips = []
+		for at in g.guns:
+			_piece(arms, "AN_M2_flex" if g.get("flex", false) else "AN_M2", pivot).position = at
+			if g.get("flex", false):
+				_piece(arms, "Yoke", node).position = at
+			var tip = Node3D.new()
+			tip.position = at + Vector3(0, 0, MUZZLE)
+			pivot.add_child(tip)
+			tips.append(tip)
+		node.rotation.y = g.y0
+		out[id] = {"node": node, "pivot": pivot, "tips": tips, "y0": g.y0, "yaw": g.y0, "pitch": 0.0,
 			"pmin": g.pmin, "pmax": g.pmax, "alt": 0}
 	return out
 
 
-## Connected pieces of a part: centre and triangle count of each.
-static func _pieces(list: Array) -> Array:
-	var res = []
-	for e in list:
-		var arr = e[0]
-		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
-		var weld = {}
-		var rep = PackedInt32Array()
-		rep.resize(v.size())
-		for i in v.size():
-			var k = v[i].snapped(Vector3(1e-4, 1e-4, 1e-4))
-			if not weld.has(k):
-				weld[k] = weld.size()
-			rep[i] = weld[k]
-		var par = range(weld.size())
-		var find = func(x: int) -> int:
-			while par[x] != x:
-				par[x] = par[par[x]]
-				x = par[x]
-			return x
-		for t in range(0, idx.size(), 3):
-			var a = find.call(rep[idx[t]])
-			par[find.call(rep[idx[t + 1]])] = a
-			par[find.call(rep[idx[t + 2]])] = a
-		var acc = {}
-		for t in range(0, idx.size(), 3):
-			var r = find.call(rep[idx[t]])
-			if not acc.has(r):
-				acc[r] = {"n": 0, "box": AABB(v[idx[t]], Vector3.ZERO)}
-			acc[r].n += 1
-			for k in 3:
-				acc[r].box = (acc[r].box as AABB).expand(v[idx[t + k]])
-		for r in acc:
-			res.append({"n": acc[r].n, "c": (acc[r].box as AABB).get_center(), "size": (acc[r].box as AABB).size})
-	return res
+static func _piece(arms: Node, name: String, parent: Node3D) -> MeshInstance3D:
+	var mi = MeshInstance3D.new()
+	mi.name = name
+	mi.mesh = (arms.find_child(name, true, false) as MeshInstance3D).mesh
+	parent.add_child(mi)
+	return mi
 
 
-## Dim cabin lights so the interior isn't black.
+# --- guns nobody mans, and the ammunition chutes ------------------------------------
+
+static func _mark(inner: Node, to_b: Transform3D, name: String) -> Variant:
+	var n = inner.find_child(name, true, false) as Node3D
+	return null if n == null else to_b * n.global_position
+
+
+## The cheek guns and the radio room's hatch gun. Returns their transforms by name.
+static func _fixed_guns(b: Node3D, inner: Node, to_b: Transform3D, arms: Node) -> Dictionary:
+	var out = {}
+	for id in ["cheekL", "cheekR", "radio"]:
+		var at: Vector3 = _mark(inner, to_b, "Gun_%s_at" % id)
+		var to: Vector3 = _mark(inner, to_b, "Gun_%s_to" % id)
+		var gun = _piece(arms, "AN_M2_flex", b)
+		gun.transform = Transform3D(Basis.looking_at(to - at), at)
+		out[id] = gun.transform
+		# The hatch gun rides in a yoke; the cheek guns swing in their windows' sockets.
+		var up = _mark(inner, to_b, "Gun_%s_up" % id)
+		if up != null:
+			var turn = Basis.looking_at(to - at, up - at)
+			var level = Basis.looking_at((to - at).slide((up - at).normalized()), up - at)
+			var trunnion: Vector3 = -GUNS.waistL.guns[0]
+			_piece(arms, "Yoke", b).transform = Transform3D(level, at + turn * trunnion - level * trunnion)
+	return out
+
+
+static func _chutes(b: Node3D, inner: Node, to_b: Transform3D, turrets: Dictionary, fixed: Dictionary, arms: Node) -> Array:
+	var out = []
+	for id in CHUTES:
+		var c: Dictionary = CHUTES[id].duplicate()
+		c["p0"] = _mark(inner, to_b, "Chute_%s_p0" % id)
+		c["d0"] = (_mark(inner, to_b, "Chute_%s_d" % id) - c.p0).normalized()
+		var bullet = _mark(inner, to_b, "Chute_%s_x" % id)
+		c["x0"] = Vector3.RIGHT if bullet == null else (bullet - c.p0).normalized()
+		c["flip"] = bullet == null   # points either way: take the one that twists the chute least
+		c["via"] = []
+		while true:
+			var v = _mark(inner, to_b, "Chute_%s_v%d" % [id, c.via.size()])
+			if v == null:
+				break
+			c.via.append(v)
+		var mm = MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = (arms.find_child("Chute_link", true, false) as MeshInstance3D).mesh
+		var mi = MultiMeshInstance3D.new()
+		mi.name = "Chute_" + id
+		mi.multimesh = mm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = NEAR
+		mi.visibility_range_end_margin = 0.5
+		b.add_child(mi)
+		c["mm"] = mm
+		# end fittings, banded red for a gun fed from its left and green for the right
+		var fitting = "Chute_end_green" if c.side > 0 else "Chute_end_red"
+		c["ends"] = [_piece(arms, fitting, b), _piece(arms, fitting, b)]
+		c["mount"] = turrets.get(c.get("gun", ""))
+		c["still"] = fixed.get(c.get("fixed", ""))
+		c["at"] = Vector2.INF
+		out.append(c)
+	return out
+
+
+## The canvas round the tail guns.
+static func _boot(scene: Node, to_b: Transform3D) -> Dictionary:
+	var mi = scene.find_child("Boot_tail", true, false) as MeshInstance3D
+	if mi == null:
+		push_warning("B-17: no node Boot_tail")
+		return {}
+	var mats = []
+	for s in mi.mesh.get_surface_count():
+		mats.append(mi.mesh.surface_get_material(s).duplicate())
+		mi.set_surface_override_material(s, mats[s])
+	mi.extra_cull_margin = 0.3
+	return {"mats": mats, "xf": to_b * mi.global_transform, "at": Vector2.INF}
+
+
+## Lays the chutes, and stretches the tail's canvas, to wherever the guns now point. Cheap
+## when nothing has moved.
+static func follow(parts: Dictionary) -> void:
+	var boot: Dictionary = parts.get("boot", {})
+	if not boot.is_empty():
+		var t: Dictionary = parts.turrets.tail
+		var now = Vector2(t.pitch, t.yaw)
+		if now != boot.at:
+			boot.at = now
+			var p: Vector3 = GUNS.tail.at
+			var turn = Transform3D(Basis(Vector3.UP, now.y) * Basis(Vector3.RIGHT, now.x) * Basis(Vector3.UP, -t.y0), p) * Transform3D(Basis(), -p)
+			for m in boot.mats:
+				m.set_shader_parameter("swing", Projection(boot.xf.affine_inverse() * turn * boot.xf))
+	for c in parts.get("chutes", []):
+		var gun: Transform3D
+		var now = Vector2.ZERO
+		if c.mount != null:
+			now = Vector2(c.mount.pitch, c.mount.yaw)
+			if (c.at as Vector2).is_finite() and now.distance_to(c.at) < 0.002:
+				continue
+			var g: Dictionary = GUNS[c.gun]
+			gun = Transform3D(Basis(Vector3.UP, now.y), g.at) * Transform3D(Basis(Vector3.RIGHT, now.x), Vector3.ZERO) * Transform3D(Basis(), g.guns[c.n])
+		elif (c.at as Vector2).is_finite():
+			continue
+		else:
+			gun = c.still
+		c.at = now
+		_lay(c, gun)
+
+
+static func _lay(c: Dictionary, gun: Transform3D) -> void:
+	var links = chute_links(c, gun)
+	var mm: MultiMesh = c.mm
+	if mm.instance_count != links.size():
+		mm.instance_count = links.size()
+	for i in links.size():
+		mm.set_instance_transform(i, links[i])
+	c.ends[0].transform = links[0].translated(links[0].basis.z * 0.004)
+	c.ends[1].transform = links[links.size() - 1].translated(links[links.size() - 1].basis.z * -0.004)
+
+
+## Where each link of a chute goes, from its box to a gun with transform `gun`.
+static func chute_links(c: Dictionary, gun: Transform3D) -> Array:
+	var s: float = c.side
+	var into = gun.basis * Vector3(-s, 0, 0)            # the way the belt enters the gun
+	var bullet = gun.basis * Vector3.FORWARD
+	var p1: Vector3 = gun * Vector3(FEED.x * s, FEED.y, FEED.z)
+	var pts = _slack(c.p0, c.d0, p1, into, c.len, c.lean) if c.has("len") else _through([c.p0] + c.via + [p1], c.d0, into)
+	var dist = PackedFloat32Array([0.0])
+	for i in range(1, pts.size()):
+		dist.append(dist[i - 1] + pts[i].distance_to(pts[i - 1]))
+	var total = dist[dist.size() - 1]
+	# Carry the cross direction along without twisting, then share out the twist it needs to
+	# arrive with its rounds lined up with the barrel.
+	var tan = []
+	for i in pts.size():
+		tan.append((pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).normalized())
+	tan[0] = c.d0
+	tan[tan.size() - 1] = into
+	var xs = [c.x0]
+	for i in range(1, pts.size()):
+		var x: Vector3 = xs[i - 1]
+		xs.append((x - tan[i] * x.dot(tan[i])).normalized())
+	var last: Vector3 = xs[xs.size() - 1]
+	var twist = last.signed_angle_to(bullet, into)
+	if c.flip and absf(twist) > PI / 2:
+		for i in xs.size():
+			xs[i] = -xs[i]
+		twist = (-last).signed_angle_to(bullet, into)
+	var out = []
+	var n = maxi(2, roundi(total / LINK))
+	var k = 0
+	for i in n:
+		var d = (i + 0.5) * total / n
+		while k < dist.size() - 2 and dist[k + 1] < d:
+			k += 1
+		var t = clampf((d - dist[k]) / maxf(dist[k + 1] - dist[k], 1e-6), 0.0, 1.0)
+		var z: Vector3 = (tan[k] as Vector3).lerp(tan[k + 1], t).normalized()
+		out.append(Transform3D(_across(z, (xs[k] as Vector3).lerp(xs[k + 1], t).rotated(z, twist * d / total)), (pts[k] as Vector3).lerp(pts[k + 1], t)))
+	return out
+
+
+## A link's axes: x across the chute (the way the bullets point), z along it.
+static func _across(z: Vector3, x: Vector3) -> Basis:
+	x = (x - z * x.dot(z)).normalized()
+	return Basis(x, z.cross(x), z)
+
+
+## A smooth line through `knots`, leaving along d0 and arriving along d1.
+static func _through(knots: Array, d0: Vector3, d1: Vector3, pull := 1.0) -> Array:
+	var out = [knots[0]]
+	var last = knots.size() - 2
+	for i in knots.size() - 1:
+		var a: Vector3 = knots[i]
+		var b: Vector3 = knots[i + 1]
+		var span = a.distance_to(b)
+		var m0 = d0 * pull if i == 0 else (b - knots[i - 1]).normalized()
+		var m1 = d1 * pull if i == last else (knots[i + 2] - a).normalized()
+		for j in range(1, 13):
+			out.append(a.bezier_interpolate(a + m0 * span / 3.0, b - m1 * span / 3.0, b, j / 12.0))
+	return out
+
+
+## A loose chute of a given length: it arches along `lean` just far enough to use it all up.
+static func _slack(p0: Vector3, d0: Vector3, p1: Vector3, d1: Vector3, length: float, lean: Vector3) -> Array:
+	var lo = 0.0
+	var hi = 1.0
+	var pts = []
+	for pass_n in 11:
+		var h = (lo + hi) / 2.0
+		pts = _through([p0, p0.lerp(p1, 0.4) + lean * h, p1], d0, d1, 1.8)
+		var l = 0.0
+		for i in range(1, pts.size()):
+			l += pts[i].distance_to(pts[i - 1])
+		if l < length:
+			lo = h
+		else:
+			hi = h
+	return pts
+
+
+## The dome lights: weak and warm. Daylight does most of the work; see shaders/cabin.gdshader.
 static func _lights(b: Node3D) -> Array:
 	var out = []
-	for p in [Vector3(0, 0.0, -9.8), Vector3(0, 0.9, -7.2), Vector3(0, 0.8, -3.0), Vector3(0, 0.5, 1.5), Vector3(0, 0.3, 5.5), Vector3(0, 0.6, 9.5)]:
+	for p in [Vector3(0, 0.75, -3.2), Vector3(0, 0.40, 1.1), Vector3(0, 0.36, 4.1), Vector3(0, 0.30, 6.1)]:
 		var l = OmniLight3D.new()
 		l.position = p
-		l.omni_range = 3.5
-		l.light_energy = 0.55
+		l.omni_range = 3.0
+		l.omni_attenuation = 1.4
+		l.light_energy = 0.22
 		l.light_color = Color(1.0, 0.86, 0.66)
 		l.shadow_enabled = false
 		b.add_child(l)

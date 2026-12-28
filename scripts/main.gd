@@ -28,34 +28,47 @@ const CLOUD_BOX := 9000.0
 
 ## Crew stations of the B-17G. x/z: where you stand to take it; exit: where you stand
 ## after leaving; cam: sight position in aircraft space; yaw/pitch limits: the gun's arc.
+## Stations with an "eye" look along the gun itself: cam is then the point the gun turns
+## about, and eye is where the head sits behind it (x right, y up, z back). See sight().
 var STATIONS = [
-	{"name": "Pilot seat", "x": -0.42, "z": -7.1, "exit": Vector2(0.1, -6.6), "cam": Vector3(-0.42, 0.95, -7.0)},
-	{"name": "Bombardier & chin turret", "x": 0.0, "z": -10.2, "exit": Vector2(0.0, -9.9), "cam": Vector3(0, -0.05, -10.6), "yaw": 0.0, "yaw_r": 1.5, "pmin": -1.2, "pmax": 0.45, "bomb": true},
-	{"name": "Top turret", "x": 0.0, "z": -6.0, "exit": Vector2(0.3, -6.3), "cam": Vector3(0, 1.35, -6.0), "yaw": 0.0, "yaw_r": 99.0, "pmin": -0.05, "pmax": 1.45},
-	{"name": "Ball turret", "x": 0.0, "z": -0.2, "exit": Vector2(0.0, 0.5), "cam": Vector3(0, -1.6, -0.17), "yaw": 0.0, "yaw_r": 99.0, "pmin": -1.55, "pmax": 0.05},
-	{"name": "Left waist gunner", "x": -0.55, "z": 2.7, "exit": Vector2(-0.4, 2.7), "cam": Vector3(-0.78, 0.32, 2.62), "yaw": PI / 2, "yaw_r": 1.1, "pmin": -1.0, "pmax": 0.9},
-	{"name": "Right waist gunner", "x": 0.55, "z": 2.7, "exit": Vector2(0.4, 2.7), "cam": Vector3(0.78, 0.32, 2.62), "yaw": -PI / 2, "yaw_r": 1.1, "pmin": -1.0, "pmax": 0.9},
-	{"name": "Tail gunner", "x": 0.0, "z": 10.2, "exit": Vector2(0.0, 10.0), "cam": Vector3(0, 0.26, 11.4), "yaw": PI, "yaw_r": 0.55, "pmin": -0.6, "pmax": 0.6},
+	{"name": "Pilot seat", "x": -0.42, "z": -7.1, "exit": Vector2(0.0, -6.45), "cam": Vector3(-0.42, 0.95, -7.0)},
+	{"name": "Bombardier & chin turret", "x": 0.0, "z": -10.2, "exit": Vector2(0.0, -9.7), "cam": Vector3(0, -0.05, -10.6), "yaw": 0.0, "yaw_r": 1.5, "pmin": -1.2, "pmax": 0.45, "bomb": true},
+	{"name": "Top turret", "x": 0.0, "z": -6.0, "exit": Vector2(0.0, -6.35), "cam": Vector3(0, 1.35, -6.0), "yaw": 0.0, "yaw_r": 99.0, "pmin": -0.05, "pmax": 1.45},
+	{"name": "Ball turret", "x": 0.0, "z": 0.5, "exit": Vector2(0.0, 0.7), "cam": Vector3(0, -1.6, -0.165), "eye": Vector3(0, 0, -0.33), "inside": true, "yaw": 0.0, "yaw_r": 99.0, "pmin": -1.55, "pmax": 0.05},
+	{"name": "Left waist gunner", "x": -0.45, "z": 2.68, "exit": Vector2(-0.3, 2.68), "cam": Vector3(-0.92, 0.17, 2.68), "eye": Vector3(0, 0.15, 0.6), "yaw": PI / 2, "yaw_r": 1.1, "pmin": -1.0, "pmax": 0.9},
+	{"name": "Right waist gunner", "x": 0.45, "z": 2.68, "exit": Vector2(0.3, 2.68), "cam": Vector3(0.92, 0.17, 2.68), "eye": Vector3(0, 0.15, 0.6), "yaw": -PI / 2, "yaw_r": 1.1, "pmin": -1.0, "pmax": 0.9},
+	{"name": "Tail gunner", "x": 0.0, "z": 9.9, "exit": Vector2(0.0, 9.35), "cam": Vector3(0, 0.26, 11.4), "yaw": PI, "yaw_r": 0.5, "pmin": -0.5, "pmax": 0.5, "cone": 0.5},
 ]
 
 ## Which station fires each gun mount. On the B-17 every gun is manned directly.
 const TURRET_ORDER := {"chin": [1], "top": [2], "ball": [3], "waistL": [4], "waistR": [5], "tail": [6]}
 
-## Walkable cabin, nose to tail: [z0, z1, floor_y0, floor_y1, half_width, ceiling].
-## Measured from the model's interior. The waist deck sits about 0.15 m above the bottom
-## skin, on the plank floor from models/interior (tools/blender/build_interior.py).
+## Walkable cabin, nose to tail: [z0, z1, floor at z0, floor at z1, half width, ceiling at z0,
+## ceiling at z1]. Measured from the model's cabin; the waist deck and radio room floor come
+## from models/interior. tools/blender/hull.py reads this table, LINTELS, LANE and STATIONS.
 var SEGS = [
-	[-10.9, -9.4, -1.01, -1.01, 0.72, 0.6],     # nose: bombardier and navigator
-	[-9.4, -8.4, -1.01, -0.07, 0.4, 0.78],      # crawlway up to the flight deck
-	[-8.4, -5.9, -0.07, -0.31, 0.75, 1.2],      # flight deck and top turret
-	[-5.9, -4.1, -0.31, -0.11, 0.3, 1.2],       # catwalk through the bomb bay
-	[-4.1, -1.6, -0.11, -0.11, 0.68, 1.15],     # radio room
-	[-1.6, -0.6, -0.11, -1.06, 0.68, 0.95],     # step down into the waist
-	[-0.6, 3.6, -1.06, -0.85, 0.95, 0.75],      # waist deck, over the ball turret, waist guns
-	[3.6, 7.4, -0.85, -0.55, 0.72, 0.6],        # rear waist (hull top 0.69 to 0.51)
-	[7.4, 8.2, -0.55, -0.18, 0.36, 0.98],       # step up to the tail
-	[8.2, 10.6, -0.18, -0.18, 0.33, 0.98],      # tail crawlway
+	[-10.9, -8.48, -1.01, -1.01, 0.62, 0.55, 0.62],    # nose: bombardier and navigator
+	[-8.48, -7.26, -1.01, -1.01, 0.26, -0.33, -0.33],  # crawlway under the pilots
+	[-7.26, -7.12, -1.01, -0.86, 0.26, -0.33, -0.33],
+	[-7.12, -6.62, -0.86, -0.31, 0.26, -0.33, 1.10],   # steps up between their seats
+	[-6.62, -5.79, -0.31, -0.31, 0.62, 1.20, 1.20],    # flight deck and top turret
+	[-5.79, -5.15, -0.31, -0.95, 0.27, 1.20, 1.20],    # down to the bomb bay
+	[-5.15, -4.52, -0.95, -0.95, 0.27, 1.20, 1.20],    # catwalk between the racks
+	[-4.52, -4.26, -0.95, -0.70, 0.27, 1.20, 1.15],
+	[-4.26, -2.10, -0.70, -0.70, 0.80, 1.15, 1.15],    # radio room
+	[-2.10, -0.84, -0.70, -0.70, 0.80, 0.62, 0.62],    # its aft end, under the hatch gun
+	[-0.84, -0.70, -0.70, -0.833, 0.30, 0.72, 0.72],   # through the door and down into the waist
+	[-0.70, -0.46, -0.833, -1.06, 0.95, 0.72, 0.72],
+	[-0.46, 3.60, -1.06, -0.85, 0.95, 0.72, 0.64],     # waist, past the ball turret and the waist guns
+	[3.60, 7.28, -0.85, -0.55, 0.72, 0.64, 0.58],      # rear waist
+	[7.28, 7.78, -0.55, -0.18, 0.27, 0.60, 0.55],      # crawl through to the tail
+	[7.78, 9.70, -0.18, -0.18, 0.33, 0.58, 0.58],      # tail, as far as the gunner's saddle
 ]
+## Doorways through the bulkheads, [z, top]: you duck under these.
+var LINTELS = [[-5.80, 1.00], [-4.26, 0.80], [-0.82, 0.62], [7.61, 0.46]]
+const DUCK := 0.45
+## The way through on foot, [z, x]: down the middle, but round the ball turret's column.
+var LANE = [[-9.70, 0.0], [-0.62, 0.0], [-0.36, 0.40], [0.06, 0.40], [0.55, 0.0], [9.40, 0.0]]
 
 var bomber
 var crew
@@ -205,6 +218,9 @@ func _build_world() -> void:
 	sun.light_color = Color("fff1d8")
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 160.0
+	sun.directional_shadow_split_1 = 0.05       # 8 m: the finest shadows are for the cabin
+	sun.directional_shadow_split_2 = 0.15
+	sun.directional_shadow_split_3 = 0.4
 	add_child(sun)
 
 	var pm = PlaneMesh.new()
@@ -283,11 +299,11 @@ func _build_proxy() -> void:
 		var hw = s[4]
 		var th = 0.2 if absf(dy) > 0.01 else 1.0
 		var rb = Basis(Vector3.RIGHT, -atan2(dy, dz))
-		# Floor (thin and tilted on ramps), very thick walls and ceiling so nothing leaks between segments.
+		# Floor (thin and tilted on ramps) and very thick walls, so nothing leaks between segments.
+		# No ceiling: there is no jumping, and in the crawlways the body is taller than the gap.
 		_cbox(body, Vector3(2 * hw + 6, th, sqrt(dz * dz + dy * dy)), Transform3D(rb, Vector3(0, ym, zm) - rb.y * th / 2))
 		for side in [-1.0, 1.0]:
 			_cbox(body, Vector3(3, 6, dz), Transform3D(Basis(), Vector3(side * (hw + 1.5), ym + 1.0, zm)))
-		_cbox(body, Vector3(2 * hw + 6, 2, dz), Transform3D(Basis(), Vector3(0, s[5] + 1.0, zm)))
 	for bx in bomber.parts.get("solids", []):   # props that reach into the corridors
 		_cbox(body, bx.size, Transform3D(Basis(), bx.get_center()))
 	_cbox(body, Vector3(10, 10, 2), Transform3D(Basis(), Vector3(0, 0, SEGS[0][0] - 1.0)))
@@ -322,20 +338,39 @@ func floor_at(z: float) -> float:
 	return lerpf(s[2], s[3], clampf((z - s[0]) / (s[1] - s[0]), 0, 1))
 
 
+## Room for a head at z: the lowest thing within DUCK fore or aft, so that you are already
+## down when you reach a doorway. hull.py has the same sum, to check the way through.
 func ceiling_at(z: float) -> float:
-	return _seg(z)[5]
+	var c = INF
+	for q in [z - DUCK, z, z + DUCK]:
+		var s = _seg(q)
+		c = minf(c, lerpf(s[5], s[6], clampf((q - s[0]) / (s[1] - s[0]), 0, 1)))
+	for l in LINTELS:
+		if absf(z - l[0]) < DUCK:
+			c = minf(c, l[1])
+	return c
+
+
+## Where LANE runs at z.
+func lane_x(z: float) -> float:
+	for i in LANE.size() - 1:
+		if z <= LANE[i + 1][0]:
+			return lerpf(LANE[i][1], LANE[i + 1][1], clampf((z - LANE[i][0]) / (LANE[i + 1][0] - LANE[i][0]), 0, 1))
+	return LANE[LANE.size() - 1][1]
 
 
 func zone_at(z: float) -> String:
-	if z < -9.4:
+	if z < -8.47:
 		return "Nose: bombardier and navigator"
-	if z < -5.9:
+	if z < -7.0:
+		return "Crawlway under the pilots"
+	if z < -5.8:
 		return "Flight deck"
-	if z < -4.1:
+	if z < -4.26:
 		return "Bomb bay catwalk"
-	if z < -1.6:
+	if z < -0.82:
 		return "Radio room"
-	if z < 7.4:
+	if z < 7.61:
 		return "Waist"
 	return "Tail"
 
@@ -608,10 +643,15 @@ func update_avatar(id: int, s: Array) -> void:
 	else:
 		var S = STATIONS[st]
 		var fl = floor_at(S.z)
-		a.tpos = Vector3(S.x, fl, S.z)
+		var c = sight(st, st_aim[st] if S.has("yaw") else Vector2.ZERO)
 		a.tyaw = 0.0
-		var c: Vector3 = S.cam
-		a.thead = Vector3((c.x - S.x) * 0.5, maxf(c.y - fl, 1.0), (c.z - S.z) * 0.4)
+		if S.get("inside", false):   # curled up in the turret: only the head shows
+			a.tpos = c
+			a.thead = Vector3.ZERO
+		else:
+			a.tpos = Vector3(S.x, fl, S.z)
+			a.thead = Vector3((c.x - S.x) * 0.5, maxf(c.y - fl, 1.0), (c.z - S.z) * 0.4)
+	a.body.visible = st < 0 or not STATIONS[st].get("inside", false)
 	a.station = st
 	a.name = s[6]
 
@@ -754,6 +794,10 @@ func look(rel: Vector2) -> void:
 		var k = 0.35 if zoom else 0.8
 		aim_yaw = clampf(aim_yaw - rel.x * s * k, st.yaw - st.yaw_r, st.yaw + st.yaw_r)
 		aim_pitch = clampf(aim_pitch - rel.y * s * k, st.pmin, st.pmax)
+		if st.has("cone"):   # a mount that swings the same way in every direction
+			var off = Vector2(aim_yaw - st.yaw, aim_pitch).limit_length(st.cone)
+			aim_yaw = st.yaw + off.x
+			aim_pitch = off.y
 	elif view == "cockpit":
 		cl_yaw = clampf(cl_yaw - rel.x * s, -2.3, 2.3)
 		cl_pitch = clampf(cl_pitch - rel.y * s, -0.9, 0.9)
@@ -825,8 +869,10 @@ func _process(delta: float) -> void:
 
 func _walk(dt: float) -> void:
 	var mv = Vector2(_k(KEY_D) - _k(KEY_A), _k(KEY_W) - _k(KEY_S))
-	if _tour_walk:
+	if _tour_walk:   # follow LANE, whichever way we face
 		mv = Vector2(0, 1)
+		var ahead = crew.position.z - signf(cos(crew.yaw)) * 0.35
+		crew.yaw = atan2(crew.position.x - lane_x(ahead), crew.position.z - ahead)
 	crew.yaw += (_k(KEY_LEFT) - _k(KEY_RIGHT)) * dt * 2.0
 	_crew_prev = crew.position
 	_eye_prev = crew.eye
@@ -842,9 +888,20 @@ func _walk(dt: float) -> void:
 	zone = zone_at(crew.position.z)
 
 
+## A gunner's eye in aircraft space. aim: x pitch, y yaw.
+func sight(s: int, aim: Vector2) -> Vector3:
+	var st = STATIONS[s]
+	if not st.has("eye"):
+		return st.cam
+	var p: Vector3 = st.cam + Basis.from_euler(Vector3(aim.x, aim.y, 0)) * st.eye
+	if not st.get("inside", false):
+		p.y = minf(p.y, ceiling_at(p.z) - 0.1)   # aiming steeply down lifts the head to the roof
+	return p
+
+
 func _aim_local(s: int) -> Vector3:
 	var a: Vector2 = st_aim[s]
-	return STATIONS[s].cam + Basis.from_euler(Vector3(a.x, a.y, 0)) * Vector3.FORWARD * 520.0
+	return sight(s, a) + Basis.from_euler(Vector3(a.x, a.y, 0)) * Vector3.FORWARD * 520.0
 
 
 func _guns(dt: float) -> void:
@@ -863,6 +920,7 @@ func _guns(dt: float) -> void:
 			bomber.idle_turret(id, dt)
 		else:
 			bomber.aim_turret(id, _aim_local(s), dt)
+	Model.follow(bomber.parts)
 	var any = false
 	for s in range(1, STATIONS.size()):
 		_fire_t[s] -= dt
@@ -916,6 +974,7 @@ func _engine_fx() -> void:
 func _camera(dt: float) -> void:
 	var fov = 58.0
 	var bt: Transform3D = bomber.get_global_transform_interpolated()
+	RenderingServer.global_shader_parameter_set("cabin_from_world", Projection(bt.affine_inverse()))
 	if not started or dead or _force_chase or (mode == "pilot" and view == "chase"):
 		var oy = orb_yaw if started else Time.get_ticks_msec() * 0.00008 + 0.7
 		var op = orb_pitch if started else 0.1
@@ -942,7 +1001,7 @@ func _camera(dt: float) -> void:
 			e = Vector3(crew.pitch, crew.yaw, 0)
 			fov = 76.0
 		else:
-			lp = STATIONS[cur].cam
+			lp = sight(cur, Vector2(aim_pitch, aim_yaw))
 			e = Vector3(aim_pitch, aim_yaw, 0)
 			fov = 24.0 if zoom else 55.0
 		if shake > 0.0:
@@ -1219,7 +1278,7 @@ func _tour_autoaim(dt: float) -> void:
 			break
 	if mode != "gun":
 		return
-	var sc: Vector3 = bomber.to_global(STATIONS[cur].cam)
+	var sc: Vector3 = bomber.to_global(sight(cur, Vector2(aim_pitch, aim_yaw)))
 	var p: Vector3 = best.node.position
 	for k in 2:   # lead the target: where it will be when the bullet gets there
 		var t = p.distance_to(sc) / 880.0
@@ -1239,7 +1298,7 @@ func _arc_angles(i: int, d: Vector3) -> Vector2:
 	var yaw = atan2(-d.x, -d.z)
 	var pitch = atan2(d.y, Vector2(d.x, d.z).length())
 	var dy = wrapf(yaw - st.yaw, -PI, PI)
-	if absf(dy) > st.yaw_r or pitch < st.pmin or pitch > st.pmax:
+	if absf(dy) > st.yaw_r or pitch < st.pmin or pitch > st.pmax or Vector2(dy, pitch).length() > st.get("cone", INF):
 		return Vector2.INF
 	return Vector2(pitch, st.yaw + dy)
 

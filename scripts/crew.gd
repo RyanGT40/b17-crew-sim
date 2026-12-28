@@ -44,8 +44,9 @@ func walk(dt: float, move: Vector2, ceiling_at: Callable) -> void:
 	if is_on_floor():
 		velocity.y = 0.0
 	var floor_y = position.y - 0.4
-	var target = minf(floor_y + 1.55, ceiling_at.call(position.z) - 0.2)
-	eye = lerpf(eye, target, minf(1.0, dt * 8.0))
+	# Hull.walk() in tools/blender/hull.py repeats these sums to check that the eye stays clear
+	var target = minf(floor_y + 1.55, maxf(ceiling_at.call(position.z) - 0.2, floor_y + 0.35))
+	eye = lerpf(eye, target, minf(1.0, dt * 12.0))
 	moving = dir.length() > 0.1
 	if moving:
 		bob += dt * (5.0 if crawl else 8.0)

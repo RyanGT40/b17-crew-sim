@@ -4,7 +4,7 @@ Read this first if you are an AI agent, or a person, picking up this project. Th
 [README](README.md) explains the game to visitors. This file covers where the work stands,
 what to watch out for, and what comes next.
 
-**Last updated:** 2026-12-27. Update the status and next steps whenever you finish a piece
+**Last updated:** 2026-12-28. Update the status and next steps whenever you finish a piece
 of work.
 
 ## What this is
@@ -22,21 +22,31 @@ Working:
 - Flight, autopilot, engine and airframe damage, enemy fighters, guns, bombs
 - Seven stations: pilot, bombardier with chin turret, top turret, ball turret, left waist,
   right waist, tail
-- Walking the full length of the fuselage
+- Walking the full length of the fuselage: nose, crawlway under the pilots, flight deck, bomb
+  bay catwalk, radio room, waist and tail. You duck through the doorways
 - Co-op multiplayer over ENet, with prediction, interpolation and lag compensation
-- The B-17G model, with spinning propellers and guns that aim
-- A furnished cabin (`models/interior/`): ring frames, a waist deck, the navigator's table
-  and bombsight, radio desk and sets, oxygen bottles, ammo boxes, and a bomb bay with
-  catwalk, racks and 8 bombs that disappear as the load is dropped
+- The B-17G model, with spinning propellers. Its own guns were about two thirds of real size,
+  so full-size .50-calibre AN/M2s replace them (`models/guns/`), fed by ammunition chutes that
+  follow them as they aim. The skin is opened, slotted or closed up where each gun comes through
+- A detailed cabin (`models/interior/`): frames and stringers, doorways through the bulkheads,
+  textured and stencilled equipment in every compartment, and a bomb bay whose 8 bombs
+  disappear as the load is dropped
 - Moving landing gear and control surfaces. The gear is down at spawn and folds up over
-  9 s; the ailerons, elevators and rudder follow the pilot's inputs (`b17_model.gd`, `pose()`)
+  9 s; the ailerons, elevators and rudder follow the pilot's inputs, and so do the pilots'
+  columns, wheels and throttles (`b17_model.gd`, `pose()`)
 
 Not done, or weak:
 
+- **Drawing cost.** The detailed aircraft is much heavier to draw than `b87ecd2`. On a machine
+  with no graphics card, at 640x360, a frame took about 1.7 times as long from outside and 3 to
+  7 times as long inside. Work on this is under way. Nobody has measured it on a graphics card
+- The solo tour, the gear check and the lag test have not been run since the guns and cabin
+  were rebuilt. The walk check has, and passes
 - No packaged build or GitHub release
-- No automated tests or CI. The checks are the scripted runs described below.
-- Textures are low resolution, and the interior props are plain coloured shapes with no
-  textures or markings
+- No CI. The checks are the scripted runs described below, and only `walk_check.gd` decides for
+  itself whether it passed
+- The outer markings are low resolution: they are the original model's own sheet
+- No crew figures at unmanned stations
 - No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle
 - Internet play needs UDP port 24829 forwarded
 - Fighter AI and the damage model are basic
@@ -59,18 +69,23 @@ Not done, or weak:
    tail wheel (0.55 to 0.66 m), the horizontal tail span (12.83 to 13.11 m) and the main
    wheel track (6.30 to 6.44 m). Everything else measured is within 0.5% or 0.3°, except
    as noted under "Checked against" below
+10. Realism pass: true-size guns with feed chutes, a rebuilt cabin with its own textures and
+    stencils, proper openings where the guns leave the hull, and shaders for bare metal, glass
+    and daylight inside the hull. "Sources" below lists what the details are based on. The tail
+    guns now swing 29 degrees any way, not 32 sideways and 34 up and down, so that they
+    don't cut through the skin
 
 ## Next steps
 
 Suggested order. Ryan has not committed to it, so ask before starting something large.
 
-1. **Windows build on the Releases page**, so people can play without installing Godot.
+1. **Bring the drawing cost down**, and measure it on a real graphics card.
+2. **Windows build on the Releases page**, so people can play without installing Godot.
    Needs Godot's export templates.
-2. **Test multiplayer on two real computers**, first on a home network.
-3. **Detail the interior:** textures and stencils on the props, ammo feed chutes to the
-   guns, crew figures at unmanned stations.
-4. **Internet play without port forwarding**, through a relay or Steam networking.
-5. **Sound, fighter AI and a deeper damage model** (fires, control surfaces, repairs).
+3. **Test multiplayer on two real computers**, first on a home network.
+4. **Crew figures at unmanned stations.**
+5. **Internet play without port forwarding**, through a relay or Steam networking.
+6. **Sound, fighter AI and a deeper damage model** (fires, control surfaces, repairs).
 
 Open decision for Ryan: whether to buy a better aircraft model. Two were shortlisted on
 CGTrader: [a detailed exterior](https://www.cgtrader.com/3d-models/aircraft/historic-aircraft/boeing-b-17-flying-fortress-ww2)
@@ -90,6 +105,10 @@ godot --headless --path . --import
 # Do the scripts load? Works without a display. Look for ERROR or SCRIPT ERROR.
 godot --headless --path . --quit-after 90
 
+# Walk the whole aircraft and get in and out of every station. Works without a display, and
+# exits with 1 if something is wrong
+godot --headless --path . -s res://tools/walk_check.gd
+
 # Solo tour: about 25 seconds, saves screenshots to _shots/
 godot --path . -- --tour
 
@@ -106,21 +125,50 @@ godot --path . -s res://tools/parts_check.gd
 
 ### Rebuilding the model
 
-The game loads `models/b17/b17_parts.gltf`, which is built from the untouched original
-`scene.gltf` with Blender 5.3 (the scripts need no add-ons):
+Everything the game loads for the aircraft is built with Blender 5.3 (the scripts need no
+add-ons). `models/b17/b17_parts.gltf` comes from the untouched original `scene.gltf`; the guns,
+cabin and textures are made from scratch. In this order, skipping what you haven't changed:
 
 ```
+blender -b -P tools/blender/textures.py -- models/textures      # add names to redo only some
 DECIMATE=0.25 blender -b -P tools/blender/build_parts.py -- models/b17/scene.gltf models/b17/b17_parts.gltf
+blender -b -P tools/blender/build_guns.py -- models/guns/guns.gltf
 blender -b -P tools/blender/build_interior.py -- models/b17/b17_parts.gltf models/interior/interior.gltf
 godot --headless --path . --import
 ```
 
+| Script | Part |
+|---|---|
+| `kit.py` | Shared shapes, materials, texture mapping, labels and export |
+| `draw.py`, `textures.py` | Drawing tools and stroke font; every added texture |
+| `cabin.py` | The model's cabin shell: doorways, finishes, radio room floor height |
+| `airframe.py` | The outside where guns come through, and faults in the original mesh |
+| `build_guns.py` | Guns, chute links, ball turret |
+| `hull.py` | The cabin as the builder sees it: rays against the walls, the walking route |
+| `props.py` | Equipment, compartment by compartment |
+
 `build_interior.py` checks its own output and stops with a list of problems when a check
-fails. It requires that no prop vertex sits outside the hull, that every corridor keeps a
-0.6 m gap, that the centre aisle (`LANE`) stays clear of solid props so walking straight
-down the cabin works, and that no station or exit spot is inside a prop. Add any new prop
-there, through `box`/`cyl`, and wrap it in `solid(...)` if it reaches into a corridor.
+fails (`ANYWAY=1` writes the file regardless, for a look). It requires that nothing reaches more
+than 12 mm through the cabin wall, that the way through (`LANE`) stays clear of solid props,
+that every station can be reached and left without landing inside something, and that the
+player's eye passes through nothing on the way, in either direction. Add new equipment to
+`props.py`, with `S.solid(...)` if the player could walk into it.
 `hull_profile.py` prints the hull's cross-section along the fuselage.
+
+### Sources
+
+- **Guns:** the 1943 General Motors training manual on the AN/M2, a US government publication.
+- **Ammunition boxes, chutes, placards and the radio room's ring mount:** drawings and articles
+  by the Hangar Thirteen Foundation (hangarthirteen.org).
+- **Equipment and finishes:** the same foundation's survey of B-17G interiors, and the Haynes
+  B-17 manual.
+- **Check lists on the seat armour:** the approved B-17F and G list, revised 1 March 1944.
+- **The aircraft:** the model carries the markings of 42-97385, a B-17G-45-BO of the 398th Bomb
+  Group. That block had open waist windows, so ours have no glass.
+
+Estimates rather than sourced: the chute links' 25 mm pitch and 40 mm height, and one pair of
+nose boxes feeding both cheek guns. The bombs are 13 cm shorter than real ones because the
+model's bomb bay is too short for them.
 
 ### Checked against published dimensions
 
@@ -140,7 +188,8 @@ The dimensional corrections live in `build_parts.py`. Known differences left in 
 The Wikimedia three-view drawing (Kaboldy, CC BY-SA) is not a good reference. Its length is
 75% of its span, where the real aircraft's is 72%.
 
-The output shares `models/b17/textures/` with the original rather than copying it.
+The parts file shares `models/b17/textures/` with the original rather than copying it. The guns
+and cabin share `models/textures/`.
 Other scripts in `tools/blender/`: `inspect_model.py` lists objects and materials,
 `dump_pieces.py` lists every connected piece with its bounds (how the parts were found),
 `render_views.py` renders previews from fixed cameras (`COLOR=RANDOM` colours each object),
@@ -167,8 +216,8 @@ A warning about leaked ObjectDB instances at exit is known and harmless so far.
 
 - **Axes.** In aircraft space, -Z is forward, +X is right and +Y is up. The model's source
   file maps as `(x, y, z) = (by - 15.76, bz - 3.125, bx - 11.3)`.
-- **Moving parts are found by position.** `b17_model.gd` still sorts the propeller and
-  turret pieces by where they sit. The gear and control surfaces are found by their bounds
+- **Moving parts are found by position.** `b17_model.gd` still sorts the propellers and the
+  chin and top turret housings by where they sit. The gear and control surfaces are found by their bounds
   in `tools/blender/build_parts.py`, and the script stops if any is missing. Another
   aircraft model needs new regions, gun mounts and hit volumes, plus new `STATIONS` and
   `SEGS` in `main.gd`.
@@ -177,10 +226,20 @@ A warning about leaked ObjectDB instances at exit is known and harmless so far.
   two-link chain (drag brace and link, meeting at `Gear_?_knee`). The same maths is in
   `pose_preview.py` and `b17_model.gd`, so change both together.
 - **The bomber's state array** (`pack_state`) now ends with `gear`, at index 10.
-- **`SEGS` in `main.gd` is read by `build_interior.py`**, and so is `STATIONS`. After you
-  change either, rebuild the interior so the floor and checks follow. The waist and rear
-  waist floors sit about 0.15 m above the bottom skin, on the plank deck. `Solid_*` nodes
-  in the interior become collision boxes in the walking proxy (`_build_proxy`).
+- **`hull.py` reads `SEGS`, `LINTELS`, `LANE`, `DUCK` and `STATIONS` out of `main.gd`.** After
+  you change any of them, rebuild the interior so the floors and checks follow. It also repeats
+  the sums in `ceiling_at()` (`main.gd`) and the eye height in `crew.gd`, so change those
+  together. `Solid_*` nodes in the interior become collision boxes in the walking proxy
+  (`_build_proxy`).
+- **Materials are swapped by name.** `finish.gd` replaces the imported materials with the shaders
+  in `shaders/`. The tables in `cabin.gdshaderinc` (hull cross-sections, windows, compartments)
+  are measured from this hull, so another one needs new ones.
+- **The cabin shader needs `cabin_from_world`** set every frame; `main.gd` does it in `_camera()`.
+  Without it, light inside the hull is wrong as soon as the aircraft moves.
+- **Call `Model.follow(parts)` after moving a gun**, or its chute and the tail's canvas stay behind.
+- **White blobs in the picture** come from single invalid pixels that the glow spreads. They
+  start where a sliver of a triangle leaves a shader nothing valid to interpolate, so new
+  shaders need the same guard as the cabin and airframe ones.
 - **Bombs shown** = bombs left × 8 / `combat.BOMBS`, lowest first (`Model.show_bombs`).
 - **The model parks its turrets facing aft.** That is how the file is made, not a bug. The
   game turns them when it runs.

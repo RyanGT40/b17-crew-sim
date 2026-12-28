@@ -8,16 +8,28 @@ by helijah (https://sketchfab.com/helijah), licensed under CC-BY-4.0
 (http://creativecommons.org/licenses/by/4.0/).
 
 Changes: `models/b17/b17_parts.gltf` is a modified copy, made by
-`tools/blender/build_parts.py`. It separates the landing gear, ailerons, elevators and
-rudder into moving parts (the elevators are cut from the tailplane along the model's own
-hinge line), reduces the radial engines to a quarter of their triangles, and corrects three
-dimensions to published B-17G figures: tail wheel size, horizontal tail span, and main wheel
-track. At load time
-the game also splits the propellers, gun mounts and turret housings into moving parts,
-and makes the bare-metal skin more metallic. The original files are in `models/b17/`
-(`scene.gltf`, `scene.bin`, `textures/`), unchanged, with the author's `license.txt`.
+`tools/blender/build_parts.py` with `cabin.py` and `airframe.py`. It:
 
-## Interior props
+- separates the landing gear, ailerons, elevators and rudder into moving parts (the elevators
+  are cut from the tailplane along the model's own hinge line)
+- reduces the radial engines to a quarter of their triangles
+- corrects three dimensions to published B-17G figures: tail wheel size, horizontal tail span,
+  and main wheel track
+- removes the guns, the ball turret, and the glass of the waist windows and radio hatch
+- reworks the cabin: doorways through the bulkheads, a lower radio room floor, new finishes
+- opens or closes the skin where guns come through: closed cheek windows, slots in the top
+  turret, a well for the ball turret, a finished radio hatch, a canvas-covered tail opening
+- trims parts of the tailplane and wing roots that reached into the cabin, and moves the aerial
 
-`models/interior/` is made for this project from simple shapes by
-`tools/blender/build_interior.py`. It contains no third-party assets.
+At load time the game also splits the propellers and the chin and top turret housings into
+moving parts, and draws the skin with its own shader, which adds metal, panel seams and rivets
+to the original colours and markings. The original files are in `models/b17/` (`scene.gltf`,
+`scene.bin`, `textures/`), unchanged, with the author's `license.txt`.
+
+## Guns, cabin and added textures
+
+`models/guns/`, `models/interior/` and `models/textures/` are made for this project by the
+scripts in `tools/blender/`. The textures are generated from noise and simple shapes, and the
+lettering is drawn stroke by stroke in code. They contain no third-party assets or fonts.
+Published drawings and descriptions were used as reference for sizes, layout and wording;
+[AGENTS.md](AGENTS.md) lists them.

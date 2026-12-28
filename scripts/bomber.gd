@@ -120,7 +120,8 @@ func animate(dt: float) -> void:
 	for i in 4:
 		if eng[i] > 0:
 			parts.props[i].rotation.z += dt * (28.0 + throttle * 14.0)
-	Model.pose(parts, gear, _ip, _ir, _iy)
+		Model.blur_prop(parts.props[i], eng[i] > 0)
+	Model.pose(parts, gear, _ip, _ir, _iy, throttle)
 
 
 # --- turrets ---------------------------------------------------------------------

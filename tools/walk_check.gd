@@ -1,0 +1,88 @@
+extends SceneTree
+## Walks a crew member the length of the aircraft and back, with the game's own physics, and
+## checks that they can get in and out of every station. Needs no display:
+##   godot --headless --path . -s res://tools/walk_check.gd
+## Prints what went wrong, if anything, and exits with 1 if something did.
+
+const STUCK := 1.5      # seconds without progress
+
+var main: Node
+var problems := []
+
+
+func _initialize() -> void:
+	main = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	root.add_child(main)
+	await _wait(10)
+	main.start_game()
+	await _wait(10)
+	main.leave_station()
+	var lane: Array = main.LANE
+	await _walk(lane[0][0], lane[lane.size() - 1][0], "aft")
+	await _walk(lane[lane.size() - 1][0], lane[0][0], "forward")
+	for i in main.STATIONS.size():
+		await _station(i)
+	for p in problems:
+		print("WALK PROBLEM: ", p)
+	print("WALK ", "ok" if problems.is_empty() else "failed")
+	quit(0 if problems.is_empty() else 1)
+
+
+func _wait(ticks: int) -> void:
+	for i in ticks:
+		await physics_frame
+
+
+func _walk(from: float, to: float, way: String) -> void:
+	var crew = main.crew
+	crew.place(Vector3(main.lane_x(from), main.floor_at(from) + 0.45, from), PI if to > from else 0.0)
+	await _wait(20)
+	main._tour_walk = true
+	var s = signf(to - from)
+	var best = from
+	var idle = 0
+	var off = 0.0
+	var ticks = 0
+	while (to - crew.position.z) * s > 0.08:
+		await physics_frame
+		ticks += 1
+		# feet should stay on the floor the tables describe, give or take a step's height
+		off = maxf(off, absf(crew.position.y - 0.4 - main.floor_at(crew.position.z)))
+		if (crew.position.z - best) * s > 0.01:
+			best = crew.position.z
+			idle = 0
+		else:
+			idle += 1
+		if idle > STUCK * 60:
+			problems.append("stuck walking %s at x=%.2f y=%.2f z=%.2f" % [way, crew.position.x, crew.position.y - 0.4, crew.position.z])
+			break
+	main._tour_walk = false
+	if off > 0.25:
+		problems.append("feet %.2f m off the floor walking %s" % [off, way])
+	print("WALK %s: z %.2f to %.2f in %.1f s, feet within %.2f m of the floor" % [way, from, crew.position.z, ticks / 60.0, off])
+
+
+func _station(i: int) -> void:
+	var st: Dictionary = main.STATIONS[i]
+	main.take_station(i)
+	await _wait(5)
+	if main.cur != i:
+		problems.append("could not take station %d (%s)" % [i, st.name])
+		return
+	main.leave_station()
+	await _wait(30)
+	var crew = main.crew
+	var at = Vector2(crew.position.x, crew.position.z)
+	if at.distance_to(st.exit) > 0.15:
+		problems.append("left station %d (%s) at (%.2f, %.2f), not at its exit" % [i, st.name, at.x, at.y])
+	# from the exit it must be possible to walk on in at least one direction
+	main._tour_walk = true
+	var gone = 0.0
+	for yaw in [0.0, PI]:
+		main.crew.yaw = yaw
+		var z = crew.position.z
+		await _wait(45)
+		gone = maxf(gone, absf(crew.position.z - z))
+	main._tour_walk = false
+	if gone < 0.5:
+		problems.append("boxed in after leaving station %d (%s)" % [i, st.name])

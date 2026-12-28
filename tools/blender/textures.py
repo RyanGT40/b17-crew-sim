@@ -1,0 +1,886 @@
+# Paints every texture this project adds to the B-17 into models/textures/.
+#
+# All of it is generated here from noise, shapes and the stroke font in draw.py, so it is
+# the project's own work (see CREDITS.md). Lettering follows real B-17 examples where a
+# source was found; AGENTS.md lists them.
+#
+# blender -b -P tools/blender/textures.py -- models/textures [name ...]
+#
+# Tiling sheets (metres covered by one repeat is TILE in kit.py):
+#   skin      bare aluminium cabin skin: mill stamps, lap seams, rivets
+#   strut     bare aluminium stringers and frames, with rows of rivets
+#   panel     exterior skin detail: panel joints and rivet rows (normal + shading only)
+#   ply       Douglas fir plywood        fabric   quilted cabin lining
+#   mat       pyramid-tread rubber       paint    wear for any painted metal
+#   crinkle   wrinkle-finish black       canvas   webbing and seat covers
+#   gun       parkerised steel           jacket   the gun's perforated barrel jacket
+# Atlases (the regions are listed in atlas.json, in fractions of the sheet):
+#   equip     radio faces, dials, placards, chart (opaque)
+#   marks     stencils and small labels (cut out with alpha)
+import json
+import math
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import bpy
+import numpy as np
+
+import draw
+from draw import blur, disc, field, frame, line, normal_map, path, rect, ring, smooth, text
+
+args = sys.argv[sys.argv.index("--") + 1:]
+OUT = os.path.abspath(args[0])
+ONLY = set(args[1:])
+os.makedirs(OUT, exist_ok=True)
+ATLAS = {}
+
+
+def save(name, a, jpg=True):
+    """Writes an array (0..1; one, three or four channels) as an image."""
+    if a.ndim == 2:
+        a = np.dstack([a, a, a])
+    h, w = a.shape[:2]
+    alpha = a.shape[2] == 4
+    px = np.ones((h, w, 4), np.float32)
+    px[:, :, :a.shape[2]] = np.clip(a, 0, 1)
+    im = bpy.data.images.new(name, w, h, alpha=alpha)
+    im.colorspace_settings.name = "Non-Color"        # write the numbers as they are
+    im.pixels.foreach_set(px[::-1].ravel())
+    ext = "jpg" if jpg and not alpha else "png"
+    im.filepath_raw = os.path.join(OUT, f"{name}.{ext}")
+    im.file_format = "JPEG" if ext == "jpg" else "PNG"
+    if ext == "jpg":
+        im.save(quality=93)
+    else:
+        im.save()
+    bpy.data.images.remove(im)
+    print(f"  {name}.{ext} {w}x{h} {os.path.getsize(os.path.join(OUT, f'{name}.{ext}')) // 1024} KB")
+
+
+def rgb(r, g, b):
+    return np.array([r, g, b], np.float32) / 255.0
+
+
+def tint(shade, colour):
+    return shade[:, :, None] * colour[None, None, :]
+
+
+def over(col, mask, colour, k=1.0):
+    m = (mask * k)[:, :, None]
+    return col * (1 - m) + np.asarray(colour, np.float32)[None, None, :] * m
+
+
+def orm(occ, rough, metal):
+    one = np.ones_like(rough)
+    return np.dstack([one * occ, rough, one * metal])
+
+
+def rivets(h, xs, ys, r, height, dent=0.0):
+    """Adds round-headed rivets (all in pixels; height in mm) and a slight dimple around each."""
+    H, W = h.shape
+    k = int(r * 3) + 2
+    yy, xx = np.mgrid[-k:k + 1, -k:k + 1]
+    for x, y in zip(xs, ys):
+        ix, iy = int(round(x)), int(round(y))
+        d = np.hypot(xx + ix - x, yy + iy - y)
+        dome = height * np.sqrt(np.clip(1 - (d / r) ** 2, 0, 1)) - dent * np.exp(-((d - r) / (r * 0.9)) ** 2) * (d > r)
+        np.add.at(h, ((yy + iy) % H, (xx + ix) % W), dome)
+
+
+def row(a, b, pitch):
+    n = max(1, int(round((b - a) / pitch)))
+    return a + (np.arange(n) + 0.5) * (b - a) / n
+
+
+# --- tiling sheets -------------------------------------------------------------------------
+
+def skin():
+    """1 m along the cabin by 60 degrees round it (six stringer bays), 1 px = 1 mm."""
+    N = 1024
+    grain = field(N, N, 0.6, 1, sx=14)                     # rolling marks run along the cabin
+    cloud = field(N, N, 2.6, 2)                            # keep this faint: blotches read as concrete
+    smear = field(N, N, 2.0, 3, sx=5)
+    base = 0.77 + 0.012 * grain + 0.003 * cloud + 0.005 * smear
+    h = np.zeros((N, N), np.float32)
+    rough = 0.33 + 0.006 * cloud + 0.012 * smear + 0.025 * grain
+    # Mill stamps: sheets came printed all over, in rows that all read the same way.
+    ink = np.zeros((N, N), np.float32)
+    for y, x in ((235, 330), (405, 90), (575, 440), (745, 200), (915, 30)):
+        for wx in (-N // 2, 0, N // 2, N):
+            text(ink, "ALCLAD 24S-T   .032", x + wx, y, 12, weight=0.14)
+    worn = smooth(field(N, N, 1.6, 6), -0.9, 1.3)
+    ink *= 0.10 + 0.32 * worn
+    # One lap seam along the cabin, one butt joint round it; rows of rivets beside each.
+    seam_y = N * 5.0 / 60.0
+    r_px, hd = 3.6, 1.1
+    for dy in (-11, 11):
+        rivets(h, row(0, N, 26), np.full(39, seam_y + dy), r_px, hd, 0.12)
+    h[int(seam_y) - 2:, :][:4] -= 0.35
+    seam_x = N * 0.25
+    for dx in (-10, 10):
+        rivets(h, np.full(39, seam_x + dx), row(0, N, 26), r_px, hd, 0.12)
+    h[:, int(seam_x) - 1:int(seam_x) + 1] -= 0.5
+    marks = np.clip(blur(np.abs(h), 1.6) * 1.1, 0, 1)        # grime rings the rivets and laps
+    h += 0.30 * blur(field(N, N, 3.4, 4), 6)                 # slight oil-canning between ribs
+    # Dirt gathers where the skin meets the stringers (every 10 degrees) and the frames (0.5 m).
+    y = np.arange(N)[:, None] / N
+    x = np.arange(N)[None, :] / N
+    d_str = np.abs(((y * 6 + 0.5) % 1.0) - 0.5) / 6 * 1000
+    d_frm = np.abs(((x * 2 + 0.5) % 1.0) - 0.5) / 2 * 1000
+    occ = 1 - 0.45 * np.exp(-(d_str / 24.0) ** 2) - 0.40 * np.exp(-(d_frm / 32.0) ** 2)
+    occ = np.clip(occ, 0.3, 1.0)                              # goes in the occlusion channel only
+    drips = smooth(field(N, N, 1.9, 7, sx=1, sy=6), 1.0, 2.8)
+    dirt = np.clip(0.50 * marks + 0.07 * drips, 0, 1)
+    col = tint(np.clip(base, 0, 1), np.array([1.0, 0.992, 0.975], np.float32))
+    col = over(col, ink, rgb(52, 62, 88))
+    col = over(col, dirt, rgb(74, 66, 52), 0.5)
+    save("skin", col)
+    save("skin_n", normal_map(h, 1.0), jpg=False)
+    save("skin_orm", orm(occ, np.clip(rough + 0.3 * dirt + 0.12 * ink, 0.2, 0.9), np.clip(0.88 - 0.25 * dirt - 0.3 * ink, 0, 1)))
+
+
+def strut():
+    """Four bands across v, 0.5 m long: stringer flange, stringer cap, frame flange, frame web."""
+    W, H = 1024, 256
+    px = 500.0 / W
+    h = np.zeros((H, W), np.float32)
+    b = H // 4
+    base = 0.75 + 0.012 * field(W, H, 0.6, 11, sx=16) + 0.003 * field(W, H, 2.4, 12)
+    rivets(h, row(0, W, 26 / px), np.full(19, b * 0.5), 3.3 / px * 1.0, 1.0, 0.1)
+    rivets(h, row(0, W, 32 / px) + 7, np.full(16, b * 2.5), 3.6 / px * 1.0, 1.1, 0.1)
+    for k in range(1, 4):
+        h[k * b - 2:k * b + 2, :] -= 0.3
+    # the web has shallow pressed dishes to stiffen it
+    for cx in row(0, W, 125 / px):
+        yy, xx = np.mgrid[0:b, 0:W]
+        d = np.hypot((xx - cx) * px, (yy - b / 2) * (55.0 / b))
+        h[3 * b:4 * b, :] -= 1.6 * smooth(20 - d, 0, 5)
+    grime = smooth(field(W, H, 2.4, 13), 0.4, 2.6)
+    col = tint(np.clip(base, 0, 1), np.array([1.0, 0.99, 0.97], np.float32))
+    col = over(col, grime, rgb(96, 88, 74), 0.07)
+    save("strut", col)
+    save("strut_n", normal_map(h, px), jpg=False)
+    save("strut_orm", orm(1.0, np.clip(0.38 + 0.05 * grime, 0, 1), np.clip(0.88 - 0.04 * grime, 0, 1)))
+
+
+def panel():
+    """Exterior skin, 2 x 2 m: overlapping sheets, each with its rivet rows. The model's own
+    sheet still gives the colours and markings; this only adds relief and sheet-to-sheet tone."""
+    N = 2048
+    px = 2000.0 / N                                          # mm per pixel
+    h = np.zeros((N, N), np.float32)
+    tone = np.zeros((N, N), np.float32)
+    rng = np.random.default_rng(22)
+    ys = [0.0, 0.27, 0.5, 0.77]                              # sheet edges across the tile
+    for i, y0 in enumerate(ys):
+        y1 = ys[i + 1] if i + 1 < len(ys) else 1.0
+        cuts = sorted((np.array([0.12, 0.62]) + 0.21 * i) % 1.0)
+        for j, c0 in enumerate(cuts):
+            c1 = cuts[(j + 1) % len(cuts)] + (1.0 if j + 1 == len(cuts) else 0.0)
+            v = rng.normal(0, 1)
+            cols = (np.arange(int(c0 * N), int(c1 * N))) % N
+            tone[np.ix_(range(int(y0 * N), int(y1 * N)), cols)] = v
+            x = c0 * N
+            seg = np.arange(int(y0 * N), int(y1 * N))
+            for k in (-1, 0, 1):
+                h[seg, (int(x) + k) % N] -= 0.7
+            for dx in (-13 / px, 13 / px):
+                yy = row(y0 * N, y1 * N, 28 / px)
+                rivets(h, np.full(len(yy), x + dx), yy, 3.4 / px, 0.9, 0.18)
+        for k in (-1, 0, 1):
+            h[(int(y0 * N) + k) % N, :] -= 0.7
+        for dy in (-13 / px, 13 / px):
+            xx = row(0, N, 28 / px)
+            rivets(h, xx, np.full(len(xx), y0 * N + dy), 3.4 / px, 0.9, 0.18)
+        for q in (1 / 3, 2 / 3):                             # stringer rows inside the sheet
+            xx = row(0, N, 38 / px)
+            rivets(h, xx, np.full(len(xx), (y0 + (y1 - y0) * q) * N), 3.2 / px, 0.8, 0.14)
+    for x in (0.0, 0.25, 0.5, 0.75):                         # frame rows
+        yy = row(0, N, 38 / px)
+        rivets(h, np.full(len(yy), x * N + 0.05 * N), yy, 3.2 / px, 0.8, 0.14)
+    streak = field(N, N, 1.6, 24, sx=9, sy=1)
+    cloud = field(N, N, 1.6, 25)
+    shade = 1.0 + 0.020 * tone + 0.010 * streak + 0.003 * cloud
+    shade -= 0.90 * np.clip(blur(np.clip(-h - 0.35, 0, 1), 1.2), 0, 0.6)
+    shade -= 0.10 * np.clip(blur(np.clip(h, 0, 1), 2.0), 0, 1)   # a trace of dirt round the rivets
+    h = 2.2 * h + 0.8 * blur(field(N, N, 3.2, 21), 14)
+    save("panel", np.clip(shade * 0.5, 0, 1))                # stored at half: 0.5 means unchanged
+    save("panel_n", normal_map(h, px), jpg=False)
+    save("panel_r", np.clip(0.5 + 0.05 * tone + 0.03 * streak + 0.015 * cloud, 0, 1))
+
+
+def ply():
+    """Rotary-cut Douglas fir, 1 x 1 m, grain along u: broad pale bands between thin dark
+    latewood lines that wander and close into long loops."""
+    N = 1024
+    sheet = field(N, N, 4.2, 31, sx=11, sy=1, hi=9) * 7.0 + field(N, N, 2.6, 32, sx=22, sy=1, hi=60) * 0.15
+    t = sheet - np.floor(sheet)
+    late = smooth(t, 0.60, 0.95) * (1 - smooth(t, 0.95, 1.0))
+    fibre = field(N, N, 0.7, 33, sx=40, sy=1)
+    cloud = field(N, N, 2.6, 34)
+    col = np.array([0.78, 0.62, 0.43], np.float32)[None, None, :] * (1 + 0.03 * cloud + 0.03 * fibre)[:, :, None]
+    col = over(col, late, np.array([0.61, 0.41, 0.24], np.float32), 0.42)
+    h = 0.08 * fibre + 0.10 * late
+    save("ply", col)
+    save("ply_n", normal_map(h, 1.0))
+    save("ply_orm", orm(1.0, np.clip(0.50 + 0.05 * fibre + 0.03 * cloud - 0.08 * late, 0, 1), 0.0))
+
+
+def fabric():
+    """Cabin lining, 1 x 1 m. Smooth green cotton in sewn panels held by snap fasteners; the
+    tubes of padding stitched behind it only just show."""
+    N = 1024
+    y = np.arange(N) / N
+    tube = 0.45 * (0.5 - 0.5 * np.cos(y * math.pi * 28))[:, None] * smooth(field(N, N, 2.6, 45), -1.5, 1.5)
+    d = np.abs(((np.arange(N) / N * 2 + 0.5) % 1.0) - 0.5) / 2 * 1000       # a sewn seam each 0.5 m
+    pull = np.exp(-d / 60.0)[None, :]
+    pucker = field(N, N, 1.8, 42, sx=5, sy=1, lo=6) * pull                   # cloth gathers at the seam
+    h = tube * (1 - 0.7 * pull) + 0.55 * blur(pucker, 3) + 0.9 * blur(field(N, N, 3.4, 41), 8)
+    h -= (2.4 * np.exp(-(d / 4.0) ** 2))[None, :]
+    seam = np.exp(-(d / 5.0) ** 2)[None, :] * np.ones((N, 1))
+    stitch = np.zeros((N, N), np.float32)
+    snaps = np.zeros((N, N), np.float32)
+    for c in (0, N // 2):
+        for yy in range(0, N, 8):
+            line(stitch, ((c + 9) % N, yy), ((c + 9) % N, yy + 5), 1.6)
+        for yy in row(0, N, 128):
+            disc(snaps, c + 22, yy, 5.0)
+    h += 1.2 * snaps
+    thread = field(N, N, 0.0, 44, lo=180)
+    crease = np.clip(1 - tube / 0.45, 0, 1)
+    lum = 0.88 * (1 + 0.02 * field(N, N, 2.2, 43) + 0.02 * thread - 0.35 * seam - 0.04 * crease - 0.10 * stitch)
+    col = over(tint(lum, np.ones(3, np.float32)), snaps, (0.42, 0.40, 0.34))
+    save("fabric", col)
+    save("fabric_n", normal_map(h, 1.0))
+    save("fabric_orm", orm(np.clip(1 - 0.5 * seam - 0.12 * crease, 0, 1), 0.92 - 0.45 * snaps, 0.8 * snaps))
+
+
+def mat():
+    """Pyramid-tread rubber matting, 0.25 x 0.25 m."""
+    N = 512
+    n = 20
+    u = np.abs(((np.arange(N) / N * n) % 1.0) - 0.5) * 2
+    h = 1.9 * np.clip(1 - np.maximum(u[None, :], u[:, None]), 0, 0.8)
+    dust = np.clip(1 - h / 0.8, 0, 1) * (0.55 + 0.12 * field(N, N, 1.0, 51))
+    wear = np.clip((h - 0.9) / 0.6, 0, 1)
+    col = tint(0.07 + 0.045 * wear + 0.006 * field(N, N, 0.5, 53), np.array([1, 1, 1.01], np.float32))
+    col = over(col, np.clip(dust, 0, 1), rgb(112, 104, 88), 0.40)
+    save("mat", col)
+    save("mat_n", normal_map(h, 250.0 / N), jpg=False)
+    save("mat_orm", orm(np.clip(0.55 + 0.35 * h, 0, 1), np.clip(0.82 - 0.12 * wear + 0.1 * dust, 0, 1), 0.0))
+
+
+def paint():
+    """Wear for painted metal, 0.5 x 0.5 m. Multiplied by each paint's own colour."""
+    N = 512
+    cloud = field(N, N, 2.3, 61)
+    fine = field(N, N, 0.6, 62)
+    rng = np.random.default_rng(63)
+    scr = np.zeros((N, N), np.float32)
+    for _ in range(70):
+        x, y, a, l = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(0, math.pi), rng.uniform(8, 70)
+        for wx in (-N, 0, N):
+            for wy in (-N, 0, N):
+                line(scr, (x + wx, y + wy), (x + wx + math.cos(a) * l, y + wy + math.sin(a) * l), rng.uniform(0.7, 1.4))
+    scr *= smooth(field(N, N, 1.6, 64), -0.4, 1.4)
+    lum = np.clip(0.88 + 0.010 * cloud + 0.016 * fine, 0, 1)
+    col = np.repeat(np.clip(lum + 0.10 * scr, 0, 1)[:, :, None], 3, 2)
+    h = 0.05 * field(N, N, 1.2, 65) - 0.10 * scr
+    save("paint", col)
+    save("paint_n", normal_map(h, 500.0 / N))
+    save("paint_orm", orm(1.0, np.clip(0.60 + 0.07 * cloud + 0.04 * fine - 0.2 * scr, 0, 1), 0.55 * scr))
+
+
+def crinkle():
+    """Black wrinkle finish, 0.2 x 0.2 m."""
+    N = 512
+    a = field(N, N, 0.0, 71, lo=26, hi=44)
+    h = 0.35 * blur(np.abs(a), 1.0)
+    lum = 0.05 + 0.028 * smooth(h, 0.05, 0.6) + 0.006 * field(N, N, 2.0, 72)
+    save("crinkle", np.repeat(lum[:, :, None], 3, 2))
+    save("crinkle_n", normal_map(h, 200.0 / N))
+    save("crinkle_orm", orm(1.0, np.clip(0.50 + 0.12 * field(N, N, 1.8, 73) * 0.5, 0, 1), 0.0))
+
+
+def canvas():
+    """Heavy cotton duck, 0.25 x 0.25 m. Tinted per use."""
+    N = 512
+    k = math.pi * 2 * 90 / N
+    x, y = np.meshgrid(np.arange(N), np.arange(N))
+    w = np.where(((x * 90 // N) + (y * 90 // N)) % 2 == 0, np.abs(np.sin(x * k / 2)), np.abs(np.sin(y * k / 2)))
+    fold = blur(field(N, N, 3.0, 81), 6)
+    lum = 0.76 + 0.15 * w + 0.018 * fold + 0.02 * field(N, N, 0.5, 82)
+    save("canvas", np.repeat(np.clip(lum, 0, 1)[:, :, None], 3, 2))
+    save("canvas_n", normal_map(0.30 * w + 0.5 * fold, 250.0 / N))
+    save("canvas_orm", orm(1.0, np.clip(0.93 + 0.03 * fold, 0, 1), 0.0))
+
+
+def gun():
+    """Parkerised steel with worn high spots, 0.4 x 0.4 m."""
+    N = 512
+    cloud = field(N, N, 2.2, 91)
+    fine = field(N, N, 0.5, 92)
+    wear = 0.6 * smooth(field(N, N, 1.4, 93, sx=2), 1.9, 3.6)
+    lum = 0.155 + 0.007 * cloud + 0.010 * fine
+    col = tint(lum, np.array([0.98, 1.0, 1.02], np.float32))
+    col = over(col, wear, (0.42, 0.42, 0.43), 0.55)
+    save("gun", col)
+    save("gun_n", normal_map(0.03 * fine + 0.05 * cloud, 400.0 / N))
+    save("gun_orm", orm(1.0, np.clip(0.50 + 0.06 * cloud + 0.03 * fine - 0.16 * wear, 0, 1), np.clip(0.72 + 0.2 * wear, 0, 1)))
+
+
+def jacket():
+    """The AN/M2's barrel jacket unrolled: 711 mm long by 151 mm round. Six staggered rows of
+    ten 19 mm holes, 57 mm apart, measured from Figure 1 of the 1943 GM training manual."""
+    W, H = 1024, 256
+    sx, sy = W / 711.0, H / 151.0
+    solid = np.ones((H, W), np.float32)
+    yy, xx = np.mgrid[0:H, 0:W]
+    lip = np.zeros((H, W), np.float32)
+    for r in range(6):
+        cy = (r + 0.5) * H / 6
+        for k in range(10):
+            cx = (79 + 57 * k + (28.5 if r % 2 else 0)) * sx
+            d = np.hypot((xx - cx) / sx, (yy - cy) / sy)
+            solid = np.minimum(solid, np.clip((d - 9.5) * sx + 0.5, 0, 1))
+            lip = np.maximum(lip, np.exp(-((d - 10.4) / 1.0) ** 2))
+    fine = field(W, H, 0.6, 95)
+    cloud = field(W, H, 2.0, 96)
+    lum = 0.155 + 0.010 * fine + 0.007 * cloud
+    col = tint(lum, np.array([0.98, 1.0, 1.02], np.float32))
+    col = over(col, lip, (0.34, 0.34, 0.35), 0.5)
+    save("jacket", np.dstack([col, solid]))
+    save("jacket_n", normal_map(0.03 * fine - 0.35 * lip, 1 / sx), jpg=False)
+
+
+# --- equipment faces ------------------------------------------------------------------------
+
+class Sheet:
+    """An opaque atlas: colour, relief (mm), roughness and metalness, painted in millimetres."""
+
+    def __init__(self, size):
+        self.n = size
+        self.col = np.zeros((size, size, 3), np.float32)
+        self.h = np.zeros((size, size), np.float32)
+        self.r = np.full((size, size), 0.6, np.float32)
+        self.m = np.zeros((size, size), np.float32)
+        self.regions = {}
+
+    def region(self, name, x, y, w_mm, h_mm, scale):
+        s = Face(self, x, y, w_mm, h_mm, scale)
+        self.regions[name] = [x / self.n, y / self.n, (x + s.w) / self.n, (y + s.hh) / self.n, w_mm, h_mm]
+        assert x + s.w <= self.n and y + s.hh <= self.n, (name, x + s.w, y + s.hh)
+        return s
+
+
+class Face:
+    def __init__(self, sheet, x, y, w_mm, h_mm, scale):
+        self.s, self.x, self.y, self.k = sheet, x, y, scale
+        self.w, self.hh = int(round(w_mm * scale)), int(round(h_mm * scale))
+        self.wm, self.hm = w_mm, h_mm
+        self.win = (slice(y, y + self.hh), slice(x, x + self.w))
+
+    def mask(self):
+        return np.zeros((self.hh, self.w), np.float32)
+
+    def lay(self, mask, colour=None, k=1.0, height=0.0, rough=None, metal=None):
+        if colour is not None:
+            self.s.col[self.win] = over(self.s.col[self.win], mask, colour, k)
+        if height:
+            self.s.h[self.win] += mask * height
+        if rough is not None:
+            self.s.r[self.win] = self.s.r[self.win] * (1 - mask) + rough * mask
+        if metal is not None:
+            self.s.m[self.win] = self.s.m[self.win] * (1 - mask) + metal * mask
+
+    def fill(self, colour, rough=0.6, metal=0.0, seed=0, amount=0.05, wrinkle=0.0):
+        one = np.ones((self.hh, self.w), np.float32)
+        self.lay(one, colour, rough=rough, metal=metal)
+        n = 1 + amount * field(self.w, self.hh, 2.2, 700 + seed)
+        self.s.col[self.win] *= n[:, :, None]
+        if wrinkle:
+            self.s.h[self.win] += wrinkle * np.abs(blur(field(self.w, self.hh, 0.0, 800 + seed, lo=self.w / 9.0, hi=self.w / 4.0), 0.7))
+
+    # the drawing calls below take millimetres from the face's top left corner
+    def rect(self, x0, y0, x1, y1, r=0.0, **k):
+        m = self.mask()
+        rect(m, x0 * self.k, y0 * self.k, x1 * self.k, y1 * self.k, r * self.k)
+        self.lay(m, **k)
+
+    def frame(self, x0, y0, x1, y1, width, r=0.0, **k):
+        m = self.mask()
+        frame(m, x0 * self.k, y0 * self.k, x1 * self.k, y1 * self.k, max(1.0, width * self.k), r * self.k)
+        self.lay(m, **k)
+
+    def disc(self, x, y, r, **k):
+        m = self.mask()
+        disc(m, x * self.k, y * self.k, r * self.k)
+        self.lay(m, **k)
+
+    def ring(self, x, y, r, width, **k):
+        m = self.mask()
+        ring(m, x * self.k, y * self.k, r * self.k, max(1.0, width * self.k))
+        self.lay(m, **k)
+
+    def path(self, pts, width, **k):
+        m = self.mask()
+        path(m, [(a * self.k, b * self.k) for a, b in pts], max(1.0, width * self.k))
+        self.lay(m, **k)
+
+    def text(self, s, x, y, size, colour=(0.86, 0.85, 0.80), align="c", weight=0.13, **k):
+        m = self.mask()
+        text(m, s, x * self.k, y * self.k, size * self.k, weight=weight, align=align, **{a: b for a, b in k.items() if a in ("angle", "stencil", "gap")})
+        self.lay(m, colour)
+
+    def screw(self, x, y, r=2.6):
+        self.disc(x, y, r, colour=(0.55, 0.54, 0.52), height=0.8, rough=0.4, metal=0.8)
+        self.path([(x - r * 0.7, y - r * 0.3), (x + r * 0.7, y + r * 0.3)], 0.6, colour=(0.12, 0.12, 0.12))
+
+    def knob(self, x, y, r):
+        """A bakelite knob seen from the front, with its pointer line."""
+        self.disc(x, y, r * 1.16, colour=(0.02, 0.02, 0.02), rough=0.5)
+        self.disc(x, y, r, colour=(0.055, 0.055, 0.06), height=2.0, rough=0.35)
+        self.disc(x, y, r * 0.72, colour=(0.075, 0.075, 0.08), height=1.0, rough=0.3)
+        self.path([(x, y - r * 0.2), (x, y - r * 0.92)], 1.0, colour=(0.85, 0.84, 0.8))
+
+    def dial(self, x, y, r, n=10, labels=None, sweep=(225, -45), needle=0.3, face=(0.035, 0.035, 0.038), ink=(0.86, 0.85, 0.76), title=None):
+        """A round instrument: bezel, ticks, figures and a needle."""
+        self.disc(x, y, r * 1.12, colour=(0.05, 0.05, 0.05), height=1.6, rough=0.35)
+        self.disc(x, y, r, colour=face, height=-1.0, rough=0.25)
+        for i in range(n * 5 + 1):
+            a = math.radians(sweep[0] + (sweep[1] - sweep[0]) * i / (n * 5))
+            big = i % 5 == 0
+            r0 = r * (0.78 if big else 0.86)
+            self.path([(x + math.cos(a) * r0, y - math.sin(a) * r0), (x + math.cos(a) * r * 0.94, y - math.sin(a) * r * 0.94)],
+                      0.5 if big else 0.28, colour=ink)
+        for i, s in enumerate(labels or []):
+            a = math.radians(sweep[0] + (sweep[1] - sweep[0]) * i / max(1, len(labels) - 1))
+            self.text(s, x + math.cos(a) * r * 0.58, y - math.sin(a) * r * 0.58 + r * 0.07, r * 0.15, ink)
+        if title:
+            self.text(title, x, y + r * 0.80, r * 0.12, ink)
+        a = math.radians(sweep[0] + (sweep[1] - sweep[0]) * needle)
+        self.path([(x - math.cos(a) * r * 0.16, y + math.sin(a) * r * 0.16), (x + math.cos(a) * r * 0.8, y - math.sin(a) * r * 0.8)], r * 0.045, colour=ink)
+        self.disc(x, y, r * 0.08, colour=(0.1, 0.1, 0.1), height=0.4)
+
+
+WHITE = (0.86, 0.85, 0.80)
+BLK = (0.045, 0.045, 0.048)
+SILVER = (0.60, 0.60, 0.58)
+
+
+def equip():
+    S = Sheet(2048)
+    # BC-348 liaison receiver: 457 x 267 mm
+    f = S.region("bc348", 0, 0, 457, 267, 2.0)
+    f.fill(BLK, 0.55, seed=1, wrinkle=0.12)
+    f.frame(3, 3, 454, 264, 1.0, colour=(0.12, 0.12, 0.12))
+    f.rect(150, 22, 330, 118, 6, colour=(0.03, 0.03, 0.03), height=1.5, rough=0.4)
+    f.rect(160, 32, 320, 100, 3, colour=(0.80, 0.76, 0.60), height=-2.0, rough=0.25)
+    bands = ([200, 260, 320, 380, 440, 500], [1.5, 2, 2.5, 3, 3.5], [3.5, 4, 4.5, 5, 5.5, 6], [6, 7, 8, 9, 9.5], [9.5, 10.5, 11.5, 12.5, 13.5], [13.5, 14.5, 15.5, 16.5, 18])
+    for i in range(6):
+        y = 45 + i * 10
+        f.path([(166, y), (314, y)], 0.35, colour=(0.1, 0.1, 0.1))
+        for t in range(37):
+            f.path([(168 + t * 4, y), (168 + t * 4, y - (4 if t % 6 == 0 else 2.2))], 0.3, colour=(0.1, 0.1, 0.1))
+        for t, v in enumerate(bands[i]):
+            f.text(f"{v:g}", 172 + t * 136 / (len(bands[i]) - 1), y - 5.0, 2.8, (0.1, 0.1, 0.1), weight=0.12)
+    f.path([(236, 32), (236, 100)], 0.7, colour=(0.6, 0.08, 0.05))
+    f.text("MEGACYCLES", 240, 113, 4.5)
+    f.text("RADIO RECEIVER BC-348-Q", 240, 17, 5.6)
+    for x, y, r, s in ((60, 74, 15, "ANT ALIGN"), (60, 196, 13, "VOL"), (128, 196, 13, "BEAT FREQ"), (212, 190, 19, "BAND SWITCH"), (300, 196, 13, "DIAL LIGHTS")):
+        f.knob(x, y, r)
+        f.text(s, x, y + r + 12, 4.6)
+    f.disc(392, 172, 34, colour=(0.03, 0.03, 0.03), rough=0.4, height=0.6)       # tuning crank
+    f.disc(392, 172, 27, colour=(0.09, 0.09, 0.095), rough=0.3, height=3.0)
+    f.disc(405, 158, 7, colour=(0.05, 0.05, 0.05), rough=0.25, height=5.0)
+    f.text("TUNING", 392, 222, 5.0)
+    for x, s in ((372, "CRYSTAL"), (412, "CW OSC")):
+        f.disc(x, 62, 5.5, colour=SILVER, rough=0.3, metal=0.9, height=1.0)
+        f.path([(x, 62), (x, 50)], 3.4, colour=(0.7, 0.7, 0.68), height=2.0, rough=0.3, metal=0.9)
+        f.text(s, x, 78, 4.0)
+    f.text("OFF  AVC  MVC", 60, 176, 4.2)
+    for x, y in ((9, 9), (448, 9), (9, 258), (448, 258), (120, 9), (360, 9), (228, 258)):
+        f.screw(x, y)
+    for x in (30, 58):
+        f.disc(x, 244, 6, colour=(0.5, 0.48, 0.42), rough=0.35, metal=0.8)
+        f.disc(x, 244, 3, colour=(0.02, 0.02, 0.02))
+    f.text("TEL", 44, 233, 4.5)
+
+    # BC-375 liaison transmitter: 546 x 600 mm, with a tuning unit plugged in below
+    f = S.region("bc375", 0, 560, 546, 600, 1.4)
+    f.fill(BLK, 0.55, seed=2, wrinkle=0.10)
+    f.frame(4, 4, 542, 596, 1.6, colour=(0.13, 0.13, 0.13))
+    f.text("RADIO TRANSMITTER BC-375-E", 273, 24, 8)
+    for x, s, lab in ((110, "PLATE CURRENT", ["0", "2", "4"]), (273, "FILAMENT", ["0", "8", "16"]), (436, "ANT CURRENT", ["0", "4", "8"])):
+        f.dial(x, 84, 36, 6, lab, (140, 40), 0.26, face=(0.82, 0.79, 0.68), ink=(0.08, 0.08, 0.08))
+        f.text(s, x, 142, 6)
+    for i, (x, y, s) in enumerate(((80, 200, "A"), (190, 200, "K"), (300, 200, "M"), (410, 200, "N"), (500, 200, "P"))):
+        f.knob(x, y, 17)
+        f.text(s, x, y - 26, 8)
+    f.path([(12, 246), (534, 246)], 1.4, colour=(0.02, 0.02, 0.02), height=-1.0)
+    f.rect(22, 262, 524, 584, 6, colour=(0.05, 0.05, 0.053), height=2.0, rough=0.5)
+    f.frame(22, 262, 524, 584, 1.6, 6, colour=(0.16, 0.16, 0.16))
+    f.text("TRANSMITTER TUNING UNIT TU-5-B", 273, 286, 8)
+    f.text("1500 TO 3000 KC", 273, 302, 7)
+    for x, s in ((130, "MO TUNING"), (416, "PA TUNING")):
+        f.disc(x, 392, 58, colour=(0.03, 0.03, 0.03), rough=0.4)
+        for t in range(100):
+            a = math.radians(t * 3.6)
+            r0 = 49 if t % 5 else 45
+            f.path([(x + math.cos(a) * r0, 392 + math.sin(a) * r0), (x + math.cos(a) * 55, 392 + math.sin(a) * 55)], 0.6, colour=WHITE)
+        f.disc(x, 392, 36, colour=(0.075, 0.075, 0.08), height=4, rough=0.3)
+        f.disc(x + 16, 374, 8, colour=(0.05, 0.05, 0.05), height=5, rough=0.25)
+        f.text(s, x, 468, 7)
+    f.knob(273, 392, 20)
+    f.text("BAND CHANGE", 273, 428, 6)
+    f.rect(150, 494, 396, 566, 2, colour=(0.78, 0.75, 0.64), rough=0.7)
+    f.text("CALIBRATION CHART", 273, 508, 6, (0.12, 0.12, 0.12))
+    for r in range(5):
+        for c in range(4):
+            f.text(f"{1500 + 75 * (r * 4 + c)}", 180 + c * 62, 520 + r * 10, 5, (0.15, 0.15, 0.15), weight=0.1)
+    for x, y in ((12, 12), (534, 12), (12, 588), (534, 588), (34, 274), (512, 274), (34, 572), (512, 572)):
+        f.screw(x, y, 4)
+
+    # SCR-274-N command set: receivers and transmitters, each 140 x 200 mm. Most were bare metal.
+    bands = [("BC-453-A", "190-550 KC", (0.60, 0.60, 0.58)), ("BC-454-A", "3-6 MC", (0.62, 0.62, 0.60)), ("BC-455-A", "6-9.1 MC", (0.58, 0.58, 0.56))]
+    for i, (name, band, base) in enumerate(bands):
+        f = S.region(f"rx{i}", 930 + i * 290, 0, 140, 200, 2.0)
+        f.fill(base, 0.42, 0.75, seed=10 + i)
+        f.rect(16, 16, 124, 78, 5, colour=(0.05, 0.05, 0.05), height=1.5, rough=0.45, metal=0.0)
+        m = f.mask()
+        disc(m, 70 * f.k, 92 * f.k, 59 * f.k)
+        rect(m, 0, 72 * f.k, 140 * f.k, 200 * f.k, erase=True)
+        f.lay(m, (0.82, 0.79, 0.66), height=-1.0, rough=0.3)
+        figs = (("190", "280", "370", "460", "550"), ("3", "3.75", "4.5", "5.25", "6"), ("6", "6.8", "7.6", "8.4", "9.1"))[i]
+        for t in range(25):
+            a = math.radians(148 - t * 116 / 24)
+            r0 = 50 if t % 6 else 46
+            f.path([(70 + math.cos(a) * r0, 92 - math.sin(a) * r0), (70 + math.cos(a) * 55, 92 - math.sin(a) * 55)], 0.6, colour=(0.08, 0.08, 0.08))
+        for t, v in enumerate(figs):
+            a = math.radians(144 - t * 108 / 4)
+            f.text(v, 70 + math.cos(a) * 38, 94 - math.sin(a) * 38, 5, (0.08, 0.08, 0.08))
+        a = math.radians((103, 76, 50)[i])
+        f.path([(70 + math.cos(a) * 24, 92 - math.sin(a) * 24), (70 + math.cos(a) * 55, 92 - math.sin(a) * 55)], 0.9, colour=(0.65, 0.1, 0.06))
+        f.disc(70, 122, 21, colour=(0.05, 0.05, 0.05), height=3, rough=0.35, metal=0.0)
+        f.disc(80, 114, 5.5, colour=(0.09, 0.09, 0.09), height=3, rough=0.25, metal=0.0)
+        f.text(name, 70, 160, 7, (0.08, 0.08, 0.08))
+        f.text(band, 70, 171, 6, (0.08, 0.08, 0.08))
+        f.rect(40, 178, 100, 194, 2, colour=(0.05, 0.05, 0.05), height=1.2, metal=0.0)
+        f.text("RECEIVER", 70, 189, 5.4)
+        for x, y in ((7, 7), (133, 7), (7, 193), (133, 193)):
+            f.screw(x, y)
+    for i, (name, band) in enumerate((("BC-457-A", "4-5.3 MC"), ("BC-458-A", "5.3-7 MC"))):
+        f = S.region(f"tx{i}", 930 + i * 290, 420, 140, 200, 2.0)
+        f.fill((0.59, 0.59, 0.57), 0.42, 0.75, seed=20 + i)
+        for y, s in ((48, "FREQUENCY"), (128, "ANT COUPLING")):
+            f.disc(46, y, 30, colour=(0.045, 0.045, 0.045), height=1.2, rough=0.4, metal=0.0)
+            for t in range(40):
+                a = math.radians(t * 9)
+                f.path([(46 + math.cos(a) * (22 if t % 5 else 19), y + math.sin(a) * (22 if t % 5 else 19)), (46 + math.cos(a) * 26, y + math.sin(a) * 26)], 0.6, colour=WHITE)
+            f.disc(46, y, 13, colour=(0.08, 0.08, 0.08), height=4, rough=0.3)
+            f.text(s, 46, y + 41, 5.4, (0.08, 0.08, 0.08))
+        f.disc(106, 54, 17, colour=(0.05, 0.05, 0.05), height=1, rough=0.2, metal=0.0)
+        f.ring(106, 54, 17, 2, colour=(0.72, 0.72, 0.70), height=1, metal=0.9, rough=0.3)
+        f.knob(106, 122, 13)
+        f.text("ANT IND", 106, 148, 5, (0.08, 0.08, 0.08))
+        f.text(name, 70, 186, 7, (0.08, 0.08, 0.08))
+        f.text(band, 70, 195, 5, (0.08, 0.08, 0.08))
+        for x, y in ((7, 7), (133, 7), (7, 193), (133, 193)):
+            f.screw(x, y)
+
+    # Oxygen regulator, bomb-control panel, fuse box
+    f = S.region("oxygen", 1530, 420, 120, 120, 2.0)
+    f.fill((0.10, 0.10, 0.105), 0.5, seed=30)
+    f.dial(60, 60, 44, 5, ["0", "100", "200", "300", "400", "500"], (225, -45), 0.71, title="OXYGEN PSI")
+    for x, y in ((8, 8), (112, 8), (8, 112), (112, 112)):
+        f.screw(x, y)
+    f = S.region("flow", 1790, 420, 120, 120, 2.0)
+    f.fill((0.10, 0.10, 0.105), 0.5, seed=31)
+    f.disc(60, 60, 40, colour=(0.04, 0.04, 0.04), height=1.2)
+    f.rect(34, 44, 86, 76, 10, colour=(0.8, 0.8, 0.74), height=-1.0, rough=0.25)
+    f.disc(60, 60, 8, colour=(0.05, 0.05, 0.05))
+    f.text("FLOW INDICATOR", 60, 112, 6)
+
+    f = S.region("bombpanel", 800, 860, 330, 230, 1.6)
+    f.fill(BLK, 0.5, seed=32, wrinkle=0.08)
+    f.frame(3, 3, 327, 227, 1.2, colour=(0.14, 0.14, 0.14))
+    f.dial(60, 60, 34, 5, ["0", "1", "2", "3", "4", "5"], (225, -45), 0.5, title="ALTITUDE")
+    f.dial(145, 60, 34, 6, ["50", "150", "250", "350"], (225, -45), 0.55, title="AIRSPEED")
+    f.dial(240, 66, 44, 10, ["5", "15", "25", "35", "50"], (225, -45), 0.11, title="INTERVAL FT")
+    f.text("BOMB RELEASE", 110, 118, 7)
+    for r in range(2):
+        for c in range(8):
+            x, y = 26 + c * 24, 138 + r * 34
+            f.disc(x, y, 4.2, colour=(0.75, 0.12, 0.05) if (r, c) == (0, 0) else (0.55, 0.40, 0.08), height=1, rough=0.2)
+            f.path([(x, y + 14), (x, y + 8)], 2.6, colour=(0.7, 0.7, 0.68), height=2, metal=0.9, rough=0.3)
+    f.text("RELEASE", 236, 134, 5)
+    f.text("RACK", 290, 134, 5)
+    f.text("SELECT", 210, 170, 4)
+    f.text("TRAIN", 236, 184, 4)
+    f.text("SALVO", 263, 170, 4)
+    f.knob(236, 158, 15)
+    f.knob(290, 158, 12)
+    f.rect(216, 192, 312, 212, 2, colour=(0.70, 0.08, 0.05), height=1.5)
+    f.text("BOMB DOORS", 264, 206, 7, WHITE)
+    for x, y in ((9, 9), (321, 9), (9, 221), (321, 221)):
+        f.screw(x, y)
+
+    f = S.region("fusebox", 1340, 860, 220, 300, 1.4)
+    f.fill((0.20, 0.215, 0.16), 0.6, seed=33)
+    f.frame(6, 6, 214, 294, 2, 6, colour=(0.12, 0.13, 0.09), height=-1.0)
+    f.rect(40, 40, 180, 130, 3, colour=(0.80, 0.77, 0.66), rough=0.7)
+    f.text("FUSE PANEL", 110, 56, 9, (0.1, 0.1, 0.1))
+    for r in range(6):
+        f.path([(50, 68 + r * 10), (170, 68 + r * 10)], 0.7, colour=(0.3, 0.3, 0.3))
+    for x in (50, 170):
+        f.disc(x, 262, 9, colour=SILVER, height=3, metal=0.9, rough=0.35)
+    f.text("SPARE FUSES INSIDE", 110, 170, 7)
+
+    # Station chart: a made-up coast with a plotted course, 420 x 560 mm
+    f = S.region("chart", 1660, 700, 330, 440, 1.1)
+    f.fill((0.80, 0.77, 0.66), 0.92, seed=40, amount=0.02)
+    land = field(f.w, f.hh, 3.4, 41)
+    gx = np.linspace(-1.4, 1.4, f.w)[None, :]
+    land = land + 1.6 * gx
+    f.lay(smooth(land, 0.30, 0.34), (0.74, 0.72, 0.55), 0.8)
+    f.lay(np.clip(1 - np.abs(land - 0.32) / 0.035, 0, 1), (0.25, 0.33, 0.42))
+    f.lay(smooth(0.30 - land, 0.0, 0.03), (0.62, 0.72, 0.74), 0.55)
+    for i in range(1, 7):
+        f.path([(i * 47, 0), (i * 47, 440)], 0.4, colour=(0.45, 0.45, 0.42))
+        f.path([(0, i * 62), (330, i * 62)], 0.4, colour=(0.45, 0.45, 0.42))
+    legs = [(38, 60), (110, 128), (196, 150), (262, 262), (226, 338), (120, 300), (52, 100)]
+    f.path(legs, 1.3, colour=(0.65, 0.10, 0.07))
+    for a, b in legs:
+        f.ring(a, b, 5, 1.0, colour=(0.65, 0.10, 0.07))
+    for i, (a, b) in enumerate(legs[:-1]):
+        f.text(str(i + 1), a + 12, b - 4, 8, (0.15, 0.15, 0.3))
+    f.rect(90, 404, 240, 430, colour=(0.80, 0.77, 0.66))
+    f.frame(90, 404, 240, 430, 0.6, colour=(0.2, 0.2, 0.2))
+    f.text("PLOTTING CHART", 165, 421, 9, (0.15, 0.15, 0.15))
+    f.frame(8, 8, 322, 432, 0.8, colour=(0.2, 0.2, 0.2))
+
+    # Placards
+    def placard(name, x, y, w, h, k, lines, bg=(0.04, 0.04, 0.04), ink=WHITE, size=8.0, metal=0.0):
+        f = S.region(name, x, y, w, h, k)
+        f.fill(bg, 0.45, metal, seed=len(S.regions))
+        f.frame(2, 2, w - 2, h - 2, 0.8, 2, colour=ink)
+        step = (h - 8) / len(lines)
+        for i, s in enumerate(lines):
+            f.text(s, w / 2, 4 + step * (i + 0.5) + size * 0.5, size, ink)
+        for px, py in ((6, 6), (w - 6, 6), (6, h - 6), (w - 6, h - 6)):
+            f.screw(px, py, 1.8)
+        return f
+
+    def cartridge(f, x, y, size, left):
+        """The little cartridge drawn on Boeing's loading placards."""
+        s = -1 if left else 1
+        f.rect(min(x - s * size * .5, x + s * size * .2), y - size * .09, max(x - s * size * .5, x + s * size * .2), y + size * .09, 0, colour=WHITE)
+        f.path([(x + s * size * .2, y), (x + s * size * .5, y)], size * .1, colour=WHITE)
+
+    f = placard("tail_box", 0, 1420, 260, 76, 2.0, ["WHEN USING FLEXIBLE CHUTE", "LOAD POINTS INBOARD", "", "WHEN USING FIXED TRACK", "LOAD POINTS OUTBOARD", ""], size=6.0)
+    cartridge(f, 130, 33, 44, True)
+    cartridge(f, 130, 67, 44, False)
+    f = placard("cheek_box", 540, 1420, 260, 76, 2.0, ["LOAD FOR R.H. GUN", "", "LOAD FOR L.H. GUN", ""], size=8.5)
+    cartridge(f, 130, 30, 56, False)
+    cartridge(f, 130, 63, 56, True)
+    f = placard("radio_box", 1330, 1570, 150, 50, 2.0, ["LOAD POINTS AFT", ""], size=9)
+    cartridge(f, 75, 36, 52, False)
+    placard("turret_floor", 1080, 1420, 240, 50, 2.0, ["LIFT FLOOR FOR", "TURRET CLEARANCE"], size=11)
+    placard("transfer", 1580, 1420, 180, 60, 2.0, ["TRANSFER VALVES", "ENGINE TANKS", "OFF        ON"], size=9)
+    placard("data", 0, 1580, 150, 84, 2.0, ["BOEING AIRCRAFT COMPANY", "MODEL B-17G-45-BO", "SERIAL AF 42-97385", "SEATTLE WASH. U.S.A."], bg=(0.55, 0.55, 0.53), ink=(0.06, 0.06, 0.06), size=6.6, metal=0.7)
+    # a page from the operator's log, in his handwriting
+    f = S.region("log", 320, 1600, 110, 150, 2.0)
+    f.fill((0.82, 0.79, 0.68), 0.92, seed=50, amount=0.02)
+    f.text("RADIO LOG", 55, 14, 6, (0.15, 0.15, 0.15))
+    rng = np.random.default_rng(50)
+    for r in range(12):
+        y = 26 + r * 10
+        f.path([(8, y + 2), (102, y + 2)], 0.3, colour=(0.45, 0.5, 0.6))
+        xx = 12
+        while xx < 92 and r < 9:
+            l = rng.uniform(4, 13)
+            f.path([(xx + t, y + rng.uniform(-1.6, 0.4)) for t in np.arange(0, l, 1.3)], 0.45, colour=(0.12, 0.13, 0.25))
+            xx += l + 3
+
+    def checklist(name, x, y, k, title, items):
+        """A page of the approved B-17F and G check list, revised 1 March 1944, as printed in the
+        AAF pilot training manual. A / breaks a line where the page did or would."""
+        f = S.region(name, x, y, 110, 150, k)
+        f.fill((0.82, 0.79, 0.68), 0.92, seed=len(S.regions), amount=0.015)
+        ink = (0.10, 0.10, 0.10)
+        f.text("APPROVED B-17F AND G CHECK LIST", 55, 10, 3.6, ink, weight=0.16)
+        f.text(title, 55, 19, 4.8, ink, weight=0.18)
+        rows = [(f"{i + 1}. {s}" if j == 0 else s, 0 if j == 0 else 7) for i, it in enumerate(items) for j, s in enumerate(it.split("/"))]
+        size = min(3.6, min((98 - dx) / draw.text_width(s, 1.0) for s, dx in rows))
+        for i, (s, dx) in enumerate(rows):
+            f.text(s, 6 + dx, 22 + 124 / len(rows) * (i + 0.8), size, ink, align="l", weight=0.15)
+    checklist("checklist", 1800, 2, 2.2, "BEFORE STARTING", [
+        "PILOT'S PREFLIGHT-COMPLETE", "FORM 1A-CHECKED", "CONTROLS AND SEATS-CHECKED", "FUEL TRANSFER VALVES & SWITCH-OFF",
+        "INTERCOOLERS-COLD", "GYROS-UNCAGED", "FUEL SHUT-OFF SWITCHES-OPEN", "GEAR SWITCH-NEUTRAL", "COWL FLAPS-OPEN RIGHT-/OPEN LEFT-LOCKED",
+        "TURBOS-OFF", "IDLE CUT-OFF-CHECKED", "THROTTLES-CLOSED", "HIGH RPM-CHECKED", "AUTOPILOT-OFF", "DE-ICERS AND ANTI-ICERS,/WING AND PROP-OFF",
+        "CABIN HEAT-OFF", "GENERATORS-OFF"])
+    checklist("checklist2", 560, 1600, 2.0, "STARTING ENGINES", [
+        "FIRE GUARD AND CALL CLEAR-/LEFT RIGHT", "MASTER SWITCH-ON", "BATTERY SWITCHES AND INVERTERS-/ON & CHECKED", "PARKING BRAKES-HYDRAULIC CHECK-/ON-CHECKED",
+        "BOOSTER PUMPS-PRESSURE-/ON & CHECKED", "CARBURETOR FILTERS-OPEN", "FUEL QUANTITY-GALLONS PER TANK", "START ENGINES: BOTH MAGNETOS ON/AFTER ONE REVOLUTION",
+        "FLIGHT INDICATOR & VACUUM/PRESSURES CHECKED", "RADIO-ON", "CHECK INSTRUMENTS-CHECKED", "CREW REPORT", "RADIO CALL & ALTIMETER-SET"])
+
+    # Yoke hub badge, throttle lettering, Norden face
+    f = S.region("yoke_hub", 800, 1600, 90, 60, 2.0)
+    f.fill((0.05, 0.05, 0.052), 0.4, seed=60)
+    f.text("B-17", 45, 36, 16, (0.75, 0.74, 0.68))
+    # top of the control pedestal: the G had one electronic turbo knob where the F had four levers
+    f = S.region("quadrant", 1000, 1700, 240, 120, 2.0)
+    f.fill((0.08, 0.085, 0.07), 0.55, seed=61)
+    f.text("TURBO BOOST SELECTOR", 60, 112, 6)
+    f.text("MIXTURE", 180, 112, 8)
+    for t in range(11):
+        a = math.radians(225 - 27 * t)
+        f.path([(60 + math.cos(a) * 32, 54 - math.sin(a) * 32), (60 + math.cos(a) * 37, 54 - math.sin(a) * 37)], 0.9, colour=WHITE)
+        f.text(str(t), 60 + math.cos(a) * 44, 57 - math.sin(a) * 44, 7)
+    for e in range(4):
+        f.rect(149 + e * 18, 14, 155 + e * 18, 94, 2, colour=(0.01, 0.01, 0.01), height=-2.5)
+
+    # pilot's electrical panel, on the wall by his left arm. It was bronze green, not black.
+    f = S.region("pilot_elec", 6, 1760, 210, 200, 1.4)
+    f.fill((0.145, 0.165, 0.105), 0.55, seed=63)
+    f.frame(3, 3, 207, 197, 1.0, colour=(0.08, 0.09, 0.06))
+    for i in range(4):
+        f.dial(30 + i * 50, 32, 18, 4, ["0", "150", "300"], (225, -45), 0.3 + 0.03 * i)
+        f.text(f"GEN {i + 1}", 30 + i * 50, 62, 5.5)
+    for r, row_labels in enumerate((("BAT 1", "BAT 2", "BAT 3", "INV", "HYD PUMP"), ("GEN 1", "GEN 2", "GEN 3", "GEN 4", "PITOT"), ("POS LTS", "FORM LTS", "PASSING", "ALARM", "HTR"))):
+        for c, s in enumerate(row_labels):
+            x, y = 26 + c * 40, 84 + r * 38
+            f.disc(x, y, 5, colour=SILVER, height=1.0, rough=0.3, metal=0.9)
+            f.path([(x, y), (x, y - 9)], 3.2, colour=(0.72, 0.72, 0.70), height=2.0, rough=0.3, metal=0.9)
+            f.text(s, x, y + 15, 5.0)
+
+    # co-pilot's auxiliary panel: filter lights, starters, fire extinguisher
+    f = S.region("copilot_aux", 1090, 1535, 200, 140, 1.1)
+    f.fill(BLK, 0.5, seed=64, wrinkle=0.08)
+    f.frame(3, 3, 197, 137, 1.2, colour=(0.14, 0.14, 0.14))
+    f.text("CARB AIR FILTERS", 62, 14, 6)
+    for i in range(4):
+        f.disc(22 + i * 27, 28, 6, colour=(0.55, 0.38, 0.06), height=1, rough=0.2)
+    f.text("STARTERS", 62, 60, 6)
+    for i in range(4):
+        x = 22 + i * 27
+        f.disc(x, 80, 5, colour=SILVER, height=1.0, rough=0.3, metal=0.9)
+        f.path([(x, 80), (x, 71)], 3.4, colour=(0.72, 0.72, 0.70), height=2.0, rough=0.3, metal=0.9)
+        f.text(str(i + 1), x, 97, 7)
+    f.text("ENGINE FIRE", 158, 14, 6)
+    f.knob(158, 42, 15)
+    for x in (142, 174):
+        f.rect(x - 11, 88, x + 11, 100, 3, colour=(0.62, 0.06, 0.04), height=3)
+    f.text("PULL", 158, 116, 7)
+
+    # spare tuning unit for the liaison transmitter, as stacked on the aft bulkhead
+    f = S.region("tuning", 790, 1236, 430, 200, 0.86)
+    f.fill(BLK, 0.55, seed=65, wrinkle=0.08)
+    f.frame(4, 4, 426, 196, 1.8, colour=(0.15, 0.15, 0.15))
+    f.text("TRANSMITTER TUNING UNIT", 215, 22, 10)
+    for x in (86, 344):
+        f.disc(x, 104, 48, colour=(0.03, 0.03, 0.03), rough=0.4)
+        for t in range(50):
+            a = math.radians(t * 7.2)
+            f.path([(x + math.cos(a) * 38, 104 + math.sin(a) * 38), (x + math.cos(a) * 45, 104 + math.sin(a) * 45)], 1.1, colour=WHITE)
+        f.disc(x, 104, 30, colour=(0.075, 0.075, 0.08), height=4, rough=0.3)
+    f.knob(215, 82, 17)
+    f.rect(160, 122, 270, 176, 2, colour=(0.76, 0.73, 0.62), rough=0.7)
+    for r in range(4):
+        f.path([(168, 134 + r * 11), (262, 134 + r * 11)], 1.2, colour=(0.3, 0.3, 0.3))
+    for x, y in ((14, 14), (416, 14), (14, 186), (416, 186)):
+        f.screw(x, y, 5)
+
+    # interphone jack box, one at every station
+    f = S.region("jackbox", 330, 1908, 110, 88, 1.55)
+    f.fill(BLK, 0.5, seed=66, wrinkle=0.08)
+    f.knob(55, 48, 14)
+    for t, s in enumerate(("COMP", "LIAISON", "COMMAND", "INTER", "CALL")):
+        a = math.radians(198 - 54 * t)
+        f.text(s, 55 + math.cos(a) * 36, 50 - math.sin(a) * 27, 5.6)
+    for x, y in ((7, 7), (103, 7), (7, 81), (103, 81)):
+        f.screw(x, y, 2.4)
+    f = S.region("norden", 1520, 1700, 170, 130, 2.0)
+    f.fill((0.045, 0.045, 0.048), 0.5, seed=62, wrinkle=0.10)
+    f.dial(50, 48, 30, 6, ["0", "20", "40", "60"], (225, -45), 0.4, title="RATE")
+    f.dial(124, 48, 24, 5, ["0", "5", "10"], (225, -45), 0.6, title="TRAIL")
+    for x in (30, 70, 110, 146):
+        f.knob(x, 104, 9)
+    save("equip", S.col)
+    half = blur(S.h, 1.0)[::2, ::2]
+    save("equip_n", normal_map(half, 1.0, wrap=False), jpg=False)
+    save("equip_orm", np.dstack([np.ones_like(S.r), S.r, S.m]))
+    ATLAS["equip"] = S.regions
+
+
+# --- stencils --------------------------------------------------------------------------------
+
+def marks():
+    """Cut-out lettering, each line 1 px = 0.5 mm. The colour is in the sheet; alpha cuts it out."""
+    W, H = 2048, 1024
+    col = np.zeros((H, W, 3), np.float32)
+    a = np.zeros((H, W), np.float32)
+    regions = {}
+    k = 2.0
+    pen = [6, 6, 0]                     # x, y, tallest so far in this row
+
+    def label(name, lines, size, colour=(0.05, 0.05, 0.05), stencil=True, weight=0.17, gap=0.3, worn=0.3):
+        w = max(draw.text_width(s, size * k, gap) for s in lines) + size * k * 0.6
+        h = (len(lines) * 1.55 - 0.35) * size * k + size * k * 0.3
+        w, h = int(math.ceil(w)), int(math.ceil(h))
+        if pen[0] + w > W - 6:
+            pen[0], pen[1], pen[2] = 6, pen[1] + pen[2] + 10, 0
+        x, y = pen[0], pen[1]
+        assert y + h < H, name
+        m = np.zeros((h, w), np.float32)
+        for i, s in enumerate(lines):
+            text(m, s, w / 2, size * k * (1.15 + 1.55 * i), size * k, weight=weight, gap=gap, align="c", stencil=stencil)
+        if worn:
+            m *= np.clip(1.15 - worn * smooth(field(w, h, 1.2, 900 + len(regions)), 0.4, 1.9) * 2.4, 0, 1)
+        a[y:y + h, x:x + w] = m
+        col[y:y + h, x:x + w] = colour
+        regions[name] = [x / W, y / H, (x + w) / W, (y + h) / H, w / k, h / k]
+        pen[0] += w + 10
+        pen[2] = max(pen[2], h)
+
+    ink, white, yellow = (0.05, 0.05, 0.05), (0.85, 0.84, 0.79), (0.85, 0.62, 0.08)
+    label("oxygen", ["AVIATORS", "BREATHING", "OXYGEN"], 26, ink)
+    label("o2_spec", ["TYPE G-1", "NON-SHATTERABLE", "MAX PRESS. 450 PSI"], 13, ink)
+    label("waist_box", ["CAL. .50", "300 ROUNDS"], 28, ink)
+    label("cheek_rounds", ["CAL. .50", "300 RDS PER GUN"], 20, ink)
+    label("tail_rounds", ["CAL. .50", "565 ROUNDS"], 24, ink)
+    label("bomb", ["500 LB. G.P.", "AN-M64", "TNT"], 30, ink)
+    label("bomb_lot", ["LOT 7-43", "POP"], 15, ink)
+    label("co2", ["CARBON DIOXIDE", "FIRE EXTINGUISHER"], 11, ink, stencil=False)
+    label("firstaid", ["FIRST AID"], 22, white, stencil=False)
+    label("armor", ["ARMOR PLATE", "DO NOT DRILL"], 14, white)
+    label("nostep", ["NO STEP"], 24, ink)
+    label("wd42", ["42-97385"], 40, ink)
+    label("top_can", ["CAL. .50", "TURRET"], 13, yellow)
+    label("fragile", ["BOMBSIGHT", "HANDLE WITH CARE"], 12, white)
+    # colour bands and a red cross
+    x, y = pen[0], pen[1]
+    cross = np.zeros((120, 120), np.float32)
+    rect(cross, 46, 14, 74, 106)
+    rect(cross, 14, 46, 106, 74)
+    a[y:y + 120, x:x + 120] = cross
+    col[y:y + 120, x:x + 120] = (0.62, 0.05, 0.04)
+    regions["cross"] = [x / W, y / H, (x + 120) / W, (y + 120) / H, 60, 60]
+    # Colour runs out past the letters so shrunken copies don't pick up a dark rim.
+    save("marks", np.dstack([col, a]))
+    ATLAS["marks"] = regions
+
+
+ALL = {f.__name__: f for f in (skin, strut, panel, ply, fabric, mat, paint, crinkle, canvas, gun, jacket, equip, marks)}
+atlas_file = os.path.join(OUT, "atlas.json")
+if os.path.exists(atlas_file):
+    ATLAS.update(json.load(open(atlas_file)))
+for name, fn in ALL.items():
+    if not ONLY or name in ONLY:
+        print(name)
+        fn()
+with open(atlas_file, "w") as f:
+    json.dump(ATLAS, f, indent=1, sort_keys=True)
+print("TEXTURES", sum(os.path.getsize(os.path.join(OUT, n)) for n in os.listdir(OUT) if n.endswith((".png", ".jpg"))) // 1024, "KB")

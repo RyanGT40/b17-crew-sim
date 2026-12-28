@@ -31,17 +31,19 @@ Working:
 - A detailed cabin (`models/interior/`): frames and stringers, doorways through the bulkheads,
   textured and stencilled equipment in every compartment, and a bomb bay whose 8 bombs
   disappear as the load is dropped
+- Parts the original model left out: the navigator's astrodome, the bombardier's flat aiming
+  pane, and the tail wheel's arm and well. The well's housing stands in the rear waist, and the
+  walkway climbs over it
 - Moving landing gear and control surfaces. The gear is down at spawn and folds up over
   9 s; the ailerons, elevators and rudder follow the pilot's inputs, and so do the pilots'
   columns, wheels and throttles (`b17_model.gd`, `pose()`)
 
 Not done, or weak:
 
-- **Drawing cost.** The detailed aircraft is much heavier to draw than `b87ecd2`. On a machine
-  with no graphics card, at 640x360, a frame took about 1.7 times as long from outside and 3 to
-  7 times as long inside. Work on this is under way. Nobody has measured it on a graphics card
-- The solo tour, the gear check and the lag test have not been run since the guns and cabin
-  were rebuilt. The walk check has, and passes
+- **Drawing cost.** The detailed aircraft is heavier to draw than `b87ecd2`. On a machine with
+  no graphics card, a frame takes about 1.3 times as long from outside. Inside it takes about
+  2.3 times as long in the radio room, 3.4 in the cockpit and 4 to 6 in the waist (640x360 and
+  1280x720, run in turn with the old version). Nobody has measured it on a graphics card
 - No packaged build or GitHub release
 - No CI. The checks are the scripted runs described below, and only `walk_check.gd` decides for
   itself whether it passed
@@ -74,6 +76,9 @@ Not done, or weak:
     and daylight inside the hull. "Sources" below lists what the details are based on. The tail
     guns now swing 29 degrees any way, not 32 sideways and 34 up and down, so that they
     don't cut through the skin
+11. Second detail pass: the tail wheel, nose glass, astrodome and anti-glare paint, tail frames
+    built as true ovals, a proper entry door, and a check that no part is left hanging in the
+    air (it found 92). Links and guns seen from outside are drawn as simpler stand-ins
 
 ## Next steps
 
@@ -109,7 +114,8 @@ godot --headless --path . --quit-after 90
 # exits with 1 if something is wrong
 godot --headless --path . -s res://tools/walk_check.gd
 
-# Solo tour: about 25 seconds, saves screenshots to _shots/
+# Solo tour: about 25 seconds, saves screenshots to _shots/. The README's four pictures are
+# from a run with --resolution 1280x720
 godot --path . -- --tour
 
 # Multiplayer with 100 ms of lag each way: two terminals, the host first
@@ -147,12 +153,13 @@ godot --headless --path . --import
 | `hull.py` | The cabin as the builder sees it: rays against the walls, the walking route |
 | `props.py` | Equipment, compartment by compartment |
 
-`build_interior.py` checks its own output and stops with a list of problems when a check
-fails (`ANYWAY=1` writes the file regardless, for a look). It requires that nothing reaches more
-than 12 mm through the cabin wall, that the way through (`LANE`) stays clear of solid props,
-that every station can be reached and left without landing inside something, and that the
-player's eye passes through nothing on the way, in either direction. Add new equipment to
-`props.py`, with `S.solid(...)` if the player could walk into it.
+`build_interior.py` checks its own output and stops with a list of problems when a check fails
+(`ANYWAY=1` writes the file regardless, for a look). It requires that nothing reaches more than
+12 mm through the cabin wall, that every part is attached to something, that the way through
+(`LANE`) stays clear of solid props, that every station can be reached and left without landing
+inside something, and that the player's eye passes through nothing on the way, in either
+direction. Add new equipment to `props.py`, with `S.solid(...)` if the player could walk into
+it.
 `hull_profile.py` prints the hull's cross-section along the fuselage.
 
 ### Sources
@@ -165,10 +172,18 @@ player's eye passes through nothing on the way, in either direction. Add new equ
 - **Check lists on the seat armour:** the approved B-17F and G list, revised 1 March 1944.
 - **The aircraft:** the model carries the markings of 42-97385, a B-17G-45-BO of the 398th Bomb
   Group. That block had open waist windows, so ours have no glass.
+- **Tail wheel:** photographs of *Sentimental Journey* (HGR) and of a wreck's tail gear
+  (geograph 6134228), both on Wikimedia Commons. One curved arm, on the right side.
+- **Nose glass:** Hangar Thirteen on the shallower nose and triangular pane fitted from block
+  G-15-BO, and the photograph `B-17G Nose in Detail` on Commons.
+- **Astrodome:** Hangar Thirteen for which blocks had one. Its place and size come from the
+  three-view drawing mentioned below, which is only good to a few percent, and its shape from
+  photographs.
+- **Olive paint:** ANA 613 as Munsell 7.0Y 3.62/1.5. The original sheet's was mustard.
 
-Estimates rather than sourced: the chute links' 25 mm pitch and 40 mm height, and one pair of
-nose boxes feeding both cheek guns. The bombs are 13 cm shorter than real ones because the
-model's bomb bay is too short for them.
+Estimates rather than sourced: the chute links' 25 mm pitch and 40 mm height, one pair of
+nose boxes feeding both cheek guns, and the size of the tail wheel's well. The bombs are 13 cm
+shorter than real ones because the model's bomb bay is too short for them.
 
 ### Checked against published dimensions
 
@@ -197,10 +212,16 @@ and `pose_preview.py` poses the gear and surfaces before a render. Rendering wor
 without a GPU.
 
 After any change, run the solo tour and look at the screenshots, because most mistakes here
-are visual. After touching `net.gd`, `combat.gd` or the stations, run the lag test too. On
-the B-17 it last gave 26 kills, 130 hits from 313 remote shots, and `corr=0.000`.
-After the gear change, three runs gave 23 to 27 kills and 117 to 135 hits from 295 to 348
-shots. The original code over three runs on the same machine gave 26 to 28 kills.
+are visual. The README's pictures are its stops `11_side`, `02_cockpit`, `07_top` and
+`08_left_waist_gun`. After touching `net.gd`, `combat.gd` or the stations, run the lag test too.
+When it runs headless, the client logs four errors at its two screenshot steps, because there
+is no picture to save. They don't matter. Results on the B-17 so far:
+
+- Original code: 26 kills, 130 hits from 313 remote shots, and `corr=0.000`. Three more runs,
+  on the machine used for the results below, gave 26 to 28 kills
+- After the gear change, three runs: 23 to 27 kills, and 117 to 135 hits from 295 to 348 shots
+- After the second detail pass, three runs: 23 to 25 kills, and 115 to 133 hits from 305 to 333
+  shots. The last of them was on `a72f3f1`
 
 In both versions the client jumps about 30 m when it takes the pilot seat (known, below).
 With the new model, a second correction of about 2 m follows a second later. The cause is
@@ -238,8 +259,10 @@ A warning about leaked ObjectDB instances at exit is known and harmless so far.
   Without it, light inside the hull is wrong as soon as the aircraft moves.
 - **Call `Model.follow(parts)` after moving a gun**, or its chute and the tail's canvas stay behind.
 - **White blobs in the picture** come from single invalid pixels that the glow spreads. They
-  start where a sliver of a triangle leaves a shader nothing valid to interpolate, so new
+  start where a very thin triangle leaves a shader nothing valid to interpolate, so new
   shaders need the same guard as the cabin and airframe ones.
+- **Clouds are flat sheets turned to the camera.** `_world()` in `main.gd` fades each one out as
+  it comes near. Without that, one close by covers the whole view in white.
 - **Bombs shown** = bombs left × 8 / `combat.BOMBS`, lowest first (`Model.show_bombs`).
 - **The model parks its turrets facing aft.** That is how the file is made, not a bug. The
   game turns them when it runs.

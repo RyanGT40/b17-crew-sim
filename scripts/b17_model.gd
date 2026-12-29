@@ -116,8 +116,9 @@ static func build(b: Node3D) -> Dictionary:
 				mi.set_surface_override_material(s, Finish.loose(mi.mesh.surface_get_material(s), "cloth" if mi.name.begins_with("Ctl_") else "smooth"))
 			continue
 		var mesh: Mesh = mi.mesh
-		if mesh.surface_get_material(0).resource_name.contains("engine"):
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # 144,000 triangles inside closed cowlings
+		# the engines are 144,000 triangles inside closed cowlings; the others are screws, seals and frames
+		if mesh.surface_get_material(0).resource_name.contains("engine") or mi.name in ["Airframe_fit_steel", "Airframe_fit_rubber", "Airframe_fit_bronze_green"]:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var xf: Transform3D = to_b * mi.global_transform
 		var keep = ArrayMesh.new()
 		var changed = false
@@ -148,7 +149,10 @@ static func build(b: Node3D) -> Dictionary:
 	parts["boot"] = _boot(scene, to_b)
 	parts["chutes"] = _chutes(b, inner, to_b, parts.turrets, _fixed_guns(b, inner, to_b, arms), arms)
 	arms.free()
-	for g in inner.find_children("*", "MeshInstance3D", true, false):
+	var inside = inner.find_children("*", "MeshInstance3D", true, false)
+	for m in ["bronze_green", "canvas_od"]:       # the roof windows' frames and curtains come with the hull
+		inside += scene.find_children("Airframe_fit_" + m, "MeshInstance3D", true, false)
+	for g in inside:
 		g.visibility_range_end = NEAR
 		g.visibility_range_end_margin = 0.5
 	follow(parts)

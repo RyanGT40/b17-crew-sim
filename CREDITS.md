@@ -21,6 +21,7 @@ Changes: `models/b17/b17_parts.gltf` is a modified copy, made by
   turret, a well for the ball turret, a finished radio hatch, a canvas-covered tail opening
 - trims parts of the tailplane and wing roots that reached into the cabin, and moves the aerial
 - adds an astrodome, and a well and a supporting arm for the tail wheel
+- recuts the two windows over the pilots, and adds their frames, seals and curtains
 - replaces the clear nose cone with a rounder one that has a flat aiming pane
 
 At load time the game also splits the propellers and the chin and top turret housings into

@@ -6,6 +6,7 @@
 #   nose cone       gets the metal ring that held the one-piece moulding, and the flat glass pane
 #                   the bombardier aimed through
 #   nose roof       gets the navigator's astrodome, which the model left out
+#   cockpit roof    gets its two windows recut to size, with frames, seals and curtains
 #   top turret      gets slots for its barrels
 #   radio hatch     loses the cross-frame that held its panes, and gets a finished edge
 #   ball turret     gets a round well in the belly to hang in
@@ -20,6 +21,7 @@ import math
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -44,6 +46,11 @@ TAIL_GUN = 0.145                    # its guns' distance from the centreline
 WHEEL_TOP = -0.565                  # top of the tail wheel's well, just under the waist's floor
 DOME_Z, DOME_R = -9.33, 0.215       # the astrodome's middle, and the radius of the hole under it
 PANE_TOP, PANE_TILT = (0.0, -0.30, -11.295), 56      # where the flat in the nose cone starts, and its slope from level
+# The clear part of the right-hand window over the pilots: where its straight edges would meet
+# (x, z), and the radius of each corner. Measured from "Scrubbing bugs from the windscreen of a
+# B-17" on Wikimedia Commons, after working out where the camera was from the windscreen's
+# corners; the two windows came out alike to 2 cm.
+ROOF_PANE = [((0.213, -7.285), 0.036), ((0.512, -7.300), 0.031), ((0.505, -7.662), 0.050), ((0.193, -7.920), 0.030)]
 
 
 # --- tools -------------------------------------------------------------------------------------
@@ -136,8 +143,8 @@ def sheet(K, name, rows, m, smooth=50):
     return K.add(name, bm, m, smooth_angle=smooth)
 
 
-def screw(K, name, p, n, r=0.0045, keep=None):
-    K.lathe(name, [(0, r), (r * 0.33, r * 0.7), (r * 0.45, 0.0)], tuple(p), tuple(n), "hull", seg=6, keep=keep)
+def screw(K, name, p, n, r=0.0045, keep=None, m="hull"):
+    K.lathe(name, [(0, r), (r * 0.33, r * 0.7), (r * 0.45, 0.0)], tuple(p), tuple(n), m, seg=6, keep=keep)
 
 
 def smooth(points, steps=6):
@@ -528,6 +535,217 @@ def top_slots(K, meshes, pieces, bounds):
     return round(area, 3)
 
 
+def rounded(corners, step):
+    """A closed outline with rounded corners. corners: [((x, z), radius), ...]. Returns
+    [(point, outward direction), ...], with points at most step apart on the straights."""
+    P, out = [Vector(c) for c, _ in corners], []
+
+    def straight(q, p, d):
+        n = math.ceil((p - q).length / step)
+        return [(q.lerp(p, k / n), d) for k in range(1, n)]
+    for i, (p, (_, r)) in enumerate(zip(P, corners)):
+        a, b = (P[i - 1] - p).normalized(), (P[(i + 1) % len(P)] - p).normalized()
+        half = a.angle(b) / 2
+        c = p + (a + b).normalized() * (r / math.sin(half))
+        e, f = ((p + w * (r / math.tan(half)) - c) / r for w in (a, b))
+        turn = math.copysign(math.pi - 2 * half, e.x * f.y - e.y * f.x)
+        n = math.ceil(abs(turn) * r / 0.005)
+        arc = []
+        for t in (turn * k / n for k in range(n + 1)):
+            d = Vector((e.x * math.cos(t) - e.y * math.sin(t), e.x * math.sin(t) + e.y * math.cos(t)))
+            arc.append((c + d * r, d))
+        out += (straight(out[-1][0], arc[0][0], arc[0][1]) if out else []) + arc
+    return out + straight(out[-1][0], out[0][0], out[0][1])
+
+
+def pairs(line):
+    """Each point of a closed outline with the one after it."""
+    return zip(line, line[1:] + line[:1])
+
+
+def along(line, pitch):
+    """Points evenly spaced round a closed outline from rounded()."""
+    total = sum((b[0] - a[0]).length for a, b in pairs(line))
+    n, run, out = round(total / pitch), 0.0, []
+    for (p, d), (q, e) in pairs(line):
+        far = (q - p).length
+        while len(out) < n and len(out) * total / n <= run + far:
+            t = (len(out) * total / n - run) / far if far else 0.0
+            out.append((p.lerp(q, t), d.lerp(e, t).normalized()))
+        run += far
+    return out
+
+
+def roof_windows(K, meshes, pieces, bounds, skin, shell):
+    """The two windows over the pilots. The model's were too small, with square corners and
+    nothing round them, so its thin glass looked like holes in the roof. This recuts them, holds
+    each pane under a strip outside and in a frame inside, and gathers their curtains aft."""
+    old = []
+    for o in meshes:
+        if "transparent" in material(o):
+            for comp in pieces(o):
+                lo, hi, _ = bounds(o, comp)                  # Blender's axes: game z, x, y
+                if -8.0 < lo.x and hi.x < -7.2 and lo.z > 1.0 and 0.2 < abs(lo.y + hi.y) / 2 < 0.6:
+                    old.append((o, comp))
+    if len(old) != 2:
+        raise SystemExit(f"expected two windows over the pilots, found {len(old)}")
+    ids = {(o.name, comp[0]) for o, comp in old}
+    panes = tree_of(meshes, pieces, lambda o, comp: (o.name, comp[0]) in ids)
+
+    def top(x, z, trees=(skin, panes)):
+        for tree in trees:
+            h = ray(tree, (x, 3, z), (0, -1, 0))
+            if h is not None and h[0].y > 1.0:
+                return h[0].y
+        return None
+
+    # The panes lie in the model's faceted roof, blurred by 10 mm to round off its folds
+    X0, Z0, STEP = 0.08, -8.07, 0.005
+    bell = np.exp(-0.5 * (np.arange(-6, 7) * STEP / 0.010) ** 2)
+
+    def blurred(a):
+        for axis in (0, 1):
+            a = np.apply_along_axis(np.convolve, axis, a, bell, "same")
+        return a
+    roof = {}
+    for s in (-1, 1):
+        h = np.array([[top(s * (X0 + STEP * i), Z0 + STEP * k) or 0.0 for k in range(190)] for i in range(110)])
+        roof[s] = blurred(h) / np.maximum(blurred((h > 0).astype(float)), 1e-9)
+
+    def height(s, x, z):
+        i, k, g = (x - X0) / STEP, (z - Z0) / STEP, roof[s]
+        a, b = int(i), int(k)
+        i, k = i - a, k - b
+        return float((g[a, b] * (1 - i) + g[a + 1, b] * i) * (1 - k) + (g[a, b + 1] * (1 - i) + g[a + 1, b + 1] * i) * k)
+
+    def spot(s, p, lift=0.0):
+        """(point, normal) lift metres off that surface. p: distance from the centreline, and z."""
+        e = 0.004
+        dx = height(s, p.x + e, p.y) - height(s, p.x - e, p.y)
+        dz = height(s, p.x, p.y + e) - height(s, p.x, p.y - e)
+        n = Vector((-s * dx, 2 * e, -dz)).normalized()
+        return Vector((s * p.x, height(s, p.x, p.y), p.y)) + n * lift, n
+
+    def under(s, p, depth):
+        """The point straight below it. The ceiling is 4 cm down, and on a sloping roof a point
+        that far off at right angles would no longer be over the same place."""
+        return spot(s, p)[0] - Vector((0, depth, 0))
+
+    P, line = [Vector(c) for c, _ in ROOF_PANE], []
+    for (p, d), (q, e) in pairs(rounded(ROOF_PANE, 0.035)):
+        off = [max(abs(height(s, *(a + b) / 2) - (height(s, *a) + height(s, *b)) / 2) for s in (-1, 1)) for a, b in ((p, q), (p + d * 0.022, q + e * 0.022))]
+        n = math.ceil(math.sqrt(max(off) / 0.0002))          # more points where the roof bends under it
+        line += [(p.lerp(q, k / n), d.lerp(e, k / n).normalized()) for k in range(n)] if n > 1 else [(p, d)]
+    ring, area, glass = line + line[:1], [], 0.0
+    worst = max(abs(height(s, q.x, q.y) - top(s * q.x, q.y)) for s in (-1, 1) for p, d in line for q in (p, p + d * 0.015, p + d * 0.030))
+    if worst > 0.008:
+        raise SystemExit(f"the roof windows would stand {worst * 1000:.0f} mm off the roof")
+    for s in (-1, 1):
+        # outside: a flat strip over the pane's edge and the skin's
+        def strip(p, d):
+            """Its inner and outer edge on top, and the way it faces."""
+            a, n = spot(s, p, 0.0028)
+            q = p + d * 0.030
+            return a, Vector((s * q.x, top(s * q.x, q.y), q.y)) + n * 0.0022, n
+        rows = []
+        for p, d in ring:
+            a, b, n = strip(p, d)
+            c, q = a.lerp(b, 0.667), p + d * 0.020
+            c.y = max(c.y, (top(s * q.x, q.y, (skin,)) or 0.0) + 0.0018)
+            rows.append([spot(s, p, 0.0002)[0], a, c, b, b - n * 0.004])
+        sheet(K, "roof_strip", rows, "hull", smooth=40)
+        for a, b, n in (strip(p, d) for p, d in along(line, 0.055)):
+            screw(K, "roof_screw", a.lerp(b, 0.5) + n * 0.0004, n, 0.0040)
+        # the pane, a little larger than the opening
+        bm = bmesh.new()
+        c = sum((p for p, _ in line), Vector((0, 0))) / len(line)
+        rings = [[bm.verts.new(K.B(spot(s, c.lerp(p + d * 0.008, t))[0])) for p, d in line] for t in (0.35, 0.6, 0.8, 0.9, 1.0)]
+        hub = bm.verts.new(K.B(spot(s, c)[0]))
+        for i in range(len(line)):
+            j = (i + 1) % len(line)
+            bm.faces.new((hub, rings[0][i], rings[0][j]))
+            for a, b in zip(rings, rings[1:]):
+                bm.faces.new((a[i], a[j], b[j], b[i]))
+        pane = K.add("roof_pane", bm, "glass", smooth_angle=60)
+        glass = sum(f.area for f in pane.data.polygons)
+        # inside: a rubber seal, then a raised frame screwed to the ceiling
+        sheet(K, "roof_seal", [[spot(s, p - d * 0.0045, -0.0008)[0], spot(s, p - d * 0.0045, -0.0036)[0], spot(s, p + d * 0.002, -0.0036)[0]] for p, d in ring], "rubber")
+        low, lip = [], []                                    # from the pane down to the ceiling: at most, and at the frame's edge
+        for p, d in line:
+            t = []
+            for a in (0.014, 0.018, 0.022, 0.025, 0.028):
+                q = p + d * a
+                h = ray(shell, (s * q.x, 0.62, q.y), (0, 1, 0), 0.8)
+                if h is not None:
+                    t.append(spot(s, q)[0].y - h[0].y)
+            if h is None:
+                raise SystemExit(f"no ceiling beside the roof window at x={s * q.x:.2f} z={q.y:.2f}")
+            low.append(max(t))
+            lip.append(t[-1])
+        even = []                                            # evened out, but never above the ceiling
+        for (p, _), t in zip(line, low):
+            w = [math.exp(-0.5 * ((p - q).length / 0.025) ** 2) for q, _ in line]
+            even.append(max(t - 0.006, sum(x * y for x, y in zip(w, low)) / sum(w)))
+        rows = []
+        for (p, d), t, e in zip(ring, lip + lip[:1], even + even[:1]):
+            section = [(0.0, 0.003), (0.0005, e + 0.007), (0.004, e + 0.010), (0.022, e + 0.010), (0.027, e + 0.007), (0.028, min(t, e) - 0.003)]
+            rows.append([under(s, p + d * a, b) for a, b in section])
+        sheet(K, "roof_frame", rows, "bronze_green", smooth=50)
+        for p, d in along(line, 0.045):
+            i = min(range(len(line)), key=lambda k: (line[k][0] - p).length)
+            screw(K, "roof_frame_screw", under(s, p + d * 0.013, even[i] + 0.0102), -spot(s, p)[1], 0.0036, m="steel")
+        # the curtain: a rail down each side of the window, and the cloth pushed back along them, as
+        # in the Pilot Training Manual for the B-17, page 35A. Only the inner rail shows there
+        def rail(side, z):
+            """The middle of the rail at z, and the ceiling above it and the way that faces. side 0
+            is the inner rail."""
+            (a, b), d = ((P[0], P[3]), -0.034) if side == 0 else ((P[1], P[2]), 0.034)
+            x = s * (a.x + (b.x - a.x) * (z - a.y) / (b.y - a.y) + d)
+            h = ray(shell, (x, 0.62, z), (0, 1, 0), 0.8)
+            if h is None:
+                raise SystemExit(f"no ceiling over the roof curtain's rail at x={x:.2f} z={z:.2f}")
+            return Vector((x, h[0].y - 0.0085, z)), h[0], h[1] if h[1].y < 0 else -h[1]
+        for side, z0, z1 in ((0, -7.235, -7.935), (1, -7.165, -7.690)):
+            run = [rail(side, z0 + (z1 - z0) * i / 14) for i in range(15)]
+            K.tube("roof_curtain_rail", [run[0][1]] + [r[0] for r in run] + [run[-1][1]], 0.003, "steel", seg=6)
+            for _, at, n in (run[0], run[-1]):
+                K.lathe("roof_curtain_foot", [(-0.003, 0.007), (0.0015, 0.007), (0.0025, 0.0055), (0.0025, 0.0)], tuple(at), tuple(n), "bronze_green", seg=12)
+        size = [0.8, 1.2, 0.6, 1.0, 1.3, 0.7, 1.1, 0.9]      # of each fold, from the back
+        rows, done = [], 0.0
+        for i in range(len(size) * 5 + 1):
+            big, t = size[min(i // 5, len(size) - 1)], done / sum(size)
+            done += big / 5
+            turn = 2 * math.pi * i / 5
+            a, b = rail(0, -7.250 - 0.095 * t)[0], rail(1, -7.180 - 0.135 * t)[0]
+            r = 0.0048 + 0.0012 * big * (0.5 - 0.5 * math.cos(turn))
+            hem = [(-r * math.cos(w), r * math.sin(w)) for w in map(math.radians, (110, 40, -40, -110))]      # looped round the rail
+            row = [a + Vector((s * x, y, 0)) for x, y in hem]
+            for k in range(1, 8):
+                u = k / 8
+                free = math.sin(math.pi * u)                 # 0 at the rails, 1 midway
+                fold = big * (0.5 - 0.5 * math.cos(turn + 0.9 * free * math.sin(6.0 * t + 4.0 * u)))
+                p = a.lerp(b, u)
+                row.append(p + Vector((0, -r - 0.004 * free - (0.002 + 0.013 * free ** 0.6) * fold, 0.005 * free * math.sin(9.0 * t + 4.0 * u))))
+            rows.append(row + [b + Vector((-s * x, y, 0)) for x, y in reversed(hem)])
+        sheet(K, "roof_curtain", rows, "canvas_od", smooth=80)
+        # and the openings themselves, just outside the clear part
+        planes, last = [], None
+        for (p, d), (_, e) in pairs(line):
+            flat = d.angle(e) < 0.01                         # a straight edge always gets its own plane
+            if last is None or d.angle(last) > (0.01 if flat else 0.3):
+                q, last = p + d * 0.012, d
+                planes.append(((s * q.x, 0, q.y), (s * d.x, 0, d.y)))
+        for o in meshes:
+            if "texture" in material(o) or "alu" in [m.name for m in o.data.materials]:
+                a = cut(o, lambda c: c.y > 0.9, planes, ((s * 0.17, 1.0, -7.97), (s * 0.55, 1.35, -7.25)))
+                if a > 0:
+                    area.append(round(a, 3))
+    gone = {K.G(o.data.polygons[i].center).freeze() for o, comp in old for i in comp}
+    for o in {o for o, _ in old}:
+        cut(o, lambda c: c.y > 1.0 and any((c - g).length < 1e-5 for g in gone), [])
+    return {"cut": area, "pane": round(glass, 3), "fit_mm": round(worst * 1000, 1), "middle": [round(v, 3) for v in spot(1, c)[0]]}
+
+
 def hatch_half(z):
     """Half the radio hatch's width at z."""
     for (z0, w0), (z1, w1) in zip(HATCH, HATCH[1:]):
@@ -744,6 +962,9 @@ def build(K, meshes, pieces, bounds, tail_axle):
     report["aerial_to"] = aerial(K, meshes, pieces, bounds, skin)
     report["aiming_pane_m2"] = bomb_pane(K, nose_cone(K, meshes, pieces, bounds))
     report["astrodome_m2"] = astrodome(K, meshes, skin, shell)
+    report["roof_windows"] = roof_windows(K, meshes, pieces, bounds, skin, shell)
+    if len(report["roof_windows"]["cut"]) != 4:
+        raise SystemExit(f"expected to cut the skin and the ceiling on both sides, got {report['roof_windows']}")
     cheeks(K, meshes, pieces, bounds, skin)
     report["top_slots_m2"] = top_slots(K, meshes, pieces, bounds)
     report["radio_hatch_m2"] = radio_hatch(K, meshes, skin, shell)

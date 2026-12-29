@@ -16,6 +16,8 @@ extends Node3D
 const Geo = preload("res://scripts/geo.gd")
 const Model = preload("res://scripts/b17_model.gd")
 const BomberScript = preload("res://scripts/bomber.gd")
+const Cockpit = preload("res://scripts/cockpit.gd")
+const Norden = preload("res://scripts/norden.gd")
 const CrewScript = preload("res://scripts/crew.gd")
 const CombatScript = preload("res://scripts/combat.gd")
 const FxScript = preload("res://scripts/fx.gd")
@@ -109,6 +111,10 @@ var aim_yaw := 0.0
 var aim_pitch := 0.0
 var cl_yaw := 0.0
 var cl_pitch := 0.0
+var panel_focus := 0.0
+var cockpit = Cockpit.new()
+var norden = Norden.new()
+var optics := false  # local view, never another station
 var orb_yaw := 0.0
 var orb_pitch := 0.12
 var chase_d := 48.0
@@ -499,12 +505,13 @@ func start_game() -> void:
 	hud.visible = true
 	orb_yaw = 0.0
 	orb_pitch = 0.12
-	bomber.ap_alt = bomber.position.y
+	# Don't inherit a bank, control deflection or heading from the title orbit.
+	bomber.reset()
 	owners = [net.me(), 0, 0, 0, 0, 0, 0]
 	cur = 0
 	mode = "pilot"
 	view = "chase"
-	msg("Climbing out over the islands", 2.5)
+	msg("In cruise · V for cockpit", 2.5)
 
 
 func on_connected() -> void:
@@ -525,6 +532,8 @@ func join_game(is_dead: bool) -> void:
 
 
 func on_net_lost(text: String) -> void:
+	_reset_sight()
+	cockpit.grabbing = false
 	net.leave()
 	for id in avatars.keys():
 		remove_avatar(id)
@@ -543,6 +552,7 @@ func on_net_lost(text: String) -> void:
 
 
 func restart() -> void:
+	_reset_sight()
 	if net.is_host():
 		bomber.reset()
 	combat.reset()
@@ -555,6 +565,8 @@ func restart() -> void:
 
 func show_lost(text: String, kills: int) -> void:
 	dead = true
+	_reset_sight()
+	cockpit.grabbing = false
 	firing = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	over_text.text = text + "\nFighters downed: %d." % kills
@@ -566,8 +578,18 @@ func show_lost(text: String, kills: int) -> void:
 
 # --- stations --------------------------------------------------------------------
 
+## Use aircraft-local walking coordinates, never the camera (or the smoothed avatar).
+func in_reach(i: int, pos: Vector3, slack := 0.0) -> bool:
+	if i < 0 or i >= STATIONS.size():
+		return false
+	var st = STATIONS[i]
+	# The pilot's exit is just ahead of the top turret. Step up to its ladder first.
+	var reach = 0.41 if i == 2 else 0.72
+	return Vector2(pos.x - st.x, pos.z - st.z).length() <= reach + slack
+
+
 func take_station(i: int) -> void:
-	if not started or dead:
+	if not started or dead or mode != "walk" or not in_reach(i, crew.position):
 		return
 	if owners[i] != 0 and owners[i] != net.me():
 		station_denied(i)
@@ -576,13 +598,17 @@ func take_station(i: int) -> void:
 
 
 func station_denied(i: int) -> void:
-	msg("A crewmate is at the %s" % STATIONS[i].name.to_lower())
+	if owners[i] != 0:
+		msg("A crewmate is at the %s" % STATIONS[i].name.to_lower())
+	else:
+		msg("Step closer to the " + STATIONS[i].name.to_lower())
 
 
 ## Called once the host has given us the station.
 func enter_station(i: int) -> void:
-	if mode == "gun":
-		st_fire[cur] = false
+	near = -1
+	zoom = false
+	dragging = false
 	cur = i
 	var s = STATIONS[i]
 	if i == 0:
@@ -603,10 +629,16 @@ func enter_station(i: int) -> void:
 func leave_station() -> void:
 	if mode == "walk":
 		return
+	if optics:
+		_set_optics(false)
 	if mode == "pilot":
+		cockpit.grabbing = false
 		msg("Autopilot engaged · holding %d m" % int(bomber.position.y))
 	if mode == "gun":
 		st_fire[cur] = false
+	firing = false
+	zoom = false
+	dragging = false
 	mode = "walk"
 	net.release_station()
 	_place_at(STATIONS[cur].exit, PI if cur <= 2 else 0.0)
@@ -719,16 +751,55 @@ func _k(key: Key) -> float:
 func local_pilot_input() -> Vector4:
 	if tour != "":
 		return _tour_input
-	return Vector4(_k(KEY_S) - _k(KEY_W), _k(KEY_Q) - _k(KEY_E), _k(KEY_A) - _k(KEY_D), _k(KEY_R) - _k(KEY_F))
+	var power = cockpit.input(bomber.throttle) if cockpit.grabbing else _k(KEY_R) - _k(KEY_F)
+	return Vector4(_k(KEY_S) - _k(KEY_W), _k(KEY_Q) - _k(KEY_E), _k(KEY_A) - _k(KEY_D), power)
+
+
+func cockpit_pick(p: Vector2) -> String:
+	if mode != "pilot" or view != "cockpit" or not started or dead or _force_chase:
+		return ""
+	return cockpit.pick(cam, bomber.parts, p)
+
+
+func _reset_sight() -> void:
+	optics = false
+	norden.clear()
+	zoom = false
+	dragging = false
+	firing = false
+
+
+func _set_optics(enabled: bool) -> void:
+	optics = enabled
+	zoom = false
+	dragging = false
+	firing = false
+	st_fire[1] = false
+	_aim_t = 0.0
+	if enabled:
+		norden.sweep = 0.82
+		norden.drift = 0.0
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	else:
+		net.request_mark(PackedFloat64Array())
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
-		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or dragging:
+		if cockpit.grabbing:
+			cockpit.drag(event.relative.y, get_viewport().get_visible_rect().size.y)
+		elif Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or dragging:
 			look(event.relative)
 	elif event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
-		if not started:
+		if not started or dead:
+			return
+		if optics and mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+					norden.acquire(self)
+				else:
+					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			chase_d = clampf(chase_d - 3, 22, 130)
@@ -738,8 +809,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			zoom = mb.pressed
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
-				if hud.map_rect.has_point(mb.position) and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-					_map_click(mb.position)
+				var action = cockpit_pick(mb.position)
+				if action == "throttle":
+					cockpit.target = bomber.throttle
+					cockpit.grabbing = true
+					return
+				if action != "":
+					net.request_control(action)
 					return
 				dragging = true
 				if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and mode == "gun":
@@ -747,6 +823,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if mode != "pilot" and not dead:
 					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			else:
+				cockpit.grabbing = false
 				dragging = false
 				firing = false
 	elif event is InputEventKey and event.pressed and not event.echo:
@@ -758,17 +835,28 @@ func _key(k: Key) -> void:
 		AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0))
 		msg("Sound off" if AudioServer.is_bus_mute(0) else "Sound on", 1.5)
 	elif k == KEY_ESCAPE:
+		cockpit.grabbing = false
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if not started or dead:
 		return
-	if k >= KEY_1 and k <= KEY_7:
-		take_station(k - KEY_1)
-	elif k == KEY_E and mode == "walk" and near >= 0:
+	if k == KEY_E and mode == "walk" and near >= 0:
 		take_station(near)
 	elif k == KEY_X and mode != "walk":
 		leave_station()
 	elif k == KEY_V and mode == "pilot":
+		cockpit.grabbing = false
+		zoom = false
 		view = "cockpit" if view == "chase" else "chase"
+	elif mode == "pilot" and Cockpit.KEYS.has(k):
+		net.request_control(Cockpit.KEYS[k])
+	elif k == KEY_N and mode == "gun" and cur == 1:
+		_set_optics(not optics)
+	elif optics and k == KEY_SPACE:
+		norden.acquire(self)
+	elif optics and k == KEY_C:
+		net.request_mark(PackedFloat64Array())
+	elif optics and k == KEY_A:
+		net.request_arm()
 	elif k == KEY_B and mode == "gun" and STATIONS[cur].get("bomb", false):
 		if combat.bombs_left <= 0:
 			msg("Bomb bay empty")
@@ -776,20 +864,11 @@ func _key(k: Key) -> void:
 			net.request_bomb()
 
 
-func _map_click(p: Vector2) -> void:
-	var r = hud.map_rect
-	var s = r.size.x / 300.0
-	for i in STATIONS.size():
-		var st = STATIONS[i]
-		var c = r.position + Vector2(150 + st.z * 8, 70 - st.cam.y * 8) * s
-		if c.distance_to(p) < 10:
-			take_station(i)
-			return
-
-
 func look(rel: Vector2) -> void:
 	var s = 0.0022
-	if mode == "walk":
+	if optics:
+		norden.adjust(rel, zoom)
+	elif mode == "walk":
 		crew.yaw -= rel.x * s
 		crew.pitch = clampf(crew.pitch - rel.y * s, -1.35, 1.35)
 	elif mode == "gun":
@@ -802,6 +881,8 @@ func look(rel: Vector2) -> void:
 			aim_yaw = st.yaw + off.x
 			aim_pitch = off.y
 	elif view == "cockpit":
+		if zoom:
+			s *= 0.35
 		cl_yaw = clampf(cl_yaw - rel.x * s, -2.3, 2.3)
 		cl_pitch = clampf(cl_pitch - rel.y * s, -0.9, 0.9)
 	else:
@@ -839,6 +920,7 @@ func _physics_process(dt: float) -> void:
 			bomber.animate(dt)
 		net.client_tick()
 	if started and not dead:
+		norden.tick(self)
 		if mode == "walk":
 			_walk(dt)
 		if host:
@@ -885,7 +967,7 @@ func _walk(dt: float) -> void:
 	for i in STATIONS.size():
 		var st = STATIONS[i]
 		var d = Vector2(crew.position.x - st.x, crew.position.z - st.z).length()
-		if d < best:
+		if d < best and in_reach(i, crew.position):
 			best = d
 			near = i
 	zone = zone_at(crew.position.z)
@@ -912,7 +994,7 @@ func _guns(dt: float) -> void:
 		var r = 260.0 * dt
 		look(Vector2((_k(KEY_RIGHT) - _k(KEY_LEFT)) * r, (_k(KEY_DOWN) - _k(KEY_UP)) * r))
 		st_aim[cur] = Vector2(aim_pitch, aim_yaw)
-		st_fire[cur] = (firing or Input.is_physical_key_pressed(KEY_SPACE)) and ammo[cur] > 0 and not turrets_of(cur).is_empty()
+		st_fire[cur] = not optics and (firing or Input.is_physical_key_pressed(KEY_SPACE)) and ammo[cur] > 0 and not turrets_of(cur).is_empty()
 		_aim_t -= dt
 		if _aim_t <= 0.0:
 			_aim_t = 0.049
@@ -978,13 +1060,20 @@ func _camera(dt: float) -> void:
 	var fov = 58.0
 	var bt: Transform3D = bomber.get_global_transform_interpolated()
 	RenderingServer.global_shader_parameter_set("cabin_from_world", Projection(bt.affine_inverse()))
+	if mode != "pilot" or view != "cockpit":
+		panel_focus = 0.0
 	if not started or dead or _force_chase or (mode == "pilot" and view == "chase"):
 		var oy = orb_yaw if started else Time.get_ticks_msec() * 0.00008 + 0.7
 		var op = orb_pitch if started else 0.1
 		var d = chase_d if started else 40.0
 		cam.global_position = bt * Vector3(sin(oy) * cos(op) * d, sin(op) * d + 4.0, cos(oy) * cos(op) * d)
 		cam.look_at(bt * Vector3(0, 2, -3), bt.basis.y)
+	elif optics:
+		norden.camera(self, bt)
+		return
 	else:
+		bomber.instruments(bt)
+		bomber.parts.instruments.set_shader_parameter("direction", norden.direction)
 		var lp: Vector3
 		var e: Vector3
 		if mode == "pilot":
@@ -992,8 +1081,11 @@ func _camera(dt: float) -> void:
 			if not dragging:
 				cl_yaw *= 1.0 - minf(1.0, dt * 0.8)
 				cl_pitch *= 1.0 - minf(1.0, dt * 0.8)
-			e = Vector3(cl_pitch, cl_yaw, 0)
-			fov = 74.0
+			# Lean past the right horn of the wheel to see the gear switch.
+			panel_focus = lerpf(panel_focus, 1.0 if zoom else 0.0, minf(1.0, dt * 8.0))
+			lp += Vector3(0.16, 0, 0.02) * panel_focus
+			e = Vector3(cl_pitch, cl_yaw, 0) + Vector3(-0.426, -0.27, 0) * panel_focus
+			fov = 34.0 if zoom else 74.0
 		elif mode == "walk":
 			var fr = Engine.get_physics_interpolation_fraction()
 			if _crew_prev.distance_to(crew.position) > 0.5:
@@ -1082,11 +1174,16 @@ func zone_text() -> String:
 
 func hints_text() -> String:
 	if mode == "pilot":
-		return "W/S pitch · A/D bank · Q/E rudder · R/F throttle · V cockpit/chase · drag to look · X leave seat"
+		var panel = "hold right-click for switches" if view == "cockpit" else "G gear · [ ] flaps · P hold"
+		return "W/S pitch · A/D bank · Q/E rudder · R/F power · V view · " + panel + " · X leave seat"
 	if mode == "walk":
-		return "WASD walk · mouse look · E take station · 1–7 jump to a station · M sound"
+		return "WASD walk · mouse look · E take nearby station · nose forward, tail aft · M sound"
+	if optics:
+		if norden.tracking():
+			return "A arm release · C new target · B release by hand · right-click magnify · N gun sight · X leave"
+		return "Mouse moves the telescope · click or Space to mark · right-click magnify · N gun sight · X leave"
 	var t = "Mouse aim · hold click or Space to fire · right-click zoom · arrows fine-aim · X leave station"
-	return t + (" · B drop bomb" if STATIONS[cur].get("bomb", false) else "")
+	return t + (" · N Norden · B release" if STATIONS[cur].get("bomb", false) else "")
 
 
 func map_pos() -> Vector2:
@@ -1184,6 +1281,17 @@ var TOURS = {
 }
 
 
+## Only the scripted camera tests stage a walker at each stop. Remote tests must
+## let a crew update reach the host before asking it to check the new position.
+func _tour_station(i: int) -> void:
+	leave_station()
+	_place_at(Vector2(0, -6.78) if i == 0 else STATIONS[i].exit, 0.0)
+	if not net.is_host():
+		for frame in 6:
+			await get_tree().physics_frame
+	take_station(i)
+
+
 func _tour(dt: float) -> void:
 	_tour_t += dt
 	_tour_log -= dt
@@ -1226,7 +1334,7 @@ func _tour(dt: float) -> void:
 				get_viewport().get_texture().get_image().save_png(dir + "/" + s[2] + ".png")
 				print("%s shot %s" % [tour, s[2]])
 			"station":
-				take_station(s[2])
+				_tour_station(s[2])
 			"leave":
 				leave_station()
 			"walk":
@@ -1287,7 +1395,7 @@ func _tour_autoaim(dt: float) -> void:
 			if _arc_angles(i, ld) == Vector2.INF:
 				continue
 			if not (i == cur and mode == "gun") and owners[i] == 0:
-				take_station(i)
+				_tour_station(i)
 			break
 	if mode != "gun":
 		return

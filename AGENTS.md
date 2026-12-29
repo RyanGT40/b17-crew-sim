@@ -13,15 +13,28 @@ A co-op B-17 crew game in Godot 4.8 (GDScript). Players fly the bomber, walk aro
 it in flight, and man its guns, solo or with up to six people. It is also a portfolio piece
 for Ryan (RyanGT40), so the README and the code should read well to someone new to it.
 
+Ryan wants it to become a full simulation: realistic flight, cockpit controls worked by hand,
+no jumping between stations, a working Norden sight and a navigator's station. The first stage
+of that is in.
+
 ## Where it stands
 
 Playable prototype. The host/client game has only been tested on one PC, with simulated lag.
 
 Working:
 
-- Flight, autopilot, engine and airframe damage, enemy fighters, guns, bombs
+- Flight (`bomber.gd`): the flight path lags the nose, banking turns the aircraft, and there is
+  stall, trim, drag from gear and flaps, and yaw towards a dead engine. The numbers are tuned by
+  feel, not taken from performance data. Flights start in cruise at 2,400 m with the gear up
+- Engine and airframe damage, enemy fighters, guns, bombs
+- Cockpit controls worked with the mouse (`cockpit.gd`): gear, flaps, trim, altitude hold and
+  throttles. The switches have keys as well. The gauges are live
+- The Norden sight (`norden.gd`): the bombardier marks a point, and the sight steers through the
+  autopilot or, if the pilot is flying by hand, moves the direction indicator on the panel. Once
+  armed, it releases one bomb by itself
 - Seven stations: pilot, bombardier with chin turret, top turret, ball turret, left waist,
-  right waist, tail
+  right waist, tail. There is no key for changing station. Players walk, and the host refuses a
+  station that is out of reach
 - Walking the full length of the fuselage: nose, crawlway under the pilots, flight deck, bomb
   bay catwalk, radio room, waist and tail. You duck through the doorways
 - Co-op multiplayer over ENet, with prediction, interpolation and lag compensation
@@ -34,19 +47,23 @@ Working:
 - Parts the original model left out: the navigator's astrodome, the bombardier's flat aiming
   pane, and the tail wheel's arm and well. The well's housing stands in the rear waist, and the
   walkway climbs over it
-- Moving landing gear and control surfaces. The gear is down at spawn and folds up over
-  9 s; the ailerons, elevators and rudder follow the pilot's inputs, and so do the pilots'
+- Moving landing gear, flaps and control surfaces. Full travel takes the gear 9 s and the flaps
+  12 s. The ailerons, elevators and rudder follow the pilot's inputs, and so do the pilots'
   columns, wheels and throttles (`b17_model.gd`, `pose()`)
 
 Not done, or weak:
 
-- **Drawing cost.** The detailed aircraft is heavier to draw than `b87ecd2`. On a machine with
-  no graphics card, a frame takes about 1.3 times as long from outside. Inside it takes about
-  2.3 times as long in the radio room, 3.4 in the cockpit and 4 to 6 in the waist (640x360 and
-  1280x720, run in turn with the old version). Nobody has measured it on a graphics card
+- **No runway, take-off or landing.** Below 40 m the aircraft counts as lost in the sea
+- **No navigator's station.** [docs/navigator.md](docs/navigator.md) is the plan, in four stages
+- **Nothing to bomb** but sea and islands
+- **No joystick support.** Flight input is keys, either fully on or off
+- **Drawing cost on weak graphics.** At 1280x720 a Radeon RX 9070 XT needs less than 0.8 ms of
+  GPU time for each of five test views. The integrated graphics of a Ryzen 7 9800X3D needs 20 to
+  23 ms inside the aircraft, against 12 to 14 for `b87ecd2`, so it can't hold 60 frames a second
+  there. The README has the table
 - No packaged build or GitHub release
-- No CI. The checks are the scripted runs described below, and only `walk_check.gd` decides for
-  itself whether it passed
+- No CI. The walk, flight, instrument, sim and co-op checks decide for themselves whether they
+  passed. For the tours, someone has to look at the pictures
 - The outer markings are low resolution: they are the original model's own sheet
 - No crew figures at unmanned stations
 - No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle
@@ -79,18 +96,28 @@ Not done, or weak:
 11. Second detail pass: the tail wheel, nose glass, astrodome and anti-glare paint, tail frames
     built as true ovals, a proper entry door, and a check that no part is left hanging in the
     air (it found 92). Links and guns seen from outside are drawn as simpler stand-ins
+12. Measured the drawing cost on two graphics chips, and replaced the pilots' painted gauges
+    with working ones
+13. First stage of the full simulation: a new flight model, flaps, cockpit controls you click,
+    walking as the only way to change station, the Norden sight, and the navigator's plan
 
 ## Next steps
 
-Suggested order. Ryan has not committed to it, so ask before starting something large.
+Suggested order. Ryan has not committed to it, so ask before starting something large. He has
+been asked to pick between the first two.
 
-1. **Bring the drawing cost down**, and measure it on a real graphics card.
-2. **Windows build on the Releases page**, so people can play without installing Godot.
+1. **Take-off and landing:** a runway, wheels that touch the ground, brakes and the tail wheel.
+   Until then the gear and flaps matter little.
+2. **The navigator's station,** starting with stage 1 of the plan: chart, watch and log.
+3. **Something to bomb,** with results the crew can see.
+4. **Joystick and throttle support.**
+5. **Bring the drawing cost down** for integrated graphics.
+6. **Windows build on the Releases page**, so people can play without installing Godot.
    Needs Godot's export templates.
-3. **Test multiplayer on two real computers**, first on a home network.
-4. **Crew figures at unmanned stations.**
-5. **Internet play without port forwarding**, through a relay or Steam networking.
-6. **Sound, fighter AI and a deeper damage model** (fires, control surfaces, repairs).
+7. **Test multiplayer on two real computers**, first on a home network.
+8. **Crew figures at unmanned stations.**
+9. **Internet play without port forwarding**, through a relay or Steam networking.
+10. **Sound, fighter AI and a deeper damage model** (fires, control surfaces, repairs).
 
 Open decision for Ryan: whether to buy a better aircraft model. Two were shortlisted on
 CGTrader: [a detailed exterior](https://www.cgtrader.com/3d-models/aircraft/historic-aircraft/boeing-b-17-flying-fortress-ww2)
@@ -118,33 +145,55 @@ moving, and read this file's status and next steps on arrival.
 ## Running and checking it
 
 `godot` stands for the Godot 4.8 executable. The game needs a GPU and a display. On a
-machine without them you can still import the project and check that the scripts load.
+machine without them you can still import the project and run the checks marked "no display".
 
 ```
 # After a fresh clone, import the assets first
 godot --headless --path . --import
 
-# Do the scripts load? Works without a display. Look for ERROR or SCRIPT ERROR.
+# Do the scripts load? No display. Look for ERROR or SCRIPT ERROR.
 godot --headless --path . --quit-after 90
 
-# Walk the whole aircraft and get in and out of every station. Works without a display, and
-# exits with 1 if something is wrong
+# Walk the whole aircraft, get in and out of every station, and try to take ones that are out
+# of reach. No display
 godot --headless --path . -s res://tools/walk_check.gd
+
+# Flight: cruise, drag, turns, stall, a lost engine, prediction replay, and a remote pilot's
+# late inputs. No display
+godot --headless --path . -s res://tools/flight_check.gd
+
+# Gauges. No display, but leave out --headless and it saves pictures too
+godot --headless --path . -s res://tools/instrument_check.gd
+
+# Click the switches, drag the throttles, fly two bomb runs. Same about the display
+godot --headless --path . --fixed-fps 60 -s res://tools/sim_check.gd
+
+# Co-op: starts its own second player, who bombs and then flies with 100 ms of lag each way.
+# No display. Takes about a minute, and nothing else may be hosting
+godot --headless --path . -s res://tools/coop_check.gd
 
 # Solo tour: about 25 seconds, saves screenshots to _shots/. The README's four pictures are
 # from a run with --resolution 1280x720
 godot --path . -- --tour
 
-# Multiplayer with 100 ms of lag each way: two terminals, the host first
+# Multiplayer with 100 ms of lag each way: two terminals, the host first. --norewind on the
+# host turns lag compensation off
 godot --path . -- --tour=laghost --lag=100
 godot --path . -- --tour=lagclient --join=127.0.0.1 --lag=100
+
+# GPU time for five fixed views
+godot --path . --disable-vsync --resolution 1280x720 --audio-driver Dummy -s res://tools/render_check.gd
 
 # Where did the guns and propellers end up?
 godot --headless --path . -s res://tools/probe.gd
 
-# Gear and control surfaces: prints which way each moves, saves close-ups to _shots/
+# Gear, flaps and control surfaces: prints which way each moves, saves close-ups to _shots/
 godot --path . -s res://tools/parts_check.gd
 ```
+
+The walk, flight, instrument, sim and co-op checks exit with 1 if something is wrong and end
+with a line that says how they did. **Look for that line.** A script error stops a check before
+it gets there, and then it runs on for ever, or exits with 0 if it was given `--quit-after`.
 
 ### Rebuilding the model
 
@@ -166,6 +215,7 @@ godot --headless --path . --import
 | `draw.py`, `textures.py` | Drawing tools and stroke font; every added texture |
 | `cabin.py` | The model's cabin shell: doorways, finishes, radio room floor height |
 | `airframe.py` | The outside where guns come through, and faults in the original mesh |
+| `instruments.py` | The pilots' gauges, placards and switch box. `textures.py` paints its sheet and `build_parts.py` fits it to the panel |
 | `build_guns.py` | Guns, chute links, ball turret |
 | `hull.py` | The cabin as the builder sees it: rays against the walls, the walking route |
 | `props.py` | Equipment, compartment by compartment |
@@ -187,6 +237,9 @@ it.
 - **Equipment and finishes:** the same foundation's survey of B-17G interiors, and the Haynes
   B-17 manual.
 - **Check lists on the seat armour:** the approved B-17F and G list, revised 1 March 1944.
+- **Pilots' panel:** a B-17G panel diagram and key (ships.bouwman.com/B17/MainPanel.html) and the
+  wartime *Pilot Training Manual for the B-17 Flying Fortress* (archive.org/details/50-13). The
+  navigator's plan draws on the same manual.
 - **The aircraft:** the model carries the markings of 42-97385, a B-17G-45-BO of the 398th Bomb
   Group. That block had open waist windows, so ours have no glass.
 - **Tail wheel:** photographs of *Sentimental Journey* (HGR) and of a wreck's tail gear
@@ -199,8 +252,11 @@ it.
 - **Olive paint:** ANA 613 as Munsell 7.0Y 3.62/1.5. The original sheet's was mustard.
 
 Estimates rather than sourced: the chute links' 25 mm pitch and 40 mm height, one pair of
-nose boxes feeding both cheek guns, and the size of the tail wheel's well. The bombs are 13 cm
-shorter than real ones because the model's bomb bay is too short for them.
+nose boxes feeding both cheek guns, the size of the tail wheel's well, and the gauges'
+graduations, colours and placard wording. The bombs are 13 cm shorter than real ones because
+the model's bomb bay is too short for them. The switch box under the panel is a compact layout
+for the game, not a copy of the real pedestal. The sight works from the game's own falling
+bombs, not from real bombing tables.
 
 ### Checked against published dimensions
 
@@ -230,23 +286,29 @@ without a GPU.
 
 After any change, run the solo tour and look at the screenshots, because most mistakes here
 are visual. The README's pictures are its stops `11_side`, `02_cockpit`, `07_top` and
-`08_left_waist_gun`. After touching `net.gd`, `combat.gd` or the stations, run the lag test too.
-When it runs headless, the client logs four errors at its two screenshot steps, because there
-is no picture to save. They don't matter. Results on the B-17 so far:
+`08_left_waist_gun`. After touching `net.gd`, `combat.gd` or the stations, run the co-op check
+and the lag test too. When the lag test runs headless, the client logs four errors at its two
+screenshot steps, because there is no picture to save. They don't matter. Results on the B-17
+so far:
 
 - Original code: 26 kills, 130 hits from 313 remote shots, and `corr=0.000`. Three more runs,
-  on the machine used for the results below, gave 26 to 28 kills
+  on the machine used for the next two results, gave 26 to 28 kills
 - After the gear change, three runs: 23 to 27 kills, and 117 to 135 hits from 295 to 348 shots
 - After the second detail pass, three runs: 23 to 25 kills, and 115 to 133 hits from 305 to 333
   shots. The last of them was on `a72f3f1`
+- After the first stage of the full simulation, eight runs: 20 to 30 kills, and 100 to 154 hits
+  from 258 to 363 shots. `9715189`, run three times in between on the same machine, gave 25 to
+  31 kills, and 125 to 155 hits from 308 to 379 shots. One run with `--norewind` gave 4 kills,
+  and 22 hits from 377 shots
 
-In both versions the client jumps about 30 m when it takes the pilot seat (known, below).
-With the new model, a second correction of about 2 m follows a second later. The cause is
-in `net.gd`, `host_pilot_inputs()`: right after the seat change one pilot input arrives
-late, and the host repeats the previous one. The original code does the same, but there
-the late input falls while the input is still constant. The new model loads at a different
-speed, which shifts it onto the tick where the scripted roll begins. A small input buffer
-on the host would fix both versions.
+Single runs vary a lot, so compare several, and compare hit rates (37 to 42% in all of these with
+lag compensation on, 6% without) before kills.
+
+The view jumps when a client takes the pilot seat (known, below). The client's log shows it as
+`corr=35.002`, and `corr` should stay at 0.000 from then on. Before `PILOT_BUFFER` in `net.gd`, a
+second jump of about 1.75 m often followed. That is one tick's travel: an input came late, so the
+host repeated the last one and flew a step the pilot never had. `late_inputs()` in
+`flight_check.gd` covers it.
 
 A warning about leaked ObjectDB instances at exit is known and harmless so far.
 
@@ -255,15 +317,33 @@ A warning about leaked ObjectDB instances at exit is known and harmless so far.
 - **Axes.** In aircraft space, -Z is forward, +X is right and +Y is up. The model's source
   file maps as `(x, y, z) = (by - 15.76, bz - 3.125, bx - 11.3)`.
 - **Moving parts are found by position.** `b17_model.gd` still sorts the propellers and the
-  chin and top turret housings by where they sit. The gear and control surfaces are found by their bounds
-  in `tools/blender/build_parts.py`, and the script stops if any is missing. Another
-  aircraft model needs new regions, gun mounts and hit volumes, plus new `STATIONS` and
+  chin and top turret housings by where they sit. The gear, flaps and control surfaces are found
+  by their bounds in `tools/blender/build_parts.py`, and the script stops if any is missing.
+  Another aircraft model needs new regions, gun mounts and hit volumes, plus new `STATIONS` and
   `SEGS` in `main.gd`.
-- **Gear and control surface nodes** (`Gear_*`, `Ctl_*`) have their origins on their
-  pivots. For control surfaces, the local X axis is the hinge. The main gear folds as a
+- **Gear, flap and control surface nodes** (`Gear_*`, `Ctl_*`) have their origins on their
+  pivots. For flaps and control surfaces, the local X axis is the hinge. The main gear folds as a
   two-link chain (drag brace and link, meeting at `Gear_?_knee`). The same maths is in
   `pose_preview.py` and `b17_model.gd`, so change both together.
-- **The bomber's state array** (`pack_state`) now ends with `gear`, at index 10.
+- **The bomber's state array** (`pack_state`) has 16 entries. `gear` is 10, 11 holds flaps, flap
+  setting, trim and flight path together, and then come `gear_up`, `autopilot`, `ap_alt` and
+  `steer`. Anything new that `step()` depends on has to go in, or a remote pilot's prediction
+  drifts away from the host.
+- **Switches are thrown once, by the host.** `net.request_control()` leads to `operate()` in
+  `bomber.gd`. Never do it in `step()`, which a remote pilot's prediction replays.
+- **Adding a cockpit switch** means the same name in four files: `SWITCHES` in `instruments.py`,
+  `KEYS` and `LABELS` in `cockpit.gd`, `operate()` in `bomber.gd` and `switches()` in
+  `b17_model.gd`. Then rebuild the `instruments` texture and the parts file. The sheet has room
+  for 32 placards and uses 21.
+- **The dial sheet and `instruments.gdshader` share cell numbers.** Move a gauge in one and the
+  other has to follow.
+- **The sight and the bombs share `fall_velocity()`** in `combat.gd`. `forecast()` runs a whole
+  fall each tick while a target is marked, about 0.2 ms at cruise height. Change how bombs fall
+  anywhere else and the sight will miss.
+- **The sight's mark is an absolute position,** so it survives a shift of the origin.
+- **Taking a station needs the player beside it.** `in_reach()` in `main.gd` is checked by the
+  player's machine and again by the host. Scripted runs use `_tour_station()`, which puts the
+  walker there first.
 - **`hull.py` reads `SEGS`, `LINTELS`, `LANE`, `DUCK` and `STATIONS` out of `main.gd`.** After
   you change any of them, rebuild the interior so the floors and checks follow. It also repeats
   the sums in `ceiling_at()` (`main.gd`) and the eye height in `crew.gd`, so change those
@@ -287,7 +367,7 @@ A warning about leaked ObjectDB instances at exit is known and harmless so far.
   window, and the wall can't be seen from behind.
 - **Station counts are repeated.** Adding a station means extending `STATIONS`,
   `TURRET_ORDER`, `owners`, `st_aim`, `st_fire`, `_fire_t` and `ammo` in `main.gd` (several
-  are set again in `start_game` and on restart), `st_lag` in `net.gd`, and the number keys.
+  are set again in `start_game` and on restart), and `st_lag` in `net.gd`.
 - **Simulation goes in `_physics_process`, drawing in `_process`.** Anything placed every
   frame needs physics interpolation off. Anything teleported needs
   `reset_physics_interpolation()`.
@@ -295,8 +375,9 @@ A warning about leaked ObjectDB instances at exit is known and harmless so far.
   state directly inside an RPC.
 - **Positions go over the network as absolute coordinates**, because each player's floating
   origin moves separately.
-- **Snapshots must stay under about 1,400 bytes**, or packets get split.
-- **Taking the pilot seat as a client** makes the view jump about 30 m. Known, not fixed.
+- **Snapshots must stay under about 1,400 bytes**, or packets get split. With five fighters one
+  is about 580.
+- **Taking the pilot seat as a client** makes the view jump about 35 m. Known, not fixed.
 - `scripts/bomber_model.gd` is the old B-29 and is unused.
 
 ## Ground rules
@@ -307,4 +388,4 @@ A warning about leaked ObjectDB instances at exit is known and harmless so far.
 - This repository is public. Keep passwords, keys and personal details out of it.
 - Ask Ryan before buying anything, deleting files, or publishing a release.
 - Report test results as measured. The 29 versus 6 kills comparison in the README comes from
-  single runs made before the B-17 switch, and has not been repeated on the B-17.
+  single runs made before the B-17 switch. The B-17 results above show a similar gap.

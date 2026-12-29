@@ -69,6 +69,24 @@ see [Testing](#testing).
   tailplane along the model's own hinge line. The main gear swings forward into the
   nacelles while its drag brace folds at the knee, solved as a two-link chain, leaving part
   of the wheel exposed as on the real aircraft.
+- **Working flight instruments.** Hold the right mouse button in the cockpit to look down
+  at the panel. The horizon, heading, altimeter, airspeed, turn and climb indicators follow
+  the aircraft. The dials use mph and feet; the HUD uses km/h and metres. The paired engine
+  needles estimate RPM and pressures from throttle and which engines are running.
+- **Switches you click.** Gear, flaps, trim, altitude hold and the throttles are worked by
+  clicking or dragging the controls themselves. Picking measures how far the mouse's line of
+  sight passes from each moving handle, so it keeps working at any zoom or bank. The switch
+  box is a compact game layout, not a copy of the real pedestal.
+- **A flight path that lags the nose.** The aircraft turns by banking, loses height if you
+  don't hold it up in a steep turn, slows with the gear or flaps out, stalls, and swings
+  towards a dead engine. The numbers are tuned by feel around a 235 mph cruise, not taken
+  from flight test data.
+- **A bombsight that flies the aircraft.** The bombardier marks a point on the ground and the
+  sight holds it while the target closes. With altitude hold on, or nobody in the pilot's seat,
+  it steers the bomber onto the target. If the pilot is flying by hand, it moves the direction
+  indicator on the panel instead. An armed sight releases one bomb when the sighting and
+  dropping angles meet, and holds it back if the aircraft is banked or off course. It works
+  out where a bomb would land with the same steps that move a falling one.
 - **Floating origin.** The world shifts every 2 km to keep the bomber near the origin, so
   positions stay precise on long flights. Positions cross the network as absolute
   coordinates, because each player's origin moves on its own schedule.
@@ -102,10 +120,15 @@ altitude.
 
 | Where | Keys |
 |---|---|
-| Pilot | W/S pitch · A/D bank · Q/E rudder · R/F throttle · V cockpit/chase · drag to look · X leave seat |
-| On foot | WASD walk · mouse look (click to capture, Esc releases) · E take station |
+| Pilot | W/S pitch · A/D bank · Q/E rudder · R/F throttle · G gear · [ ] flaps · , . trim · P altitude hold · V cockpit/chase · drag to look · X leave seat |
+| In the cockpit | Hold right-click to lean in to the panel · click a switch · drag the throttles |
+| On foot | WASD walk · mouse look (click to capture, Esc releases) · E take the station beside you |
 | Gunner | Mouse aim · click or Space fire · right-click zoom · arrows fine-aim · X leave · B drop bomb (bombardier) |
-| Anywhere | 1–7 jump to a station · M sound |
+| Norden sight | N opens it from the nose · mouse moves the telescope · click or Space marks the target · A arms the release · C picks a new target · right-click magnifies |
+| Anywhere | M sound |
+
+There is no key for changing stations: leave your seat and walk. The map in the corner shows
+which ones are free.
 
 The seven stations are the pilot, the bombardier (chin turret and bombs), the top turret,
 the ball turret, the left and right waist guns, and the tail guns.
@@ -119,17 +142,53 @@ Godot 4.8 executable. Open the project in the editor once first, so the model is
 # Walk the length of the aircraft and use every station (needs no display)
 godot --headless --path . -s res://tools/walk_check.gd
 
+# Check the gauges. Omit --headless to save two panel views to _shots/ as well.
+godot --headless --path . -s res://tools/instrument_check.gd
+
+# Cruise, gear and flap drag, turns, stall, engine failure, prediction replay, late inputs
+godot --headless --path . -s res://tools/flight_check.gd
+
+# Click the cockpit switches, then fly two bomb runs with the Norden sight.
+# Omit --headless to save pictures.
+godot --headless --path . --fixed-fps 60 -s res://tools/sim_check.gd
+
 # Solo: visit the stations and save screenshots to _shots/
 godot --path . -- --tour
+
+# GPU time and draw calls for five fixed views (needs a display)
+godot --path . --disable-vsync --resolution 1280x720 --audio-driver Dummy -s res://tools/render_check.gd
 
 # Lag test: run these in two terminals, the host first
 godot --path . -- --tour=laghost --lag=100
 godot --path . -- --tour=lagclient --join=127.0.0.1 --lag=100
+
+# Co-op: starts its own second player, who bombs and then flies from the other end of a
+# 100 ms delay. Takes about a minute, needs no display.
+godot --headless --path . -s res://tools/coop_check.gd
 ```
 
 `--lag=100` delays messages by 100 ms each way. Add `--norewind` to the host to compare
 without lag compensation. The host logs `remote_hits=hits/shots`, and the client logs
 `corr=`, the size of its prediction corrections in metres.
+
+### What the extra detail costs
+
+The chase view got cheaper to draw, but inside the bomber the difference depends on the
+graphics card. Here is the median GPU time in milliseconds for the earlier model (`b87ecd2`)
+and the detailed one (`9715189`), at 1280x720. Lower is better.
+
+| View | Radeon RX 9070 XT, earlier → detailed | Ryzen 7 9800X3D integrated Radeon, earlier → detailed |
+|---|---:|---:|
+| Chase | 0.593 → 0.525 | 12.024 → 11.179 |
+| Cockpit | 0.584 → 0.692 | 13.934 → 22.551 |
+| Radio room, looking aft | 0.572 → 0.726 | 12.269 → 21.036 |
+| Waist, looking aft | 0.574 → 0.762 | 12.678 → 23.264 |
+| Left waist window | 0.578 → 0.695 | 12.412 → 19.928 |
+
+`render_check.gd` holds the aircraft still with the HUD off. It warms up each view for
+150 frames, then times 501. These are GPU times, not gameplay frame rates. Both builds used
+fresh headless imports and ran on Windows 11 with Godot 4.8 Forward+ (Vulkan). The RX figures
+are the middle of three runs per build, alternating builds. The integrated GPU ran each once.
 
 ## Code
 
@@ -141,10 +200,12 @@ without lag compensation. The host logs `remote_hits=hits/shots`, and the client
 | `scripts/b17_model.gd` | Loads the B-17, separates its moving parts, guns and chutes, hit volumes |
 | `scripts/finish.gd` | Gives the aircraft its shaders |
 | `scripts/crew.gd` | Walking inside the aircraft |
+| `scripts/cockpit.gd` | Clicking and dragging the pilot's controls |
+| `scripts/norden.gd` | The bombsight: marking, steering and release |
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
 | `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, ocean, islands and tracers |
-| `tools/` | Walk check, model viewer, gun and propeller probe, gear and control-surface check |
+| `tools/` | Walk, flight, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check |
 | `tools/blender/` | Builds the aircraft from the original model, and its guns, cabin and textures |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
@@ -153,11 +214,14 @@ without lag compensation. The host logs `remote_hits=hits/shots`, and the client
 
 ## Known limits and next steps
 
-- The detailed aircraft is heavier to draw than before, and has not yet been measured on a
-  graphics card. Bringing that down is the current work.
+- The [cabin views](#what-the-extra-detail-costs) take more than the 16.67 ms available for
+  60 frames a second on the integrated GPU tested here.
 - The markings on the outside are low resolution.
 - Internet play needs port forwarding. A relay or Steam networking would remove that.
 - Fighter AI and the damage model are basic.
+- Flights start in cruise. There is no runway, take-off or landing yet.
+- The navigator's table can't be used yet. [The plan](docs/navigator.md) covers charts,
+  dead reckoning, wind, radio bearings and star sights.
 - A packaged build, so people can play without installing Godot.
 
 ## Credits

@@ -15,6 +15,7 @@
 #   crinkle   wrinkle-finish black       canvas   webbing and seat covers
 #   gun       parkerised steel           jacket   the gun's perforated barrel jacket
 #   glass     scratches and wipe marks on plexiglass
+#   instruments  pilots' dials and legends, on a fixed grid shared with the instrument shader
 # Atlases (the regions are listed in atlas.json, in fractions of the sheet):
 #   equip     radio faces, dials, placards, chart (opaque)
 #   marks     stencils and small labels (cut out with alpha)
@@ -901,7 +902,14 @@ def glass():
     save("glass", np.clip(0.45 * hair + 0.34 * blur(wiped, 1.3) * smooth(cloud, -1.2, 1.2) + 0.45 * blur(dust, 0.6) + 0.30 * smooth(cloud, -0.8, 2.6), 0, 1))
 
 
-ALL = {f.__name__: f for f in (skin, strut, panel, ply, fabric, mat, paint, crinkle, canvas, gun, jacket, equip, marks, glass)}
+def instruments():
+    from instruments import paint_faces
+    sheet = Sheet(2048)
+    paint_faces(sheet)
+    save("instruments", sheet.col, jpg=False)
+
+
+ALL = {f.__name__: f for f in (skin, strut, panel, ply, fabric, mat, paint, crinkle, canvas, gun, jacket, equip, marks, glass, instruments)}
 atlas_file = os.path.join(OUT, "atlas.json")
 if os.path.exists(atlas_file):
     ATLAS.update(json.load(open(atlas_file)))

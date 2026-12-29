@@ -23,6 +23,8 @@ Changes: `models/b17/b17_parts.gltf` is a modified copy, made by
 - adds an astrodome, and a well and a supporting arm for the tail wheel
 - recuts the two windows over the pilots, and adds their frames, seals and curtains
 - replaces the clear nose cone with a rounder one that has a flat aiming pane
+- keeps the pilots' panel and mounting screws but replaces the original gauges and lenses
+  with new cases, dials, placards, switches and a working gear-down lamp
 
 At load time the game also splits the propellers and the chin and top turret housings into
 moving parts, and draws the skin with its own shader, which adds metal, panel seams and rivets
@@ -37,3 +39,9 @@ scripts in `tools/blender/`. The textures are generated from noise and simple sh
 lettering is drawn stroke by stroke in code. They contain no third-party assets or fonts.
 Published drawings and descriptions were used as reference for sizes, layout and wording;
 [AGENTS.md](AGENTS.md) lists them.
+
+For the cockpit, the [B-17G panel diagram and key](http://ships.bouwman.com/B17/MainPanel.html)
+guided the layout. The [Pilot Training Manual for the B-17 Flying Fortress](https://archive.org/details/50-13)
+describes the instruments, gear light and power settings. The dials and lettering are drawn
+in `tools/blender/instruments.py`, not taken from the pictures. Their graduations, colours,
+placard wording and case depths are estimates, not a record of this particular aircraft.

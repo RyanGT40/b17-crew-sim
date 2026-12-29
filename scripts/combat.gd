@@ -56,6 +56,7 @@ func reset() -> void:
 	kills = 0
 	spawn_t = 30.0
 	bombs_left = BOMBS
+	_bomb_t = 0.0
 	_warned = false
 
 
@@ -379,7 +380,28 @@ func can_bomb() -> bool:
 	return bombs_left > 0 and _bomb_t <= 0.0
 
 
-func spawn_bomb(local: Vector3) -> void:
+const RACK := Vector3(0, -1.75, -5.0)
+
+
+static func fall_velocity(v: Vector3, dt: float) -> Vector3:
+	return (v + Vector3(0, -9.8 * dt, 0)) * (1.0 - dt * 0.03)
+
+
+## Preview the same fixed ticks as a live game object; don't create a second
+## set of flight rules for the sight. Only used while tracking a mark.
+func forecast() -> Vector3:
+	var p: Vector3 = g.bomber.to_global(RACK)
+	var v: Vector3 = g.bomber.vel
+	var dt: float = g.net.TICK
+	for i in 7200:
+		v = fall_velocity(v, dt)
+		p += v * dt
+		if p.y <= 0.0:
+			break
+	return p
+
+
+func spawn_bomb(position_at_release: Vector3, velocity: Vector3) -> void:
 	_bomb_t = 0.35
 	var n = Node3D.new()
 	Geo.cyl(n, 0.28, 0.28, 1.6, _fmat, Vector3.ZERO, Vector3(PI / 2, 0, 0), 10)
@@ -387,9 +409,9 @@ func spawn_bomb(local: Vector3) -> void:
 	Geo.box(n, Vector3(0.7, 0.04, 0.4), _fmat, Vector3(0, 0, 0.85))
 	Geo.box(n, Vector3(0.04, 0.7, 0.4), _fmat, Vector3(0, 0, 0.85))
 	add_child(n)
-	n.global_position = g.bomber.to_global(local)
+	n.global_position = position_at_release
 	n.reset_physics_interpolation()
-	bombs.append({"node": n, "v": g.bomber.vel})
+	bombs.append({"node": n, "v": velocity})
 
 
 func update_bombs(dt: float) -> void:
@@ -397,7 +419,7 @@ func update_bombs(dt: float) -> void:
 	for i in range(bombs.size() - 1, -1, -1):
 		var b = bombs[i]
 		var n: Node3D = b.node
-		b.v = (b.v + Vector3(0, -9.8 * dt, 0)) * (1.0 - dt * 0.03)
+		b.v = fall_velocity(b.v, dt)
 		n.position += b.v * dt
 		var vd: Vector3 = b.v.normalized()
 		if absf(vd.y) < 0.98:

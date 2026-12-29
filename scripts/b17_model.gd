@@ -33,6 +33,8 @@ const SURFACES := {
 	"Ctl_elevator_R": {"in": 0, "max": 0.35, "dir": Vector3.UP},
 	"Ctl_aileron_L": {"in": 1, "max": 0.26, "dir": Vector3.UP},
 	"Ctl_aileron_R": {"in": 1, "max": 0.26, "dir": Vector3.DOWN},
+	"Ctl_flap_L": {"in": 3, "max": PI / 4, "dir": Vector3.DOWN},
+	"Ctl_flap_R": {"in": 3, "max": PI / 4, "dir": Vector3.DOWN},
 	"Ctl_rudder": {"in": 2, "max": 0.35, "dir": Vector3.LEFT},
 }
 
@@ -111,13 +113,19 @@ static func build(b: Node3D) -> Dictionary:
 	# part name -> list of [mesh arrays in aircraft space, material]
 	var pieces = {}
 	for mi in scene.find_children("*", "MeshInstance3D", true, false):
+		if mi.name.begins_with("Panel_"):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_end = NEAR
+			continue
 		if mi.name.begins_with("Gear_") or mi.name.begins_with("Ctl_"):   # posed by pose()
 			for s in mi.mesh.get_surface_count():
-				mi.set_surface_override_material(s, Finish.loose(mi.mesh.surface_get_material(s), "cloth" if mi.name.begins_with("Ctl_") else "smooth"))
+				var fabric = mi.name.begins_with("Ctl_") and not mi.name.begins_with("Ctl_flap_")
+				mi.set_surface_override_material(s, Finish.loose(mi.mesh.surface_get_material(s), "cloth" if fabric else "smooth"))
 			continue
 		var mesh: Mesh = mi.mesh
 		# the engines are 144,000 triangles inside closed cowlings; the others are screws, seals and frames
-		if mesh.surface_get_material(0).resource_name.contains("engine") or mi.name in ["Airframe_fit_steel", "Airframe_fit_rubber", "Airframe_fit_bronze_green"]:
+		var material_name := mesh.surface_get_material(0).resource_name
+		if material_name.contains("engine") or material_name.contains("screw") or mi.name in ["Airframe_fit_steel", "Airframe_fit_rubber", "Airframe_fit_bronze_green"]:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var xf: Transform3D = to_b * mi.global_transform
 		var keep = ArrayMesh.new()
@@ -146,6 +154,13 @@ static func build(b: Node3D) -> Dictionary:
 	var parts = {"props": _props(b, pieces), "turrets": _turrets(b, pieces, arms, scene, to_b), "lights": _lights(b),
 		"gear": _gear(scene, to_b), "surfaces": _surfaces(scene, to_b), "controls": _controls(inner, to_b),
 		"bombs": _bombs(inner), "solids": _solids(inner, to_b)}
+	# The mesh is shared, but two bombers must not share the same readings.
+	var panel: MeshInstance3D = scene.find_child("Panel_instruments", true, false)
+	panel.material_override = panel.get_active_material(0).duplicate()
+	parts["instruments"] = panel.material_override
+	parts["switches"] = {}
+	for switch in scene.find_children("Panel_switch_*", "MeshInstance3D", true, false):
+		parts.switches[switch.name.trim_prefix("Panel_switch_")] = _rig(scene, to_b, switch.name)
 	parts["boot"] = _boot(scene, to_b)
 	parts["chutes"] = _chutes(b, inner, to_b, parts.turrets, _fixed_guns(b, inner, to_b, arms), arms)
 	arms.free()
@@ -241,8 +256,8 @@ static func _controls(inner: Node, to_b: Transform3D) -> Dictionary:
 
 
 ## Places the moving parts. gear: 0 down, 1 up. pitch/roll/yaw: -1..1 control inputs.
-static func pose(parts: Dictionary, gear: float, pitch: float, roll: float, yaw: float, throttle := 0.75) -> void:
-	var inp = [pitch, roll, yaw]
+static func pose(parts: Dictionary, gear: float, pitch: float, roll: float, yaw: float, throttle := 0.75, flaps := 0.0) -> void:
+	var inp = [pitch, roll, yaw, flaps]
 	for c in parts.get("surfaces", []):
 		c.node.transform = c.local * Transform3D(Basis(Vector3.RIGHT, inp[c.in] * c.k), Vector3.ZERO)
 	var g: Dictionary = parts.get("gear", {})
@@ -259,6 +274,20 @@ static func pose(parts: Dictionary, gear: float, pitch: float, roll: float, yaw:
 		var w: Transform3D = c["Wheel_" + s].rest
 		_place(c["Wheel_" + s], tip * _about(w.origin, roll * 1.1, Vector3(0, 0.33, 1).normalized()) * w)
 	_place(c.Throttle, _about(c.Throttle.rest.origin, (0.75 - throttle) * 0.8) * c.Throttle.rest)
+
+
+static func switches(parts: Dictionary, gear_up: bool, flap_motion: float, trim: float, ap: bool) -> void:
+	for action in parts.switches:
+		var rig = parts.switches[action]
+		var tip = 0.0
+		match action:
+			"gear": tip = -0.55 if gear_up else 0.55
+			"autopilot": tip = -0.55 if ap else 0.55
+			"flaps_down": tip = 0.5 if flap_motion > 0.001 else 0.0
+			"flaps_up": tip = -0.5 if flap_motion < -0.001 else 0.0
+			"trim_up": tip = -0.6 * maxf(trim, 0)
+			"trim_down": tip = -0.6 * minf(trim, 0)
+		_place(rig, _about(rig.rest.origin, tip) * rig.rest)
 
 
 ## Main gear: the leg swings forward about its top pivot; the drag brace and link fold at

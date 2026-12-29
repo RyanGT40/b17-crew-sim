@@ -51,6 +51,7 @@ MATERIALS = {
     "gun": ("gun", (255, 255, 255), 1.0, 1.0),
     "jacket": ("jacket", (255, 255, 255), 0.72, 0.5),
     "equip": ("equip", (255, 255, 255), 1.0, 1.0),
+    "instruments": ("instruments", (255, 255, 255), 0.0, 0.3),
     "marks": ("marks", (255, 255, 255), 0.0, 0.8),
     "bare": (None, (196, 196, 192), 0.9, 0.36),                # plain aluminium tube and castings
     "steel": (None, (150, 150, 152), 0.9, 0.42),

@@ -17,6 +17,7 @@ const VIEWS := [
 	["gear_left", Vector3(-4.7, -1.5, -5.9), Vector3(0.0, -1.5, -5.9), 75.0],
 	["tail", Vector3(9.0, 3.5, 22.0), Vector3(0.0, 1.0, 7.5), 45.0],
 	["left_wing", Vector3(-10.0, 5.0, 8.0), Vector3(-11.0, 0.0, -2.0), 50.0],
+	["flaps", Vector3(-6.0, -2.0, 5.0), Vector3(-5.0, -0.5, -1.6), 43.0],
 ]
 
 ## Cabin views after the poses: [name, camera, look-at, fov, bombs left of BOMBS].
@@ -67,7 +68,7 @@ func _initialize() -> void:
 	# right aileron down, rudder to the left (-x).
 	for c in p.surfaces:
 		var before = _centre(c.node)
-		Model.pose(p, 0.0, 1.0, 1.0, 1.0)
+		Model.pose(p, 0.0, 1.0, 1.0, 1.0, 0.75, 1.0)
 		var after = _centre(c.node)
 		Model.pose(p, 0.0, 0.0, 0.0, 0.0)
 		print("%s moves %s for +input" % [c.node.name, (after - before).snapped(Vector3.ONE * 0.01)])
@@ -114,7 +115,7 @@ func _process(_dt: float) -> bool:
 		return false
 	var pose = POSES[step / VIEWS.size()]
 	var view = VIEWS[step % VIEWS.size()]
-	Model.pose(b.get_meta("parts"), pose[1], pose[2], pose[3], pose[4])
+	Model.pose(b.get_meta("parts"), pose[1], pose[2], pose[3], pose[4], 0.75, 1.0 - pose[1])
 	cam.fov = view[3]
 	cam.look_at_from_position(view[1], view[2])
 	step += 1

@@ -26,6 +26,7 @@ const SEND_EVERY := 3      # crew and aim updates, 20 a second
 const INTERP := 6.0        # clients render this many ticks behind the newest snapshot
 const HIST := 64           # ticks of fighter history the host keeps for rewinding
 const MAX_REWIND := 40     # never rewind more than about two thirds of a second
+const PILOT_BUFFER := 3    # inputs from a new remote pilot to collect before using the first
 
 var g   # main.gd
 var tick := 0              # host: the simulation tick. Clients: their own tick count.
@@ -167,14 +168,19 @@ func _on_welcome(owners: Array, dead: bool, kills: int, bombs: int) -> void:
 
 # --- sending, once per tick --------------------------------------------------------------
 
+func snapshot() -> Array:
+	var b = g.bomber
+	return [tick, b.pack_state(g.ox, g.oz), g.combat.pack(), pilot_ack,
+		b.hp, b.eng, g.combat.kills, g.combat.bombs_left,
+		g.norden.mark, g.norden.armed, g.norden.released]
+
+
 func send() -> void:
 	tick += 1
 	if not online() or not g.started:
 		return
 	if is_host() and tick % SNAP_EVERY == 0:
-		var b = g.bomber
-		_snap.rpc([tick, b.pack_state(g.ox, g.oz), g.combat.pack(), pilot_ack,
-			b.hp, b.eng, g.combat.kills, g.combat.bombs_left])
+		_snap.rpc(snapshot())
 	if tick % SEND_EVERY == 0:
 		_crew.rpc(g.pack_crew())
 
@@ -199,6 +205,9 @@ func _on_snap(s: Array) -> void:
 	b.eng = s[5]
 	g.combat.kills = s[6]
 	g.combat.bombs_left = s[7]
+	g.norden.mark = s[8]
+	g.norden.armed = s[9]
+	g.norden.released = s[10]
 	if est < 0.0:
 		est = t
 		b.unpack_state(s[1], g.ox, g.oz)
@@ -257,10 +266,10 @@ func _place_bomber(a: Dictionary, b, k: float, extra: float) -> void:
 		az = lerpf(az, sb[2], k)
 		q = q.slerp(sb[3], k)
 		spd = lerpf(spd, sb[4], k)
-		B.throttle = sb[5]
 	B.copy_controls(b.b if b != null else sa)
 	var bs = Basis(q)
-	var pos = Vector3(ax - g.ox, ay, az - g.oz) - bs.z * spd * extra * TICK
+	B.vel = B.flight_velocity(bs, spd)
+	var pos = Vector3(ax - g.ox, ay, az - g.oz) + B.vel * extra * TICK
 	if _blend > 0.0:
 		_blend -= TICK
 		B.position = B.position.lerp(pos, 0.15)
@@ -269,7 +278,6 @@ func _place_bomber(a: Dictionary, b, k: float, extra: float) -> void:
 		B.position = pos
 		B.basis = bs
 	B.speed = spd
-	B.vel = -bs.z * spd
 
 
 # --- client pilot: prediction and reconciliation ------------------------------------------
@@ -315,7 +323,9 @@ func _on_pilot(who: int, list: Array) -> void:
 ## Usually one. None arrived: repeat the last. A backlog built up: take two, to catch up
 ## without throwing away inputs the pilot's own prediction has already used.
 func host_pilot_inputs() -> Array:
-	if pilot_inputs.is_empty():
+	# A repeated input is a step the pilot never flew, and moves their view by a tick's travel.
+	# Let a few collect before starting on a new pilot's, so that a late one isn't missed.
+	if pilot_inputs.size() < (PILOT_BUFFER if pilot_ack < 0 else 1):
 		return [pilot_last]
 	var keys = pilot_inputs.keys()
 	keys.sort()
@@ -387,17 +397,21 @@ func _req_station(i: int) -> void:
 
 
 func _on_req_station(who: int, i: int) -> void:
-	if not is_host():
+	if not is_host() or not g.started or g.dead or i < 0 or i >= g.owners.size():
 		return
-	if g.owners[i] != 0 and g.owners[i] != who:
+	var close = false
+	if who == me():
+		close = g.mode == "walk" and g.in_reach(i, g.crew.position)
+	elif g.avatars.has(who):
+		var a = g.avatars[who]
+		# One 20 Hz crew sample plus a little jitter at walking speed.
+		close = a.station < 0 and g.in_reach(i, a.tpos, 0.16)
+	if g.owners[i] != 0 or g.owners.has(who) or not close:
 		if who == me():
 			g.station_denied(i)
 		else:
 			_denied.rpc_id(who, i)
 		return
-	for k in g.owners.size():
-		if g.owners[k] == who and k != i:
-			_release(k)
 	_set_owner(i, who)
 	if who == me():
 		g.enter_station(i)
@@ -422,6 +436,9 @@ func _on_req_release(who: int) -> void:
 func _release(i: int) -> void:
 	if i == 0:
 		g.bomber.ap_alt = g.bomber.position.y
+		g.bomber.autopilot = false   # empty-seat hold is independent of the pilot's switch
+	elif i == 1:
+		g.norden.clear()
 	_set_owner(i, 0)
 
 
@@ -475,6 +492,65 @@ func _on_aim(who: int, i: int, pitch: float, yaw: float, fire: bool, view: int) 
 
 # --- events ---------------------------------------------------------------------------------
 
+func request_control(action: String) -> void:
+	_control.rpc_id(1, action)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _control(action: String) -> void:
+	var who = _sender()
+	_in(func(): _on_control(who, action))
+
+
+func _on_control(who: int, action: String) -> void:
+	if is_host() and g.started and not g.dead and g.owners[0] == who:
+		g.bomber.operate(action)
+
+
+func _bombardier(who: int) -> bool:
+	return is_host() and g.started and not g.dead and who != 0 and g.owners[1] == who
+
+
+func request_mark(mark: PackedFloat64Array) -> void:
+	_mark.rpc_id(1, mark)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _mark(mark: PackedFloat64Array) -> void:
+	var who = _sender()
+	_in(func(): _on_mark(who, mark))
+
+
+func _on_mark(who: int, mark: PackedFloat64Array) -> void:
+	if not _bombardier(who):
+		return
+	var sight = g.norden
+	sight.clear()
+	if mark.size() != 2 or not is_finite(mark[0]) or not is_finite(mark[1]):
+		return
+	var b = g.bomber
+	var delta = Vector3(mark[0] - g.ox, 0, mark[1] - g.oz) - b.position
+	if delta.length() <= b.position.y * 3.0 + 100 and delta.dot(b.vel.slide(Vector3.UP)) > 0:
+		sight.mark = mark
+		sight.tick(g)
+
+
+func request_arm() -> void:
+	_arm.rpc_id(1)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _arm() -> void:
+	var who = _sender()
+	_in(func(): _on_arm(who))
+
+
+func _on_arm(who: int) -> void:
+	var sight = g.norden
+	if _bombardier(who) and sight.tracking() and not sight.released:
+		sight.armed = not sight.armed and sight.seconds > 0 and g.combat.can_bomb()
+
+
 func request_bomb() -> void:
 	_req_bomb.rpc_id(1)
 
@@ -486,14 +562,27 @@ func _req_bomb() -> void:
 
 
 func _on_req_bomb(who: int) -> void:
-	if is_host() and g.owners[1] == who and g.combat.can_bomb():
-		g.combat.bombs_left -= 1
-		_bomb.rpc(Vector3(randf_range(-0.3, 0.3), -1.75, randf_range(-5.6, -4.4)))
+	if _bombardier(who) and g.combat.can_bomb():
+		release_bomb()
 
 
-@rpc("authority", "call_local", "reliable")
-func _bomb(local: Vector3) -> void:
-	_in(func(): g.combat.spawn_bomb(local))
+## Called during the host tick. Reserve the rack immediately, even if two requests
+## landed in the same queue. All peers see the host's release point and velocity.
+func release_bomb() -> void:
+	if not _bombardier(g.owners[1]) or not g.combat.can_bomb():
+		return
+	g.norden.armed = false
+	g.norden.released = g.norden.tracking()
+	g.combat.bombs_left -= 1
+	var p: Vector3 = g.bomber.to_global(g.combat.RACK + Vector3(randf_range(-0.3, 0.3), 0, randf_range(-0.6, 0.6)))
+	g.combat.spawn_bomb(p, g.bomber.vel)
+	if online():
+		_bomb.rpc(PackedFloat64Array([g.ox + p.x, p.y, g.oz + p.z]), g.bomber.vel)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _bomb(p: PackedFloat64Array, velocity: Vector3) -> void:
+	_in(func(): g.combat.spawn_bomb(Vector3(p[0] - g.ox, p[1], p[2] - g.oz), velocity))
 
 
 func msg_all(text: String) -> void:

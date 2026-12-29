@@ -9,11 +9,12 @@
 #   Gear_L_link / Gear_R_link   knee-to-axle link, origin at its axle end
 #   Gear_L_knee / Gear_R_knee   empty at the knee joint (drag and link meet here)
 #   Gear_T, Gear_T_arm          tail wheel, and the arm that holds it (airframe.py); origin at the wheel's centre
-#   Ctl_aileron_L/R, Ctl_elevator_L/R, Ctl_rudder
+#   Ctl_aileron_L/R, Ctl_flap_L/R, Ctl_elevator_L/R, Ctl_rudder
 #                               control surfaces, origin on the hinge line, local +X
 #                               along the hinge (outboard, or up for the rudder)
 #   Turret_top                  metal edges of the top turret's gun slots; turns with it
 #   Boot_tail                   canvas round the tail guns; its shader stretches it as they swing
+#   Panel_*                     pilots' instruments, with a single sheet for all the live dials
 #   Airframe_*                  everything else (the game still splits the chin and top
 #                               turret housings and the propellers out of these by
 #                               material and position)
@@ -41,6 +42,7 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import airframe
 import cabin
+import instruments
 from kit import Kit, dress
 
 args = sys.argv[sys.argv.index("--") + 1:]
@@ -125,6 +127,8 @@ def label(o, faces):
     if o.name == "Object_43":
         if n == 146 and lo_ay > 8.5:
             return f"Ctl_aileron_{s}"
+        if n == 24 and near((lo.x, hi.x, lo_ay, hi_ay), (-2.211, -0.687, 1.433, 8.811)):
+            return f"Ctl_flap_{s}"
         if n == 336 and lo.x > 5.5:
             return f"Ctl_elevator_{s}"   # whole tailplane; the elevator is cut out below
         if n == 182 and lo.x > 8.5:
@@ -257,7 +261,7 @@ for s in "LR":
     objs[elev.name] = elev
 
 expected = {f"Gear_{s}_{p}" for s in "LR" for p in ("leg", "drag", "link")} | {"Gear_T"} | {
-    f"Ctl_{c}_{s}" for c in ("aileron", "elevator") for s in "LR"} | {"Ctl_rudder"}
+    f"Ctl_{c}_{s}" for c in ("aileron", "flap", "elevator") for s in "LR"} | {"Ctl_rudder"}
 missing = expected - set(objs)
 if missing:
     raise SystemExit(f"missing parts: {sorted(missing)}")
@@ -378,7 +382,7 @@ def hinge(ob, span_axis, flip=False):
 
 
 for s in "LR":
-    for c in ("aileron", "elevator"):
+    for c in ("aileron", "flap", "elevator"):
         ob = objs[f"Ctl_{c}_{s}"]
         a, b = hinge(ob, 1)
         if s == "L":            # point local +X outboard
@@ -405,6 +409,9 @@ for o in meshes:
 # --- openings for the guns, and what the nose lacks ------------------------------------------
 print("AIRFRAME " + json.dumps(airframe.build(shop, meshes, pieces, bounds, shop.G(objs["Gear_T"].matrix_world.translation))))
 shop.merge("Airframe_fit_")
+
+instruments.build(shop, meshes)
+shop.merge("Panel_")
 
 if DECIMATE > 0:
     before = after = 0

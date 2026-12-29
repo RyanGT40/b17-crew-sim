@@ -1,6 +1,6 @@
 # Poses the moving parts of a build_parts.py .blend and saves a copy, for rendering
 # with render_views.py. Mirrors the kinematics in scripts/b17_model.gd.
-# blender -b <parts.blend> -P tools/blender/pose_preview.py -- <out.blend> <gear 0..1> [ctl_deg]
+# blender -b <parts.blend> -P tools/blender/pose_preview.py -- <out.blend> <gear 0..1> [ctl_deg] [flaps 0..1]
 import math
 import sys
 
@@ -68,4 +68,8 @@ for n in ("Gear_T", "Gear_T_arm"):
     O[n].location.z += TAIL_UP * gear
 for n in ("Ctl_aileron_L", "Ctl_aileron_R", "Ctl_elevator_L", "Ctl_elevator_R", "Ctl_rudder"):
     rot_about_x_local(O[n], ctl)
+if len(args) > 3:
+    angle = math.radians(45) * float(args[3])
+    rot_about_x_local(O["Ctl_flap_L"], -angle)
+    rot_about_x_local(O["Ctl_flap_R"], angle)
 bpy.ops.wm.save_as_mainfile(filepath=out)

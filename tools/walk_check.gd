@@ -16,7 +16,20 @@ func _initialize() -> void:
 	await _wait(10)
 	main.start_game()
 	await _wait(10)
+	main._key(KEY_5)
+	main.take_station(1)
+	await _wait(3)
+	if main.mode != "pilot" or main.owners[0] != main.net.me():
+		problems.append("seated player could change stations")
 	main.leave_station()
+	await _wait(5)
+	main._key(KEY_7)
+	main.take_station(6)
+	main.net._on_req_station(main.net.me(), 6)
+	await _wait(5)
+	if main.mode != "walk" or main.owners[6] != 0:
+		problems.append("tail accessible from the flight deck")
+		main.leave_station()
 	var lane: Array = main.LANE
 	await _walk(lane[0][0], lane[lane.size() - 1][0], "aft")
 	await _walk(lane[lane.size() - 1][0], lane[0][0], "forward")
@@ -64,9 +77,15 @@ func _walk(from: float, to: float, way: String) -> void:
 
 func _station(i: int) -> void:
 	var st: Dictionary = main.STATIONS[i]
-	main.take_station(i)
+	# Use the same approach and action as a player, not the station grant callback.
+	main._place_at(Vector2(0, -6.78) if i == 0 else st.exit, 0.0)
+	await _wait(10)
+	if main.near != i:
+		problems.append("wrong prompt for %s: %d" % [st.name, main.near])
+		return
+	main._key(KEY_E)
 	await _wait(5)
-	if main.cur != i:
+	if main.mode == "walk" or main.cur != i or main.owners[i] != main.net.me():
 		problems.append("could not take station %d (%s)" % [i, st.name])
 		return
 	main.leave_station()

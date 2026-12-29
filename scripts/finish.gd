@@ -12,6 +12,7 @@ const CABIN_DECAL = preload("res://shaders/cabin_decal.gdshader")
 const AIRFRAME = preload("res://shaders/airframe.gdshader")
 const GLASS = preload("res://shaders/glass.gdshader")
 const PROPELLER = preload("res://shaders/propeller.gdshader")
+const INSTRUMENTS = preload("res://shaders/instruments.gdshader")
 const TEX := "res://models/textures/"
 
 
@@ -41,7 +42,10 @@ static func _swap(m: BaseMaterial3D) -> Material:
 		return m
 	var out = ShaderMaterial.new()
 	out.resource_name = name       # b17_model.gd still sorts surfaces by material name
-	if name.contains("transparent") or name == "glass":
+	if name == "instruments":
+		out.shader = INSTRUMENTS
+		out.set_shader_parameter("sheet", m.albedo_texture)
+	elif name.contains("transparent") or name == "glass":
 		out.shader = GLASS
 		out.set_shader_parameter("marks", load(TEX + "glass.jpg"))
 	elif name.contains("texture") or name == "hull":

@@ -98,6 +98,23 @@ CGTrader: [a detailed exterior](https://www.cgtrader.com/3d-models/aircraft/hist
 ($10.50 when checked). Neither has been bought. Read the licence before using either one:
 raw files from a paid model generally can't be put in a public repository.
 
+## Setting up another machine
+
+A clone carries everything you need to build and run the aircraft, including helijah's untouched
+`scene.gltf`, so nothing has to be downloaded. What the clone cannot carry:
+
+- **Godot 4.8** and **Blender 5.3** on the path, as `godot` and `blender`. Earlier Blender
+  versions will not run the model scripts. The Godot checks below need a GPU and a display,
+  except where they say otherwise
+- **UDP port 24829** forwarded, for play across the internet
+- **The modelling skill** in `tools/skills/scripted-3d-models/`, which is how the Blender
+  script, render and raycast loop in this repository is meant to be driven. It is kept here
+  so it travels with the clone. An agent reading this file should load it before changing
+  anything under `tools/blender/`. In Hermes, copy it to `~/.hermes/skills/creative/`
+
+Work in progress is the thing most easily lost between machines: commit and push before
+moving, and read this file's status and next steps on arrival.
+
 ## Running and checking it
 
 `godot` stands for the Godot 4.8 executable. The game needs a GPU and a display. On a

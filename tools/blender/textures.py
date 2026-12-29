@@ -14,6 +14,7 @@
 #   mat       pyramid-tread rubber       paint    wear for any painted metal
 #   crinkle   wrinkle-finish black       canvas   webbing and seat covers
 #   gun       parkerised steel           jacket   the gun's perforated barrel jacket
+#   glass     scratches and wipe marks on plexiglass
 # Atlases (the regions are listed in atlas.json, in fractions of the sheet):
 #   equip     radio faces, dials, placards, chart (opaque)
 #   marks     stencils and small labels (cut out with alpha)
@@ -868,7 +869,39 @@ def marks():
     ATLAS["marks"] = regions
 
 
-ALL = {f.__name__: f for f in (skin, strut, panel, ply, fabric, mat, paint, crinkle, canvas, gun, jacket, equip, marks)}
+def glass():
+    """What catches the light on a clean plexiglass pane, 0.5 x 0.5 m: hairline scratches, the
+    arcs left by wiping it, and a little dust."""
+    N = 512
+    rng = np.random.default_rng(171)
+    hair, wiped = np.zeros((N, N), np.float32), np.zeros((N, N), np.float32)
+
+    def stroke(mask, pts, w):
+        for wx in (-N, 0, N):
+            for wy in (-N, 0, N):
+                path(mask, [(x + wx, y + wy) for x, y in pts], w)
+    for _ in range(130):
+        x, y, a, l, bend = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(0, 2 * math.pi), 10 + 80 * rng.uniform(0, 1) ** 3, rng.uniform(-0.5, 0.5)
+        pts = [(x, y)]
+        for k in range(6):
+            x, y, a = x + math.cos(a) * l / 6, y + math.sin(a) * l / 6, a + bend / 6
+            pts.append((x, y))
+        one = np.zeros((N, N), np.float32)
+        stroke(one, pts, 0.9)
+        hair = np.maximum(hair, one * rng.uniform(0.15, 1.0) ** 2)
+    for _ in range(7):
+        x, y, r, a, span = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(70, 190), rng.uniform(0, 2 * math.pi), rng.uniform(0.8, 1.9)
+        one = np.zeros((N, N), np.float32)
+        for k in range(9):
+            q = r + k * rng.uniform(2.5, 4.5)
+            stroke(one, [(x + q * math.cos(a + span * i / 14), y + q * math.sin(a + span * i / 14)) for i in range(15)], rng.uniform(0.8, 2.2))
+        wiped = np.maximum(wiped, one * rng.uniform(0.4, 1.0))
+    cloud = field(N, N, 2.2, 172)
+    dust = smooth(field(N, N, 0.4, 173), 2.6, 3.6)
+    save("glass", np.clip(0.45 * hair + 0.34 * blur(wiped, 1.3) * smooth(cloud, -1.2, 1.2) + 0.45 * blur(dust, 0.6) + 0.30 * smooth(cloud, -0.8, 2.6), 0, 1))
+
+
+ALL = {f.__name__: f for f in (skin, strut, panel, ply, fabric, mat, paint, crinkle, canvas, gun, jacket, equip, marks, glass)}
 atlas_file = os.path.join(OUT, "atlas.json")
 if os.path.exists(atlas_file):
     ATLAS.update(json.load(open(atlas_file)))

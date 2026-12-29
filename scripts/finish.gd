@@ -43,6 +43,7 @@ static func _swap(m: BaseMaterial3D) -> Material:
 	out.resource_name = name       # b17_model.gd still sorts surfaces by material name
 	if name.contains("transparent") or name == "glass":
 		out.shader = GLASS
+		out.set_shader_parameter("marks", load(TEX + "glass.jpg"))
 	elif name.contains("texture") or name == "hull":
 		_skin(out, m.albedo_texture, true)
 	elif name.contains("seat"):    # the pilots' seats, painted like the rest of the flight deck

@@ -3,19 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bxdghjvmp4a46"
-path="res://.godot/imported/crinkle_orm.jpg-d4aa762b31032ca216e8f7fcb4ac59dd.ctex"
+path.s3tc="res://.godot/imported/crinkle_orm.jpg-d4aa762b31032ca216e8f7fcb4ac59dd.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://models/textures/crinkle_orm.jpg"
-dest_files=["res://.godot/imported/crinkle_orm.jpg-d4aa762b31032ca216e8f7fcb4ac59dd.ctex"]
+dest_files=["res://.godot/imported/crinkle_orm.jpg-d4aa762b31032ca216e8f7fcb4ac59dd.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
@@ -28,8 +29,8 @@ mipmaps/generate=true
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5
-roughness/mode=0
-roughness/src_normal=""
+roughness/mode=8
+roughness/src_normal="res://models/textures/crinkle_n.jpg"
 process/channel_remap/red=0
 process/channel_remap/green=1
 process/channel_remap/blue=2
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

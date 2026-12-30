@@ -52,15 +52,18 @@ var pilot_last := Vector4.ZERO
 
 # host: lag compensation
 var hist = []
-var st_lag = [0, 0, 0, 0, 0, 0, 0]
+var st_lag = []
 var remote_hits := 0
 var remote_shots := 0
 
 var _queue = []
+var _nav_seq := 0
+var _nav_seen := {}
 
 
 func _ready() -> void:
 	hist.resize(HIST)
+	st_lag = g._per_station(0)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--lag="):
 			lag_ms = float(a.substr(6))
@@ -110,6 +113,7 @@ func leave() -> void:
 	inputs.clear()
 	est = -1.0
 	_queue.clear()
+	_nav_seen.clear()
 
 
 func _sender() -> int:
@@ -142,10 +146,11 @@ func drain() -> void:
 
 func _on_peer_connected(id: int) -> void:
 	if is_host():
-		_welcome.rpc_id(id, g.owners, g.dead, g.combat.kills, g.combat.bombs_left)
+		_welcome.rpc_id(id, g.owners, g.dead, g.combat.kills, g.combat.bombs_left, g.nav.pack())
 
 
 func _on_peer_disconnected(id: int) -> void:
+	_nav_seen.erase(id)
 	g.remove_avatar(id)
 	if is_host():
 		for i in g.owners.size():
@@ -155,11 +160,12 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _welcome(owners: Array, dead: bool, kills: int, bombs: int) -> void:
-	_in(func(): _on_welcome(owners, dead, kills, bombs))
+func _welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array) -> void:
+	_in(func(): _on_welcome(owners, dead, kills, bombs, notebook))
 
 
-func _on_welcome(owners: Array, dead: bool, kills: int, bombs: int) -> void:
+func _on_welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array) -> void:
+	g.nav.unpack(notebook)
 	g.owners = owners
 	g.combat.kills = kills
 	g.combat.bombs_left = bombs
@@ -482,7 +488,7 @@ func _aim(i: int, pitch: float, yaw: float, fire: bool, view: int) -> void:
 
 
 func _on_aim(who: int, i: int, pitch: float, yaw: float, fire: bool, view: int) -> void:
-	if g.owners[i] != who:
+	if i < 0 or i >= g.STATIONS.size() or not g.STATIONS[i].has("yaw") or g.owners[i] != who:
 		return
 	g.st_aim[i] = Vector2(pitch, yaw)
 	g.st_fire[i] = fire
@@ -491,6 +497,38 @@ func _on_aim(who: int, i: int, pitch: float, yaw: float, fire: bool, view: int) 
 
 
 # --- events ---------------------------------------------------------------------------------
+
+## Chart edits and interphone traffic are ordered with the seat grants/releases.
+func request_nav(op: String, a := Vector2.ZERO, b := Vector2.ZERO, value := 0, base := 0) -> void:
+	_nav_seq += 1
+	_req_nav.rpc_id(1, g.nav.epoch, _nav_seq, op, a, b, value, base)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _req_nav(epoch: int, serial: int, op: String, a: Vector2, b: Vector2, value: int, base: int) -> void:
+	var who = _sender()
+	_in(func(): _on_nav(who, epoch, serial, op, a, b, value, base))
+
+
+func _on_nav(who: int, epoch: int, serial: int, op: String, a: Vector2, b: Vector2, value: int, base: int) -> void:
+	if not is_host() or not g.started or g.dead or who == 0 or epoch != g.nav.epoch:
+		return
+	if who != g.owners[0 if op == "ack" else g.NAV] or serial <= _nav_seen.get(who, 0):
+		return
+	_nav_seen[who] = serial
+	var e: Array = g.nav.edit(op, a, b, value, base, g.nav_time(), g.heading(), roundi(g.bomber.speed / 0.44704))
+	if not e.is_empty():
+		g.nav.apply(e)
+		if online():
+			_ink.rpc(epoch, e)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _ink(epoch: int, e: Array) -> void:
+	_in(func():
+		if g.nav.epoch == epoch:
+			g.nav.apply(e))
+
 
 func request_control(action: String) -> void:
 	_control.rpc_id(1, action)
@@ -611,11 +649,11 @@ func _lost(text: String, kills: int) -> void:
 
 func restart() -> void:
 	if online():
-		_restart.rpc()
+		_restart.rpc(tick)
 	else:
 		g.restart()
 
 
 @rpc("authority", "call_local", "reliable")
-func _restart() -> void:
-	_in(func(): g.restart())
+func _restart(epoch: int) -> void:
+	_in(func(): g.restart(epoch))

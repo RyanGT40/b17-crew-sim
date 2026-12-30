@@ -2,11 +2,9 @@ shader_type spatial;
 
 // Pacific ocean with islands. Sampled in world space plus a floating-origin offset,
 // so the plane can follow the bomber while the pattern stays fixed to the world.
-uniform sampler2D islands : filter_linear_mipmap, repeat_enable;
-uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
+#include "res://shaders/coast.gdshaderinc"
 uniform sampler2D waves : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform vec2 origin_offset = vec2(0.0);
-uniform float island_level = 0.71;
 
 varying vec3 wpos;
 
@@ -16,8 +14,8 @@ void vertex() {
 
 void fragment() {
 	vec2 p = wpos.xz + origin_offset;
-	float h = texture(islands, p / 24000.0).r + (texture(detail, p / 2400.0).r - 0.5) * 0.10;
-	float lvl = island_level;
+	float h = island_height(p);
+	float lvl = ISLAND_LEVEL;
 	vec3 deep = vec3(0.02, 0.13, 0.27);
 	vec3 mid = vec3(0.04, 0.30, 0.45);
 	vec3 shallow = vec3(0.16, 0.62, 0.66);

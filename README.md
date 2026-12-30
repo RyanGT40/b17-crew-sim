@@ -1,8 +1,8 @@
 # B-17 Crew Sim
 
-A co-op bomber crew game built in Godot 4.8. Fly a B-17 Flying Fortress, get out of the
-seat and walk through the aircraft while it's in the air, and man any of its guns. Play
-solo, or share one bomber with up to six players.
+A co-op bomber crew game built in Godot 4.8. Fly a B-17 Flying Fortress, plot a course
+from the navigator's table, or walk back through the aircraft in flight to man a gun.
+Play solo, or share one bomber with up to six players.
 
 ![The B-17 in flight, seen from the chase camera](docs/chase.png)
 
@@ -87,6 +87,10 @@ see [Testing](#testing).
   indicator on the panel instead. An armed sight releases one bomb when the sighting and
   dropping angles meet, and holds it back if the aircraft is banked or off course. It works
   out where a bomb would land with the same steps that move a falling one.
+- **Navigation by watch and chart.** The same code draws the coasts on the chart and in
+  the sea below. There is no aircraft marker. Plot a course, call the pilot with a turn
+  time, then look out of the port window to check where you are. Whoever takes over gets
+  your chart and log, mistakes included.
 - **Floating origin.** The world shifts every 2 km to keep the bomber near the origin, so
   positions stay precise on long flights. Positions cross the network as absolute
   coordinates, because each player's origin moves on its own schedule.
@@ -116,13 +120,19 @@ internet, the host has to forward that port.
 Each station holds one player. If nobody is in the pilot's seat, the autopilot holds
 altitude.
 
+For a first trip to the navigator's table, tick **Navigation practice** before **Fly solo**
+or **Host a crew**. That keeps the fighters away. Leave the pilot's seat with **X**, go
+forward through the crawlway under the pilots and press **E** at the table on the left,
+just short of the bombardier. [Fly the two-leg exercise to Fish Hook](docs/navigator.md).
+
 ## Controls
 
 | Where | Keys |
 |---|---|
 | Pilot | W/S pitch · A/D bank · Q/E rudder · R/F throttle · G gear · [ ] flaps · , . trim · P altitude hold · V cockpit/chase · drag to look · X leave seat |
-| In the cockpit | Hold right-click to lean in to the panel · click a switch · drag the throttles |
+| In the cockpit | Hold right-click to lean in to the panel · click a switch · drag the throttles · K acknowledge the navigator's call |
 | On foot | WASD walk · mouse look (click to capture, Esc releases) · E take the station beside you |
+| Navigator | P pencil · D dividers · F visual fix · R dead reckoning · E eraser · C call selected leg · V window/chart · Space mark time · X leave |
 | Gunner | Mouse aim · click or Space fire · right-click zoom · arrows fine-aim · X leave · B drop bomb (bombardier) |
 | Norden sight | N opens it from the nose · mouse moves the telescope · click or Space marks the target · A arms the release · C picks a new target · right-click magnifies |
 | Anywhere | M sound |
@@ -130,8 +140,8 @@ altitude.
 There is no key for changing stations: leave your seat and walk. The map in the corner shows
 which ones are free.
 
-The seven stations are the pilot, the bombardier (chin turret and bombs), the top turret,
-the ball turret, the left and right waist guns, and the tail guns.
+The eight stations are the pilot, the navigator, the bombardier (chin turret and bombs), the
+top turret, the ball turret, the left and right waist guns, and the tail guns.
 
 ## Testing
 
@@ -151,6 +161,12 @@ godot --headless --path . -s res://tools/flight_check.gd
 # Click the cockpit switches, then fly two bomb runs with the Norden sight.
 # Omit --headless to save pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/sim_check.gd
+
+# Plot and fly two legs, record sightings and pass the chart on. Omit --headless for pictures.
+godot --headless --path . --fixed-fps 60 -s res://tools/navigator_check.gd
+
+# Navigator, pilot and bombardier with 100 ms delay each way. Run without another host.
+godot --headless --path . -s res://tools/nav_crew_check.gd
 
 # Solo: visit the stations and save screenshots to _shots/
 godot --path . -- --tour
@@ -202,10 +218,12 @@ are the middle of three runs per build, alternating builds. The integrated GPU r
 | `scripts/crew.gd` | Walking inside the aircraft |
 | `scripts/cockpit.gd` | Clicking and dragging the pilot's controls |
 | `scripts/norden.gd` | The bombsight: marking, steering and release |
+| `scripts/navigation.gd` | The crew's watch, flight log, course calls and acknowledgements |
+| `scripts/nav_desk.gd`, `scripts/nav_chart.gd` | Plotting tools, instruments and the sheets on the table |
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
 | `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, ocean, islands and tracers |
-| `tools/` | Walk, flight, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check |
+| `tools/` | Walk, flight, navigation, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check |
 | `tools/blender/` | Builds the aircraft from the original model, and its guns, cabin and textures |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
@@ -220,8 +238,8 @@ are the middle of three runs per build, alternating builds. The integrated GPU r
 - Internet play needs port forwarding. A relay or Steam networking would remove that.
 - Fighter AI and the damage model are basic.
 - Flights start in cruise. There is no runway, take-off or landing yet.
-- The navigator's table can't be used yet. [The plan](docs/navigator.md) covers charts,
-  dead reckoning, wind, radio bearings and star sights.
+- [Navigation](docs/navigator.md) is in still air, by true heading. Wind and drift, radio
+  bearings and star sights are later stages.
 - A packaged build, so people can play without installing Godot.
 
 ## Credits

@@ -251,8 +251,13 @@ def nose():
     K.box("nav_table", (-w + 0.02, -0.425, -9.12), (-0.40, -0.400, -8.50), "ply", bevel=0.004, grain="z")
     K.box("nav_edge", (-0.415, -0.440, -9.12), (-0.395, -0.392, -8.50), "spruce", bevel=0.003, grain="z")
     K.tube("nav_leg", [(-0.43, fl, -9.08), (-0.43, -0.425, -9.08)], 0.013, "bare")
-    K.face("nav_chart", "chart", (-0.68, -0.3985, -8.80), (1, 0, 0), (0, 0, -1), width=0.33, lift=0.001)
-    K.face("nav_log", "log", (-0.475, -0.3985, -8.66), (0.96, 0, 0.28), (0.28, 0, -0.96), width=0.10, lift=0.002)
+    # Both sheets face the navigator. Godot prints them side by side on a single 1024 x 576 texture.
+    papers = []
+    K.face("nav_chart", "chart", (-0.68, -0.3985, -8.80), (0, 0, -1), (-1, 0, 0), width=0.44, height=0.33,
+           lift=0.001, keep=papers, uv_rect=(0, 0, 0.75, 1))
+    K.face("nav_log", "log", (-0.485, -0.3985, -8.66), (0, 0, -1), (-1, 0, 0), width=0.10, height=0.14,
+           lift=0.002, keep=papers, uv_rect=(0.75, 0, 1, 358 / 576))
+    K.join("Nav_papers", papers)
     K.tube("nav_pencil", [(-0.56, -0.394, -8.70), (-0.46, -0.394, -8.80)], 0.0035, "band_yellow", seg=6)
     for s in (-1, 1):                       # dividers lying open on the chart
         K.tube("nav_dividers", [(-0.72, -0.394, -8.86), (-0.72 + s * 0.018, -0.394, -8.75)], 0.0018, "steel", seg=5)

@@ -1,59 +1,94 @@
-# Navigator’s table — proposed co-op station
+# The navigator’s table
 
-**Design only.** The desk, chart and astrodome are already in the nose. The next playable
-role should be a navigator who can answer three questions: Where are we? What course should
-we fly? When should the crew expect the next landmark?
+“Pilot from navigator. At 08:01:20, steer zero one nine true. Fish Hook at 08:02:09.”
 
-The B-17 pilot training manual describes pilotage, dead reckoning, radio navigation and
-celestial navigation. It also describes the navigator’s log, drift observations, compass
-checks and the need to keep the pilot informed. [1] The instruments and exercises below
-are a proposed game interpretation, not a claim about the exact equipment on 42-97385.
+That’s the call for the second leg on the **Mercer Strait** exercise. The chart shows the coast,
+not your aircraft. A line on it says where you meant to go. Look out of the window and use
+the watch to work out where you actually went.
 
-## One leg of a flight
+## Fly the first two legs
 
-1. Walk through the forward crawlway. At the table choose **E** to sit, without displacing
-   the bombardier. The chart shows a known departure fix, coastlines, a scale and a compass
-   rose, but no moving aircraft symbol. Set the watch and draw a leg to a recognisable island.
-2. Measure the track with a plotter and the distance with dividers. Set airspeed and the
-   forecast wind on a period-style circular flight computer. Read off heading and time, then
-   send the pilot a heading and an ETA. The pilot can acknowledge, not automatically steer.
-3. Keep a pencil log of time, heading, speed, wind and estimated position. Advance the pencil
-   mark from the last fix. If the pilot turns to evade fighters, the navigator must enter a
-   new leg. Let the navigator switch between table and window without leaving the station.
-4. Compare the coast with the chart. Take bearings on two known landmarks, draw the lines
-   and mark their intersection. Keep the old estimate visible to show accumulated error.
-   Report a correction and cue the bombardier before the final checkpoint.
-5. **X** leaves the desk. A relief navigator inherits the chart, notes and clock, not a fresh
-   solution. A post-flight overlay can compare the plotted route with the recorded track.
+1. Tick **Navigation practice** before **Fly solo** or **Host a crew** to leave the fighters
+   out. The table also works in combat. The bomber crosses the departure point (**D.P.**)
+   at **08:00:00**, heading north at about **235 mph**. The clock is already running while
+   you walk.
+2. From the pilot’s seat, press **X**. You’ll be facing aft. Turn towards the nose and walk
+   through the crawlway under the pilots. You duck automatically. Press **E** at the table
+   on the left, before the bombardier. Both of you can work in the nose at once.
+3. With **P** (pencil), click D.P., then the middle of **Gate I.** You can also drag between
+   the points. Leave **Join points** and **235 mph** set. The plotter gives the true course
+   and length. The log works out when you should arrive, starting at departure rather than
+   the time you got to the desk. Press **C** to call the leg to the pilot.
+4. Start the next leg on the end of the first. Aim for the bend in **Fish Hook**. Its start
+   time is the first leg’s estimated time of arrival (ETA). Press **C** once the pilot has
+   acknowledged the first call with **K**. A new call replaces the last one. The pilot sees
+   when to turn, but still has to fly the turn.
 
-## Build order and checks
+![Measuring the second leg with the plotter centred on Gate Island](navigator.png)
+
+| Leg at 235 mph | True course | Statute miles | Start | ETA |
+|---|---:|---:|---:|---:|
+| D.P. to Gate Island | 000° | 5.22 | 08:00:00 | 08:01:20 |
+| Gate Island to Fish Hook | 019° | 3.22 | 08:01:20 | 08:02:09 |
+
+These are the marks in the picture. Your figures will vary with where you put the pencil.
+The points don’t snap to islands. A banked turn takes time and the log assumes straight
+legs at constant speed, so watch for a difference even if the pilot follows every call.
+
+**Solo:** the empty pilot’s seat holds altitude. Send the second call, leave the table
+with **X** and walk back to the cockpit before the turn. Take the seat with **E**. Your
+call will be waiting for you. Acknowledging it doesn’t engage the autopilot.
+
+## Check the coast
+
+Each grid square is a mile. The short ticks across a leg are half a minute apart at the
+speed you chose. At 08:01:00 on a steady northerly course, you’d expect to be at the second
+tick on the first leg. Press **R** and put a triangle there. That’s **dead reckoning**:
+the position you estimate from the last known point, heading, speed and elapsed time.
+
+Press **V** to look out of the port window. Move the mouse to look around and hold the
+right button to lean in. Look for the curve of Curlew to the left of the track. Compare
+its outline and the nearby small islands with the chart.
+
+![The island chain seen past the cheek gun one minute after departure](landfall.png)
+
+Press **Space** at the instant of a sighting. It saves the watch time, heading and airspeed,
+not a position. Press **V** to return to the chart, then **F** and click where you think
+**the aircraft** was at the sighting. The circle is your visual fix. If it falls away from
+the triangle, decide which you trust. To correct the course, start a new leg at your fix
+and call it. A wrong identification stays wrong until you correct it.
+
+## At the table
+
+| Tool | How to use it |
+|---|---|
+| Dividers **D** | Measure between two points without writing in the log. Press **Enter** to ink the leg. |
+| **− / +** | Change planned speed in 5 mph steps. The actual airspeed dial is independent. |
+| **T** | Cycle the leg start between Join points, Departure, Watch mark and Now. For a fix or estimate choose Watch mark or Now. **Space** selects the mark for the next entry. |
+| Log | Click a leg to select it for **C**. **Page Up** shows older entries, **Page Down** newer ones. The log holds 48 entries. |
+| Eraser **E** | Click a mark or its log row. Erasing the leg being called also withdraws the call. |
+| Chart | Wheel to zoom, right-drag to pan, right-click to cancel a stroke. **Home** restores the original view without erasing anything. |
+
+The chart, log, last watch mark and pilot’s reply stay with the aircraft, including for
+someone joining in flight. Only the navigator can write on the chart. Starting the flight
+over clears it.
+
+## What’s simulated
+
+Stage 1 is pilotage and dead reckoning in still air. The [wartime B-17 pilot training
+manual](https://archive.org/details/50-13) describes those duties, keeping a log and
+keeping the pilot informed. The instruments are a game interpretation, not an inventory
+of aircraft 42-97385. The watch starts synchronised. The plotter reads angles and distances
+and the log does the speed and time arithmetic. Neither knows where you are. The islands
+are fictional. The sea pattern repeats every 24 km; only the first sheet has names.
+
+## Later stages
 
 | Stage | What the teammate gets | Playable check |
 |---|---|---|
-| 1. Chart and log | A paper chart generated from the same island coordinates as the sea, watch, dividers, protractor, pencil, eraser, heading and airspeed repeaters. Start in still air. | Two players fly a short route from a known fix, turn on a timed call and identify the destination without a GPS marker. |
 | 2. Wind and drift | A shared wind field affecting ground track, a drift meter with rotating grid, wind triangle on the flight computer, magnetic variation printed on the chart. | A crosswind carries an uncorrected leg off course. Observations on two headings let the navigator improve the second leg. |
 | 3. Radio fixes | Tune and identify fictional low-frequency beacons, rotate a loop, resolve ambiguous bearings against the log and plot lines of position. | One beacon gives a line, not a position. A second crosses it. Terrain visibility and beacon reception can fail independently. |
 | 4. Celestial fixes | A view through the astrodome, bubble sextant, astrocompass, almanac and simplified sight-reduction tables tied to mission time and latitude. | On a clear night a navigator can obtain a fix away from land. Clouds block observations; the last estimate remains usable. |
 
-## Integration notes
-
-- Start with the chart. The ocean is drawn relative to a floating origin. Give landmarks
-  stable chart coordinates and test alignment through at least two origin shifts before
-  adding wind. Use a shared mission clock based on the host tick, not local wall time.
-- Add an eighth **non-gun** station. Measure its approach, exit and eye position against the
-  interior, including the route past the seated navigator. Extend the station and ownership
-  tables and separate gun-only logic from seat logic. Rebuild the interior and run the walk
-  check with a second player in the nose. Don't add a number key or change the crew limit.
-- Only the desk owner can edit. Queue numbered chart strokes, log rows and course messages
-  on the host; send reliable edits separately from the 20 Hz flight snapshots. Provide a
-  compact chart to late joiners, retain it across a handoff, and clear it on mission restart.
-- Test the navigator and bombardier working simultaneously with a remote pilot and 100 ms
-  one-way delay. Check that the pilot sees the latest acknowledged course and ETA, that a
-  former navigator cannot edit, and that a reconnect cannot duplicate a chart stroke.
-- Keep the pilot's course messages distinct from the bombardier's direction indicator.
-  Navigation should still be possible solo: leave the pilot seat on altitude hold, walk to
-  the table and bring the heading and time back to the cockpit.
-
-## Sources
-
-[1] https://archive.org/details/50-13 — Pilot Training Manual for the B-17 Flying Fortress
+Other exercises could add bearings on visible landmarks, a call to the bombardier before
+the final checkpoint and a comparison of the pencil track with the actual flight after landing.

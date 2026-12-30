@@ -36,7 +36,7 @@ class Hull:
         self.spots = []
         for m in re.finditer(r'"name": "([^"]+)", "x": (%s), "z": (%s), "exit": Vector2\((%s), (%s)\)' % ((NUM,) * 4), st):
             self.spots += [(m.group(1), float(m.group(2)), float(m.group(3))), (m.group(1) + " exit", float(m.group(4)), float(m.group(5)))]
-        assert len(self.spots) == 14, self.spots
+        assert len(self.spots) == 16, self.spots  # eight stations, each with an exit
 
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.ops.import_scene.gltf(filepath=model)

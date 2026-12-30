@@ -31,8 +31,17 @@ func _initialize() -> void:
 		problems.append("tail accessible from the flight deck")
 		main.leave_station()
 	var lane: Array = main.LANE
+	# The man at the port table must leave a clear path to the bombardier.
+	main.owners[main.NAV] = 42
+	main.update_avatar(42, [main.NAV, 0, 0, 0, 0, 0, "Navigator"])
 	await _walk(lane[0][0], lane[lane.size() - 1][0], "aft")
 	await _walk(lane[lane.size() - 1][0], lane[0][0], "forward")
+	var nav = main.avatars[42]
+	var torso: Vector3 = nav.root.transform * nav.body.position
+	if torso.x + nav.body.mesh.radius * nav.body.scale.z > -0.18 or torso.z + nav.body.mesh.radius * nav.body.scale.x > -9.12:
+		problems.append("navigator intersects aisle or chart table")
+	main.remove_avatar(42)
+	main.owners[main.NAV] = 0
 	for i in main.STATIONS.size():
 		await _station(i)
 	for p in problems:

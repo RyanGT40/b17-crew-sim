@@ -400,10 +400,12 @@ class Kit:
         return self.add(name, bm, m, keep=keep, uv=False, smooth_angle=30)
 
     # --- labels -----------------------------------------------------------------------------------
-    def face(self, name, region, centre, right, up, width=None, height=None, sheet="equip", lift=0.0, keep=None, mirror=False):
+    def face(self, name, region, centre, right, up, width=None, height=None, sheet="equip", lift=0.0, keep=None, mirror=False, uv_rect=None):
         """A flat picture from an atlas. right and up are game directions as seen by the reader;
         size defaults to the region's real size."""
         x0, y0, x1, y1, w_mm, h_mm = self.atlas[sheet][region]
+        if uv_rect is not None:  # a picture supplied by the game, e.g. the navigator's chart
+            x0, y0, x1, y1 = uv_rect
         if width is None and height is None:
             width, height = w_mm / 1000.0, h_mm / 1000.0
         elif height is None:

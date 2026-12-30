@@ -35,6 +35,13 @@ func _draw() -> void:
 	var vs = get_viewport_rect().size
 	if g.shake > 0.05:
 		draw_rect(Rect2(Vector2.ZERO, vs), Color(0.8, 0.1, 0.08, g.shake * 0.16))
+	if g.mode == "nav" and not g.dead:
+		if g.nav_window:
+			var watch := "%s  ·  [Space] Mark %s" % [g.nav.clock(g.nav_time()), g.nav.clock(g.nav.hack)]
+			_pill(Vector2(vs.x / 2, vs.y - 30), watch + "  ·  " + g.hints_text(), 15)
+			if g.msg_t > 0.0:
+				_pill(Vector2(vs.x / 2, 50), g.msg_text, 16)
+		return
 	if g.mode == "pilot" and not g.dead:
 		var action = "throttle" if g.cockpit.grabbing else g.cockpit_pick(get_local_mouse_position())
 		if action != "":
@@ -44,6 +51,11 @@ func _draw() -> void:
 		# Leaning in to the panel, the direction indicator says the same without covering the gauges.
 		if g.norden.tracking() and not g.norden.released and g.panel_focus <= 0.1:
 			_pill(Vector2(vs.x / 2, 96), "Bomb run  ·  " + _run_text(), 16)
+		if g.nav.order and g.panel_focus <= 0.1:
+			var row: Dictionary = g.nav.find_row(g.nav.order)
+			var status := "Roger" if g.nav.roger else "[K] Roger"
+			var note := "Navigator   %s    %s" % [g.nav.instruction(row, g.nav_time()), status]
+			_pill(Vector2(vs.x / 2, vs.y - 113), note, 16)
 	if g.panel_focus > 0.1 and not g.dead:
 		_pill(Vector2(vs.x / 2, vs.y - 26), g.Cockpit.settings(g.bomber), 15)
 		return
@@ -153,8 +165,7 @@ func _draw_instruments(vs: Vector2) -> void:
 	draw_style_box(_panel, Rect2(x, 14, w, 300 if gun else 326))
 	x += 14
 	w -= 28
-	var fwd = -B.basis.z
-	var hdg = int(round(fposmod(rad_to_deg(atan2(fwd.x, -fwd.z)), 360.0)))
+	var hdg = g.heading()
 	_row(x, 40, w, "Airspeed", "%d km/h" % int(B.speed * 3.6))
 	_row(x, 62, w, "Altitude", "%d m" % int(B.position.y))
 	_row(x, 84, w, "Heading", "%03d°" % hdg)
@@ -177,6 +188,8 @@ func _draw_instruments(vs: Vector2) -> void:
 		var gear = "Up" if B.gear == 1 else "Down" if B.gear == 0 else "Raising" if B.gear_up else "Lowering"
 		_row(x, 284, w, "Gear / flaps", "%s  /  %d%%" % [gear, roundi(B.flaps * 100)])
 		_row(x, 306, w, "Elevator trim", "%+.0f%%" % (B.trim * 100))
+		if g.mode == "pilot" and g.nav.order:
+			_row(x, 330, w, "Watch", g.nav.clock(g.nav_time()))
 
 
 func _draw_center(vs: Vector2) -> void:

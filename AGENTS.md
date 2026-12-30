@@ -4,7 +4,7 @@ Read this first if you are an AI agent, or a person, picking up this project. Th
 [README](README.md) explains the game to visitors. This file covers where the work stands,
 what to watch out for, and what comes next.
 
-**Last updated:** 2026-12-28. Update the status and next steps whenever you finish a piece
+**Last updated:** 2026-12-30. Update the status and next steps whenever you finish a piece
 of work.
 
 ## What this is
@@ -13,9 +13,9 @@ A co-op B-17 crew game in Godot 4.8 (GDScript). Players fly the bomber, walk aro
 it in flight, and man its guns, solo or with up to six people. It is also a portfolio piece
 for Ryan (RyanGT40), so the README and the code should read well to someone new to it.
 
-Ryan wants it to become a full simulation: realistic flight, cockpit controls worked by hand,
-no jumping between stations, a working Norden sight and a navigator's station. The first stage
-of that is in.
+Ryan wants a full simulation and puts realism first. Make the equipment easy to read and
+handle, but leave the decisions to the crew. For example, the navigator's plotter measures
+a course and the log works out arrival times. The player still has to identify the island.
 
 ## Where it stands
 
@@ -32,9 +32,12 @@ Working:
 - The Norden sight (`norden.gd`): the bombardier marks a point, and the sight steers through the
   autopilot or, if the pilot is flying by hand, moves the direction indicator on the panel. Once
   armed, it releases one bomb by itself
-- Seven stations: pilot, bombardier with chin turret, top turret, ball turret, left waist,
-  right waist, tail. There is no key for changing station. Players walk, and the host refuses a
-  station that is out of reach
+- Eight stations: pilot, navigator, bombardier with chin turret, top turret, ball turret,
+  left waist, right waist and tail. Players walk between them. The host refuses a station
+  that's out of reach. The navigator and bombardier can work in the nose at the same time
+- [Navigator's table](docs/navigator.md), stage 1: plot a course, keep a flight log, estimate
+  position by dead reckoning and check it against the coast through the port window. The
+  navigator calls a timed turn with `C`. The pilot acknowledges with `K` and flies the turn
 - Walking the full length of the fuselage: nose, crawlway under the pilots, flight deck, bomb
   bay catwalk, radio room, waist and tail. You duck through the doorways
 - Co-op multiplayer over ENet, with prediction, interpolation and lag compensation
@@ -54,7 +57,7 @@ Working:
 Not done, or weak:
 
 - **No runway, take-off or landing.** Below 40 m the aircraft counts as lost in the sea
-- **No navigator's station.** [docs/navigator.md](docs/navigator.md) is the plan, in four stages
+- **Navigation is in still air, by true heading.** No wind correction, radio or celestial fixes
 - **Nothing to bomb** but sea and islands
 - **No joystick support.** Flight input is keys, either fully on or off
 - **Drawing cost on weak graphics.** At 1280x720 a Radeon RX 9070 XT needs less than 0.8 ms of
@@ -62,8 +65,7 @@ Not done, or weak:
   23 ms inside the aircraft, against 12 to 14 for `b87ecd2`, so it can't hold 60 frames a second
   there. The README has the table
 - No packaged build or GitHub release
-- No CI. The walk, flight, instrument, sim and co-op checks decide for themselves whether they
-  passed. For the tours, someone has to look at the pictures
+- No CI. Seven scripted checks report a pass or failure. Someone has to look at the tour pictures
 - The outer markings are low resolution: they are the original model's own sheet
 - No crew figures at unmanned stations
 - No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle
@@ -100,15 +102,19 @@ Not done, or weak:
     with working ones
 13. First stage of the full simulation: a new flight model, flaps, cockpit controls you click,
     walking as the only way to change station, the Norden sight, and the navigator's plan
+14. Navigator stage 1 (`2b62ba4`): a working chart, watch and log at the port table. The
+    crew can practise the two legs across Mercer Strait without fighters
 
 ## Next steps
 
-Suggested order. Ryan has not committed to it, so ask before starting something large. He has
-been asked to pick between the first two.
+Suggested order. Ask Ryan before starting something large.
 
 1. **Take-off and landing:** a runway, wheels that touch the ground, brakes and the tail wheel.
    Until then the gear and flaps matter little.
-2. **The navigator's station,** starting with stage 1 of the plan: chart, watch and log.
+2. **Navigation stage 2:** wind, a drift meter, a wind triangle and magnetic variation.
+   Test that a crosswind carries the bomber off course and the navigator can use observations
+   to improve the next leg. [Later stages](docs/navigator.md#later-stages) cover radio and
+   celestial fixes.
 3. **Something to bomb,** with results the crew can see.
 4. **Joystick and throttle support.**
 5. **Bring the drawing cost down** for integrated graphics.
@@ -168,6 +174,13 @@ godot --headless --path . -s res://tools/instrument_check.gd
 # Click the switches, drag the throttles, fly two bomb runs. Same about the display
 godot --headless --path . --fixed-fps 60 -s res://tools/sim_check.gd
 
+# Plot and fly the Gate Island and Fish Hook legs. Omit --headless for pictures.
+godot --headless --path . --fixed-fps 60 -s res://tools/navigator_check.gd
+
+# Navigator, bombardier and late-joining pilot, then a handoff and a restart. No display.
+# Run the two co-op checks one at a time, with no other host and without --fixed-fps.
+godot --headless --path . -s res://tools/nav_crew_check.gd
+
 # Co-op: starts its own second player, who bombs and then flies with 100 ms of lag each way.
 # No display. Takes about a minute, and nothing else may be hosting
 godot --headless --path . -s res://tools/coop_check.gd
@@ -191,9 +204,16 @@ godot --headless --path . -s res://tools/probe.gd
 godot --path . -s res://tools/parts_check.gd
 ```
 
-The walk, flight, instrument, sim and co-op checks exit with 1 if something is wrong and end
-with a line that says how they did. **Look for that line.** A script error stops a check before
-it gets there, and then it runs on for ever, or exits with 0 if it was given `--quit-after`.
+**Look for each check's verdict**, including `NAV failures=0` and `NAV CREW failures=0`.
+Require exit 0 and no `ERROR` or `SCRIPT ERROR`. Set a timeout outside Godot. A script error
+can leave the game running or, with `--quit-after`, return 0 without a verdict.
+
+To try the [Mercer Strait exercise](docs/navigator.md#fly-the-first-two-legs), tick
+**Navigation practice** before flying solo or hosting. Leave the pilot's seat with `X`,
+walk forward through the crawlway and press `E` at the table on the left. The clock starts
+at 08:00:00, before you get there. At 235 mph the example route goes north to Gate Island
+at 08:01:20, then 019° true to Fish Hook at 08:02:09. The log assumes straight legs. The
+scripted flight on `2b62ba4` missed those points by 4.8 m and 204.0 m at the planned times.
 
 ### Rebuilding the model
 
@@ -239,7 +259,8 @@ it.
 - **Check lists on the seat armour:** the approved B-17F and G list, revised 1 March 1944.
 - **Pilots' panel:** a B-17G panel diagram and key (ships.bouwman.com/B17/MainPanel.html) and the
   wartime *Pilot Training Manual for the B-17 Flying Fortress* (archive.org/details/50-13). The
-  navigator's plan draws on the same manual.
+  same manual describes the navigator's duties. The islands are fictional and the tools
+  are a game interpretation, not an inventory of this particular aircraft.
 - **The aircraft:** the model carries the markings of 42-97385, a B-17G-45-BO of the 398th Bomb
   Group. That block had open waist windows, so ours have no glass.
 - **Tail wheel:** photographs of *Sentimental Journey* (HGR) and of a wreck's tail gear
@@ -286,10 +307,12 @@ without a GPU.
 
 After any change, run the solo tour and look at the screenshots, because most mistakes here
 are visual. The README's pictures are its stops `11_side`, `02_cockpit`, `07_top` and
-`08_left_waist_gun`. After touching `net.gd`, `combat.gd` or the stations, run the co-op check
-and the lag test too. When the lag test runs headless, the client logs four errors at its two
-screenshot steps, because there is no picture to save. They don't matter. Results on the B-17
-so far:
+`08_left_waist_gun`. The navigator guide uses `nav_plotter` and `nav_landfall` from
+`navigator_check.gd` at 1280x720. After touching `net.gd`, `combat.gd` or the stations,
+run both co-op checks and the lag test too. Tours skip screenshots headless. With a display,
+`main.gd` hands PNG compression to a worker so it doesn't hold up the remote pilot's inputs.
+
+Lag test results on the B-17 so far:
 
 - Original code: 26 kills, 130 hits from 313 remote shots, and `corr=0.000`. Three more runs,
   on the machine used for the next two results, gave 26 to 28 kills
@@ -310,7 +333,8 @@ second jump of about 1.75 m often followed. That is one tick's travel: an input 
 host repeated the last one and flew a step the pilot never had. `late_inputs()` in
 `flight_check.gd` covers it.
 
-A warning about leaked ObjectDB instances at exit is known and harmless so far.
+The two ObjectDB instances seen in the shutdown warning were an `AudioStreamGenerator`
+and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
 
 ## Things that will trip you up
 
@@ -344,6 +368,23 @@ A warning about leaked ObjectDB instances at exit is known and harmless so far.
 - **Taking a station needs the player beside it.** `in_reach()` in `main.gd` is checked by the
   player's machine and again by the host. Scripted runs use `_tour_station()`, which puts the
   walker there first.
+- **Station numbers travel over the network.** Append to `STATIONS` in `main.gd` rather than
+  renumbering seats. The navigator is `NAV` (7). `_per_station()` sizes the arrays, including
+  `st_lag` in `net.gd`. Only gun stations go in `TURRET_ORDER`. Update the number of station
+  and exit points checked in `hull.py` too.
+- **The chart never reads the bomber's position.** `navigation.gd` records marks in metres
+  east and south of departure (world X/Z), independent of origin shifts. The chart reads in
+  statute miles and mph. `V` switches between table and window. `Space` saves time, heading
+  and airspeed at the sighting. A fix plotted later must keep those readings, even if the
+  navigator puts the aircraft on the wrong side of an island.
+- **The log stays with the aircraft.** `nav.epoch` is the host tick at 08:00:00. `net.gd`
+  checks the seat, epoch and request number before accepting an edit. It sends reliable,
+  numbered edits and a full notebook on boarding. Keep the log out of the 20 Hz snapshots.
+  Zoom, pan and unfinished strokes belong to the reader.
+- **The chart and sea share `coast.gdshaderinc` and the same noise textures.** If the coast
+  changes, check the labels in `nav_chart.gd` and the practice route. `nav_desk.gd` redraws
+  the `Nav_papers` mesh's sheet with `SubViewport.UPDATE_ONCE` when the log changes and
+  when the textures finish loading. Without the latter the first print can be blank.
 - **`hull.py` reads `SEGS`, `LINTELS`, `LANE`, `DUCK` and `STATIONS` out of `main.gd`.** After
   you change any of them, rebuild the interior so the floors and checks follow. It also repeats
   the sums in `ceiling_at()` (`main.gd`) and the eye height in `crew.gd`, so change those
@@ -365,9 +406,6 @@ A warning about leaked ObjectDB instances at exit is known and harmless so far.
   game turns them when it runs.
 - **The tail gunner's sight sits behind an interior wall** on purpose. The model has no rear
   window, and the wall can't be seen from behind.
-- **Station counts are repeated.** Adding a station means extending `STATIONS`,
-  `TURRET_ORDER`, `owners`, `st_aim`, `st_fire`, `_fire_t` and `ammo` in `main.gd` (several
-  are set again in `start_game` and on restart), and `st_lag` in `net.gd`.
 - **Simulation goes in `_physics_process`, drawing in `_process`.** Anything placed every
   frame needs physics interpolation off. Anything teleported needs
   `reset_physics_interpolation()`.

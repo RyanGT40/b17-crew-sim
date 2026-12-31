@@ -469,14 +469,15 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
   doesn't exist or a control has never been tried.
 - **A gamepad press belongs to what was in front when it was made.** `_joypad()` in `main.gd` gives it
   to the list, the picture or the orders if one is open. `spent` in `sticks.gd` then keeps that button
-  from working anything else until it's let go. Releases always get through, to `_let_go()`. Before
-  this, holding X to put the orders away also raised the gear on the runway.
+  from working anything else until it's let go, and a trigger counts from the moment it moves. Releases
+  always get through, to `_let_go()`. Before this, holding X to put the orders away also raised the
+  gear on the runway.
 - **The list of flights is a window of its own.** While it's open it gets the gamepad, not `_input()`.
   `_in_list()` handles that.
 - **Several hands can hold the transmitting key.** `send()` in `radio_desk.gd` is told which: Space, the
   mouse, the right stick or the list. The key comes up when the last one lets go.
 - **A station hears a call within 2 kc** (`hearer()` in `radio.gd`), but the operator hears a station
-  within 10 (`channel()`).
+  within 10 (`channel()`). Tuning with the key down moves `key_at`, so the dash begins again.
 - **Approaches are aimed at `Field.AIM`.** The advice, the approach lights and the scripted pilots
   use it. The lights change colour at `LOW` and `HIGH` in `lamp.gdshader`.
 - **`render_check.gd` waits three ticks after moving the bomber.** Otherwise it times the view from

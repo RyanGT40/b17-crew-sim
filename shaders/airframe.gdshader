@@ -18,12 +18,18 @@ uniform float plain = 0.0;          // 1 for parts with no sheet of their own: a
 uniform float detail = 1.0;         // 0 for parts with no rivets or panels: gear, propeller blades
 uniform float cloth = 0.0;          // 1 for the control surfaces: doped fabric over ribs (local x is the hinge)
 
+global uniform mat4 cabin_from_world;
+global uniform vec4 cabin_light;
+const vec4 WELL = vec4(0.0, -1.26, -0.165, 0.47);       // what the waist can see of the ball turret: x, lowest y, z, radius
+
 const vec3 OLIVE = vec3(0.101, 0.0945, 0.070);
 
 varying vec3 p;
 varying vec3 n;
+varying vec3 aboard;                // where it is in the cabin
 
 void vertex() {
+	aboard = (cabin_from_world * MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	p = VERTEX;                      // aft along x, up y, left z
 	n = NORMAL;
 }
@@ -123,6 +129,12 @@ void fragment() {
 		map = vec2(0.10 * sin(t * 6.2832) * (1.0 - tape), 0.0) * fade;
 	}
 	NORMAL = bend(NORMAL, VERTEX, uv, map);
+	// the top of the ball shows inside the cabin, where there is no sky to mirror
+	float indoors = hull ? 0.0 : (1.0 - smoothstep(WELL.w - 0.01, WELL.w + 0.02, distance(aboard.xz, WELL.xz))) * smoothstep(WELL.y - 0.02, WELL.y, aboard.y) * step(aboard.y, -0.95);
+	if (indoors > 0.0) {
+		IRRADIANCE = vec4(vec3(0.16, 0.16, 0.15) * cabin_light.x, indoors);
+		RADIANCE = vec4(vec3(0.20, 0.20, 0.19) * cabin_light.x * (0.6 + 0.8 * clamp(NORMAL.y, 0.0, 1.0)), indoors);
+	}
 }
 
 void light() {

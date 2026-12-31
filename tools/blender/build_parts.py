@@ -402,6 +402,7 @@ if len(shells) != 1:
     raise SystemExit(f"expected one cabin mesh, found {[o.name for o in shells]}")
 shop = Kit("hull")
 print("CABIN " + json.dumps(cabin.rework(shells[0], shop)))
+print("REPAINT " + json.dumps(cabin.repaint([o for o in bpy.context.scene.objects if o.type == "MESH"], shop)))
 
 for o in meshes:
     o.name = "Airframe_" + o.name

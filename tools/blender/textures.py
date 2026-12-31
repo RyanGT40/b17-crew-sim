@@ -1,8 +1,9 @@
 # Paints every texture this project adds to the B-17 into models/textures/.
 #
-# All of it is generated here from noise, shapes and the stroke font in draw.py, so it is
-# the project's own work (see CREDITS.md). Lettering follows real B-17 examples where a
-# source was found; AGENTS.md lists them.
+# Lettering, faces and rivets are generated here from shapes, noise and the stroke font in
+# draw.py. The grain of wood, duck, leather, rubber and handled metal comes from the CC0
+# photographs in scans/ (see its README, and CREDITS.md). Lettering follows real B-17 examples
+# where a source was found; AGENTS.md lists them.
 #
 # blender -b -P tools/blender/textures.py -- models/textures [name ...]
 #
@@ -10,14 +11,19 @@
 #   skin      bare aluminium cabin skin: mill stamps, lap seams, rivets
 #   strut     bare aluminium stringers and frames, with rows of rivets
 #   panel     exterior skin detail: panel joints and rivet rows (normal + shading only)
-#   ply       Douglas fir plywood        fabric   quilted cabin lining
-#   mat       pyramid-tread rubber       paint    wear for any painted metal
-#   crinkle   wrinkle-finish black       canvas   webbing and seat covers
+#   ply       Douglas fir plywood        deck     the same, walked on
+#   fabric    quilted cabin lining       mat      pyramid-tread rubber
+#   paint     wear for painted metal     crinkle  wrinkle-finish black
+#   canvas    cotton duck and webbing    vinyl    leathercloth seat covers
+#   metal     bare castings and tube     rubber   hoses, seals and leads
 #   gun       parkerised steel           jacket   the gun's perforated barrel jacket
+# The sheets for paint and crinkle keep two masks where others have occlusion and metalness:
+# red says how readily an edge there wears, and blue where the paint is gone (cabin.gdshaderinc).
 #   glass     scratches and wipe marks on plexiglass
 #   instruments  pilots' dials and legends, on a fixed grid shared with the instrument shader
 # Atlases (the regions are listed in atlas.json, in fractions of the sheet):
 #   equip     radio faces, dials, placards, chart (opaque)
+#   stores    the crew's portable equipment and the smaller fittings; its faces are in stores.py
 #   marks     stencils and small labels (cut out with alpha)
 import json
 import math
@@ -61,6 +67,46 @@ def save(name, a, jpg=True):
     print(f"  {name}.{ext} {w}x{h} {os.path.getsize(os.path.join(OUT, f'{name}.{ext}')) // 1024} KB")
 
 
+def scan(name, n=1024):
+    """A photographed surface from scans/, n pixels square: the stored values, 0..1. All repeat."""
+    im = bpy.data.images.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "scans", name + ".jpg"))
+    im.colorspace_settings.name = "Non-Color"
+    w, h = im.size
+    a = np.empty(w * h * 4, np.float32)
+    im.pixels.foreach_get(a)
+    bpy.data.images.remove(im)
+    a = a.reshape(h, w, 4)[::-1, :, :3]
+    if n != w:
+        t = np.arange(n) * w / n
+        i, f = t.astype(int), (t % 1.0).astype(np.float32)
+        a = a[i] * (1 - f)[:, None, None] + a[(i + 1) % h] * f[:, None, None]
+        a = a[:, i] * (1 - f)[None, :, None] + a[:, (i + 1) % w] * f[None, :, None]
+    return a
+
+
+def level(a):
+    """One channel of a scan with its mean at 0 and deviation 1."""
+    a = a[:, :, 0] if a.ndim == 3 else a
+    return (a - a.mean()) / (a.std() + 1e-6)
+
+
+def tilt(n, height=None, px=1.0, k=1.0):
+    """A scan's normal map, k times as deep, with a height field in millimetres laid over it."""
+    v = (n * 2 - 1) * np.array([k, k, 1.0], np.float32)
+    if height is not None:
+        v[:, :, :2] += (normal_map(height, px) * 2 - 1)[:, :, :2]
+    v /= np.linalg.norm(v, axis=2, keepdims=True)
+    return v * 0.5 + 0.5
+
+
+def handled(N, seed):
+    """Where hands and boots have been on bare metal: fingerprints in patches, and scratches."""
+    patch = smooth(field(N, N, 2.6, seed), 0.1, 1.6)
+    prints = scan("prints", N)[:, :, 0] * patch
+    scratches = np.clip(scan("scratches_b", N)[:, :, 0] * 1.2 + scan("scratches_a", N)[:, :, 0] * (0.25 + 0.75 * patch), 0, 1)
+    return prints, scratches
+
+
 def rgb(r, g, b):
     return np.array([r, g, b], np.float32) / 255.0
 
@@ -99,67 +145,72 @@ def row(a, b, pitch):
 # --- tiling sheets -------------------------------------------------------------------------
 
 def skin():
-    """1 m along the cabin by 60 degrees round it (six stringer bays), 1 px = 1 mm."""
-    N = 1024
+    """1 m along the cabin by 60 degrees round it (six stringer bays), 1 px = 0.5 mm."""
+    N, k = 2048, 2
     grain = field(N, N, 0.6, 1, sx=14)                     # rolling marks run along the cabin
-    cloud = field(N, N, 2.6, 2)                            # keep this faint: blotches read as concrete
+    cloud = field(N, N, 2.6, 2)
     smear = field(N, N, 2.0, 3, sx=5)
-    base = 0.77 + 0.012 * grain + 0.003 * cloud + 0.005 * smear
+    prints, scratches = handled(N, 8)
+    dull = level(scan("metal_r", N))                       # oxide, in clouds
+    base = 0.865 + 0.014 * grain + 0.014 * smear - 0.007 * dull
     h = np.zeros((N, N), np.float32)
-    rough = 0.33 + 0.006 * cloud + 0.012 * smear + 0.025 * grain
+    rough = 0.27 + 0.010 * cloud + 0.028 * smear + 0.030 * grain + 0.024 * dull + 0.18 * prints - 0.05 * scratches
     # Mill stamps: sheets came printed all over, in rows that all read the same way.
     ink = np.zeros((N, N), np.float32)
     for y, x in ((235, 330), (405, 90), (575, 440), (745, 200), (915, 30)):
-        for wx in (-N // 2, 0, N // 2, N):
-            text(ink, "ALCLAD 24S-T   .032", x + wx, y, 12, weight=0.14)
+        for wx in (-512, 0, 512, 1024):
+            text(ink, "ALCLAD 24S-T   .032", (x + wx) * k, y * k, 12 * k, weight=0.14)
     worn = smooth(field(N, N, 1.6, 6), -0.9, 1.3)
-    ink *= 0.10 + 0.32 * worn
+    ink *= 0.10 + 0.34 * worn
     # One lap seam along the cabin, one butt joint round it; rows of rivets beside each.
     seam_y = N * 5.0 / 60.0
-    r_px, hd = 3.6, 1.1
+    r_px, hd = 3.6 * k, 1.1
     for dy in (-11, 11):
-        rivets(h, row(0, N, 26), np.full(39, seam_y + dy), r_px, hd, 0.12)
-    h[int(seam_y) - 2:, :][:4] -= 0.35
+        rivets(h, row(0, N, 26 * k), np.full(39, seam_y + dy * k), r_px, hd, 0.12)
+    h[int(seam_y) - 2 * k:, :][:4 * k] -= 0.35
     seam_x = N * 0.25
     for dx in (-10, 10):
-        rivets(h, np.full(39, seam_x + dx), row(0, N, 26), r_px, hd, 0.12)
-    h[:, int(seam_x) - 1:int(seam_x) + 1] -= 0.5
-    marks = np.clip(blur(np.abs(h), 1.6) * 1.1, 0, 1)        # grime rings the rivets and laps
-    h += 0.30 * blur(field(N, N, 3.4, 4), 6)                 # slight oil-canning between ribs
+        rivets(h, np.full(39, seam_x + dx * k), row(0, N, 26 * k), r_px, hd, 0.12)
+    h[:, int(seam_x) - k:int(seam_x) + k] -= 0.5
+    marks = np.clip(blur(np.abs(h), 1.6 * k) * 1.1, 0, 1)    # grime rings the rivets and laps
+    h += 0.42 * blur(field(N, N, 3.4, 4), 6 * k)             # oil-canning between ribs, which bends the reflections
     # Dirt gathers where the skin meets the stringers (every 10 degrees) and the frames (0.5 m).
     y = np.arange(N)[:, None] / N
     x = np.arange(N)[None, :] / N
     d_str = np.abs(((y * 6 + 0.5) % 1.0) - 0.5) / 6 * 1000
     d_frm = np.abs(((x * 2 + 0.5) % 1.0) - 0.5) / 2 * 1000
     occ = 1 - 0.45 * np.exp(-(d_str / 24.0) ** 2) - 0.40 * np.exp(-(d_frm / 32.0) ** 2)
-    occ = np.clip(occ, 0.3, 1.0)                              # goes in the occlusion channel only
+    occ = np.clip(occ, 0.3, 1.0)                             # goes in the occlusion channel only
     drips = smooth(field(N, N, 1.9, 7, sx=1, sy=6), 1.0, 2.8)
-    dirt = np.clip(0.50 * marks + 0.07 * drips, 0, 1)
-    col = tint(np.clip(base, 0, 1), np.array([1.0, 0.992, 0.975], np.float32))
+    dirt = np.clip(0.50 * marks + 0.10 * drips, 0, 1)
+    col = tint(np.clip(base + 0.10 * scratches, 0, 1), np.array([1.0, 0.990, 0.970], np.float32))
+    col = over(col, prints, rgb(150, 142, 126), 0.16)
     col = over(col, ink, rgb(52, 62, 88))
-    col = over(col, dirt, rgb(74, 66, 52), 0.5)
+    col = over(col, dirt, rgb(74, 66, 52), 0.4)
     save("skin", col)
-    save("skin_n", normal_map(h, 1.0), jpg=False)
-    save("skin_orm", orm(occ, np.clip(rough + 0.3 * dirt + 0.12 * ink, 0.2, 0.9), np.clip(0.88 - 0.25 * dirt - 0.3 * ink, 0, 1)))
+    save("skin_n", tilt(normal_map(h, 1.0 / k), -0.05 * scratches, 1.0 / k), jpg=False)
+    save("skin_orm", orm(occ, np.clip(rough + 0.3 * dirt + 0.12 * ink, 0.16, 0.9), np.clip(0.93 - 0.30 * dirt - 0.3 * ink - 0.10 * prints, 0, 1)))
 
 
 def strut():
     """Four bands across v, 0.5 m long: stringer flange, stringer cap, frame flange, frame web."""
-    W, H = 1024, 256
+    W, H, k = 2048, 512, 2
     px = 500.0 / W
     h = np.zeros((H, W), np.float32)
     b = H // 4
-    base = 0.75 + 0.012 * field(W, H, 0.6, 11, sx=16) + 0.003 * field(W, H, 2.4, 12)
+    prints, scratches = (a[:H] for a in handled(W, 14))
+    # these two only repeat along the strut; every band is cut from the middle of the sheet
+    base = 0.85 + 0.014 * field(W, H, 0.6, 11, sx=16) + 0.008 * field(W, H, 2.4, 12, sx=6)
     rivets(h, row(0, W, 26 / px), np.full(19, b * 0.5), 3.3 / px * 1.0, 1.0, 0.1)
-    rivets(h, row(0, W, 32 / px) + 7, np.full(16, b * 2.5), 3.6 / px * 1.0, 1.1, 0.1)
-    for k in range(1, 4):
-        h[k * b - 2:k * b + 2, :] -= 0.3
-    grime = smooth(field(W, H, 2.4, 13), 0.4, 2.6)
-    col = tint(np.clip(base, 0, 1), np.array([1.0, 0.99, 0.97], np.float32))
-    col = over(col, grime, rgb(96, 88, 74), 0.07)
+    rivets(h, row(0, W, 32 / px) + 7 * k, np.full(16, b * 2.5), 3.6 / px * 1.0, 1.1, 0.1)
+    for i in range(1, 4):
+        h[i * b - 2 * k:i * b + 2 * k, :] -= 0.3
+    grime = np.clip(smooth(field(W, H, 2.4, 13), 0.4, 2.6) + 0.8 * np.clip(blur(np.abs(h), 1.6 * k), 0, 1), 0, 1)
+    col = tint(np.clip(base + 0.08 * scratches, 0, 1), np.array([1.0, 0.99, 0.97], np.float32))
+    col = over(col, grime, rgb(96, 88, 74), 0.08)
     save("strut", col)
     save("strut_n", normal_map(h, px), jpg=False)
-    save("strut_orm", orm(1.0, np.clip(0.38 + 0.05 * grime, 0, 1), np.clip(0.88 - 0.04 * grime, 0, 1)))
+    save("strut_orm", orm(1.0, np.clip(0.31 + 0.08 * grime + 0.14 * prints - 0.05 * scratches, 0, 1), np.clip(0.93 - 0.10 * grime, 0, 1)))
 
 
 def panel():
@@ -208,21 +259,41 @@ def panel():
     save("panel_r", np.clip(0.5 + 0.05 * tone + 0.03 * streak + 0.015 * cloud, 0, 1))
 
 
+def _fir(N=1024):
+    """Douglas fir from the photograph, evened out and brought to the colour of a fresh sheet."""
+    c = scan("plywood", N)
+    even = np.dstack([c[:, :, i] / blur(c[:, :, i], N / 7) for i in range(3)])
+    return np.clip(1 + (even - 1) * 0.80, 0, 2) * np.array([0.735, 0.612, 0.462], np.float32)[None, None, :], level(scan("plywood_r", N))
+
+
 def ply():
-    """Rotary-cut Douglas fir, 1 x 1 m, grain along u: broad pale bands between thin dark
-    latewood lines that wander and close into long loops."""
+    """Fir plywood, 0.6 x 0.6 m, grain along u, under a thin coat of varnish."""
+    col, r = _fir()
+    save("ply", np.clip(col, 0, 1))
+    save("ply_n", tilt(scan("plywood_n"), k=0.8))
+    save("ply_orm", orm(1.0, np.clip(0.52 + 0.05 * r, 0, 1), 0.0))
+
+
+def deck():
+    """The same after some months of boots: varnish worn off, dirt in the grain, heel marks."""
     N = 1024
-    sheet = field(N, N, 4.2, 31, sx=11, sy=1, hi=9) * 7.0 + field(N, N, 2.6, 32, sx=22, sy=1, hi=60) * 0.15
-    t = sheet - np.floor(sheet)
-    late = smooth(t, 0.60, 0.95) * (1 - smooth(t, 0.95, 1.0))
-    fibre = field(N, N, 0.7, 33, sx=40, sy=1)
-    cloud = field(N, N, 2.6, 34)
-    col = np.array([0.78, 0.62, 0.43], np.float32)[None, None, :] * (1 + 0.03 * cloud + 0.03 * fibre)[:, :, None]
-    col = over(col, late, np.array([0.61, 0.41, 0.24], np.float32), 0.42)
-    h = 0.08 * fibre + 0.10 * late
-    save("ply", col)
-    save("ply_n", normal_map(h, 1.0))
-    save("ply_orm", orm(1.0, np.clip(0.50 + 0.05 * fibre + 0.03 * cloud - 0.08 * late, 0, 1), 0.0))
+    col, r = _fir(N)
+    trod = smooth(field(N, N, 2.2, 36), -0.6, 1.8)
+    grain = np.clip(-level(col[:, :, 1] - blur(col[:, :, 1], 6)), 0, 3) / 3
+    heel = np.zeros((N, N), np.float32)
+    rng = np.random.default_rng(37)
+    for _ in range(46):
+        x, y, a, l = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(-0.5, 0.5), rng.uniform(10, 46)
+        for wx in (-N, 0, N):
+            for wy in (-N, 0, N):
+                line(heel, (x + wx, y + wy), (x + wx + math.cos(a) * l, y + wy + math.sin(a) * l), rng.uniform(1.5, 5))
+    heel = blur(heel, 1.2) * smooth(field(N, N, 1.2, 38), -0.6, 1.0)
+    col = over(col, np.clip(0.30 * trod + 0.55 * grain, 0, 1), rgb(98, 84, 66), 0.62)
+    col = over(col, heel, rgb(38, 34, 30), 0.45)
+    col = over(col, scan("scratches_a", N)[:, :, 0], rgb(206, 180, 142), 0.45)
+    save("deck", np.clip(col, 0, 1))
+    save("deck_n", tilt(scan("plywood_n", N), -0.06 * scan("scratches_a", N)[:, :, 0], 0.9, k=1.1))
+    save("deck_orm", orm(1.0, np.clip(0.66 + 0.05 * r + 0.10 * trod - 0.12 * heel, 0, 1), 0.0))
 
 
 def fabric():
@@ -270,48 +341,68 @@ def mat():
 
 
 def paint():
-    """Wear for painted metal, 0.5 x 0.5 m. Multiplied by each paint's own colour."""
-    N = 512
-    cloud = field(N, N, 2.3, 61)
-    fine = field(N, N, 0.6, 62)
-    rng = np.random.default_rng(63)
-    scr = np.zeros((N, N), np.float32)
-    for _ in range(70):
-        x, y, a, l = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(0, math.pi), rng.uniform(8, 70)
-        for wx in (-N, 0, N):
-            for wy in (-N, 0, N):
-                line(scr, (x + wx, y + wy), (x + wx + math.cos(a) * l, y + wy + math.sin(a) * l), rng.uniform(0.7, 1.4))
-    scr *= smooth(field(N, N, 1.6, 64), -0.4, 1.4)
-    lum = np.clip(0.88 + 0.010 * cloud + 0.016 * fine, 0, 1)
-    col = np.repeat(np.clip(lum + 0.10 * scr, 0, 1)[:, :, None], 3, 2)
-    h = 0.05 * field(N, N, 1.2, 65) - 0.10 * scr
-    save("paint", col)
+    """Wear for painted metal, 0.5 x 0.5 m. Multiplied by each paint's own colour. Red: how
+    readily an edge wears. Blue: scratches and chips, where bare metal shows."""
+    N = 1024
+    cloud, fine = field(N, N, 2.3, 61), field(N, N, 0.6, 62)
+    scr = np.clip(scan("scratches_a", N)[:, :, 0] * smooth(field(N, N, 1.8, 64), 0.2, 1.8) * 1.5, 0, 1)
+    chips = smooth(field(N, N, 1.1, 66, lo=10), 2.75, 3.05) * smooth(field(N, N, 2.4, 67), 0.2, 1.4)
+    gone = np.clip(0.55 * scr + chips, 0, 1)
+    lum = np.clip(0.90 + 0.009 * cloud + 0.012 * fine - 0.012 * np.clip(level(scan("metal_r", N)), 0, 3), 0, 1)
+    h = 0.05 * field(N, N, 1.2, 65) - 0.09 * blur(gone, 0.8)
+    save("paint", np.repeat(lum[:, :, None], 3, 2))
     save("paint_n", normal_map(h, 500.0 / N))
-    save("paint_orm", orm(1.0, np.clip(0.60 + 0.07 * cloud + 0.04 * fine - 0.2 * scr, 0, 1), 0.55 * scr))
+    ready = np.clip(0.5 + 0.22 * field(N, N, 1.0, 68, lo=4), 0, 1)
+    save("paint_orm", orm(ready, np.clip(0.58 + 0.05 * cloud + 0.03 * fine + 0.10 * scan("prints", N)[:, :, 0], 0, 1), gone))
 
 
 def crinkle():
-    """Black wrinkle finish, 0.2 x 0.2 m."""
+    """Black wrinkle finish, 0.2 x 0.2 m. Red and blue as for paint."""
     N = 512
     a = field(N, N, 0.0, 71, lo=26, hi=44)
     h = 0.35 * blur(np.abs(a), 1.0)
     lum = 0.05 + 0.028 * smooth(h, 0.05, 0.6) + 0.006 * field(N, N, 2.0, 72)
     save("crinkle", np.repeat(lum[:, :, None], 3, 2))
     save("crinkle_n", normal_map(h, 200.0 / N))
-    save("crinkle_orm", orm(1.0, np.clip(0.50 + 0.12 * field(N, N, 1.8, 73) * 0.5, 0, 1), 0.0))
+    save("crinkle_orm", orm(np.clip(0.5 + 0.22 * field(N, N, 1.0, 74, lo=4), 0, 1), np.clip(0.50 + 0.06 * field(N, N, 1.8, 73), 0, 1), 0.0))
 
 
 def canvas():
-    """Heavy cotton duck, 0.25 x 0.25 m. Tinted per use."""
-    N = 512
-    k = math.pi * 2 * 90 / N
-    x, y = np.meshgrid(np.arange(N), np.arange(N))
-    w = np.where(((x * 90 // N) + (y * 90 // N)) % 2 == 0, np.abs(np.sin(x * k / 2)), np.abs(np.sin(y * k / 2)))
-    fold = blur(field(N, N, 3.0, 81), 6)
-    lum = 0.76 + 0.15 * w + 0.018 * fold + 0.02 * field(N, N, 0.5, 82)
+    """Heavy cotton duck, 9 x 9 cm. Tinted per use."""
+    c = scan("duck")
+    lum = c.mean(2)
+    lum = 0.86 * (1 + 1.25 * (lum / blur(lum, 150) - 1))
     save("canvas", np.repeat(np.clip(lum, 0, 1)[:, :, None], 3, 2))
-    save("canvas_n", normal_map(0.30 * w + 0.5 * fold, 250.0 / N))
-    save("canvas_orm", orm(1.0, np.clip(0.93 + 0.03 * fold, 0, 1), 0.0))
+    save("canvas_n", tilt(scan("duck_n"), k=1.2))
+    save("canvas_orm", orm(1.0, np.clip(0.92 + 0.02 * level(lum), 0, 1), 0.0))
+
+
+def vinyl():
+    """Leathercloth on the seats, 16 x 16 cm: fine grain, polished by use."""
+    N = 1024
+    h = level(scan("leather_h"))
+    shine = smooth(field(N, N, 2.4, 85), -0.8, 1.6)
+    save("vinyl", np.repeat(np.clip(0.86 + 0.030 * h, 0, 1)[:, :, None], 3, 2))
+    save("vinyl_n", tilt(scan("leather_n"), k=0.9))
+    save("vinyl_orm", orm(np.clip(0.94 + 0.05 * h, 0, 1), np.clip(0.60 - 0.12 * shine + 0.03 * h, 0, 1), 0.0))
+
+
+def rubber():
+    """Moulded rubber, 12 x 12 cm, with a bloom of dust."""
+    c = scan("rubber").mean(2)
+    save("rubber", np.repeat(np.clip(0.88 + 0.05 * level(c), 0, 1)[:, :, None], 3, 2))
+    save("rubber_n", tilt(scan("rubber_n"), k=0.8))
+    save("rubber_orm", orm(1.0, np.clip(0.78 + 0.05 * level(scan("rubber_r")), 0, 1), 0.0))
+
+
+def metal():
+    """Bare castings, tube and fittings, 25 x 25 cm. Tinted for aluminium, steel and brass."""
+    N = 1024
+    prints, scratches = handled(N, 95)
+    dull = level(scan("metal_r"))
+    save("metal", np.repeat(np.clip(0.93 - 0.030 * dull + 0.05 * scratches - 0.05 * prints, 0, 1)[:, :, None], 3, 2))
+    save("metal_n", normal_map(0.018 * field(N, N, 1.0, 96) - 0.03 * scratches, 250.0 / N))
+    save("metal_orm", orm(1.0, np.clip(0.42 + 0.055 * dull + 0.16 * prints - 0.06 * scratches, 0, 1), np.clip(0.97 - 0.12 * prints, 0, 1)))
 
 
 def gun():
@@ -357,7 +448,9 @@ def jacket():
 class Sheet:
     """An opaque atlas: colour, relief (mm), roughness and metalness, painted in millimetres."""
 
-    def __init__(self, size):
+    def __init__(self, size, up=1):
+        """up draws the same layout that many times larger."""
+        self.up, size = up, size * up
         self.n = size
         self.col = np.zeros((size, size, 3), np.float32)
         self.h = np.zeros((size, size), np.float32)
@@ -366,6 +459,7 @@ class Sheet:
         self.regions = {}
 
     def region(self, name, x, y, w_mm, h_mm, scale):
+        x, y, scale = x * self.up, y * self.up, scale * self.up
         s = Face(self, x, y, w_mm, h_mm, scale)
         self.regions[name] = [x / self.n, y / self.n, (x + s.w) / self.n, (y + s.hh) / self.n, w_mm, h_mm]
         assert x + s.w <= self.n and y + s.hh <= self.n, (name, x + s.w, y + s.hh)
@@ -383,14 +477,19 @@ class Face:
         return np.zeros((self.hh, self.w), np.float32)
 
     def lay(self, mask, colour=None, k=1.0, height=0.0, rough=None, metal=None):
+        rows, cols = np.flatnonzero(mask.any(axis=1)), np.flatnonzero(mask.any(axis=0))
+        if not len(rows):
+            return
+        a, b, c, d = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1          # only the part that was drawn on
+        mask, win = mask[a:b, c:d], (slice(self.y + a, self.y + b), slice(self.x + c, self.x + d))
         if colour is not None:
-            self.s.col[self.win] = over(self.s.col[self.win], mask, colour, k)
+            self.s.col[win] = over(self.s.col[win], mask, colour, k)
         if height:
-            self.s.h[self.win] += mask * height
+            self.s.h[win] += mask * height
         if rough is not None:
-            self.s.r[self.win] = self.s.r[self.win] * (1 - mask) + rough * mask
+            self.s.r[win] = self.s.r[win] * (1 - mask) + rough * mask
         if metal is not None:
-            self.s.m[self.win] = self.s.m[self.win] * (1 - mask) + metal * mask
+            self.s.m[win] = self.s.m[win] * (1 - mask) + metal * mask
 
     def fill(self, colour, rough=0.6, metal=0.0, seed=0, amount=0.05, wrinkle=0.0):
         one = np.ones((self.hh, self.w), np.float32)
@@ -467,8 +566,24 @@ BLK = (0.045, 0.045, 0.048)
 SILVER = (0.60, 0.60, 0.58)
 
 
+def store(name, S, mm):
+    """Writes an opaque atlas. Relief, roughness and metalness go in at half its size: mm is what
+    a pixel of those covers."""
+    save(name, S.col)
+    save(name + "_n", normal_map(blur(S.h, 1.4)[::2, ::2], mm, wrap=False), jpg=False)
+    save(name + "_orm", np.dstack([np.ones_like(S.r), S.r, S.m])[::2, ::2])
+    ATLAS[name] = S.regions
+
+
+def stores():
+    import stores as faces
+    S = Sheet(4096)
+    faces.paint(S)
+    store("stores", S, 0.55)
+
+
 def equip():
-    S = Sheet(2048)
+    S = Sheet(2048, up=2)
     # BC-348 liaison receiver: 457 x 267 mm
     f = S.region("bc348", 0, 0, 457, 267, 2.0)
     f.fill(BLK, 0.55, seed=1, wrinkle=0.12)
@@ -805,22 +920,18 @@ def equip():
     f.dial(124, 48, 24, 5, ["0", "5", "10"], (225, -45), 0.6, title="TRAIL")
     for x in (30, 70, 110, 146):
         f.knob(x, 104, 9)
-    save("equip", S.col)
-    half = blur(S.h, 1.0)[::2, ::2]
-    save("equip_n", normal_map(half, 1.0, wrap=False), jpg=False)
-    save("equip_orm", np.dstack([np.ones_like(S.r), S.r, S.m]))
-    ATLAS["equip"] = S.regions
+    store("equip", S, 0.5)
 
 
 # --- stencils --------------------------------------------------------------------------------
 
 def marks():
-    """Cut-out lettering, each line 1 px = 0.5 mm. The colour is in the sheet; alpha cuts it out."""
-    W, H = 2048, 1024
+    """Cut-out lettering, 1 px = 0.25 mm. The colour is in the sheet; alpha cuts it out."""
+    W, H = 4096, 2048
     col = np.zeros((H, W, 3), np.float32)
     a = np.zeros((H, W), np.float32)
     regions = {}
-    k = 2.0
+    k = 4.0
     pen = [6, 6, 0]                     # x, y, tallest so far in this row
 
     def label(name, lines, size, colour=(0.05, 0.05, 0.05), stencil=True, weight=0.17, gap=0.3, worn=0.3):
@@ -855,16 +966,23 @@ def marks():
     label("armor", ["ARMOR PLATE", "DO NOT DRILL"], 14, white)
     label("nostep", ["NO STEP"], 24, ink)
     label("wd42", ["42-97385"], 40, ink)
-    label("top_can", ["CAL. .50", "TURRET"], 13, yellow)
+    label("top_can", ["CAL. .50", "133 ROUNDS"], 13, yellow)
+    label("o2_unit", ["PORTABLE OXYGEN UNIT"], 9, white, stencil=False, worn=0.15)
+    label("o2_breathing", ["BREATHING", "OXYGEN"], 13, white, worn=0.2)
+    label("firstaid_kit", ["KIT, FIRST-AID", "AERONAUTIC"], 12, ink, stencil=False, worn=0.2)
+    label("scr578", ["EMERGENCY RADIO", "SCR-578-A"], 20, ink)
+    label("us_army", ["U.S. ARMY"], 17, ink)
+    label("chute", ["PARACHUTE", "TYPE A-3"], 12, ink, stencil=False)
     label("fragile", ["BOMBSIGHT", "HANDLE WITH CARE"], 12, white)
     # colour bands and a red cross
     x, y = pen[0], pen[1]
-    cross = np.zeros((120, 120), np.float32)
-    rect(cross, 46, 14, 74, 106)
-    rect(cross, 14, 46, 106, 74)
-    a[y:y + 120, x:x + 120] = cross
-    col[y:y + 120, x:x + 120] = (0.62, 0.05, 0.04)
-    regions["cross"] = [x / W, y / H, (x + 120) / W, (y + 120) / H, 60, 60]
+    c = int(60 * k)
+    cross = np.zeros((c, c), np.float32)
+    rect(cross, 23 * k, 7 * k, 37 * k, 53 * k)
+    rect(cross, 7 * k, 23 * k, 53 * k, 37 * k)
+    a[y:y + c, x:x + c] = cross
+    col[y:y + c, x:x + c] = (0.62, 0.05, 0.04)
+    regions["cross"] = [x / W, y / H, (x + c) / W, (y + c) / H, 60, 60]
     # Colour runs out past the letters so shrunken copies don't pick up a dark rim.
     save("marks", np.dstack([col, a]))
     ATLAS["marks"] = regions
@@ -909,7 +1027,7 @@ def instruments():
     save("instruments", sheet.col, jpg=False)
 
 
-ALL = {f.__name__: f for f in (skin, strut, panel, ply, fabric, mat, paint, crinkle, canvas, gun, jacket, equip, marks, glass, instruments)}
+ALL = {f.__name__: f for f in (skin, strut, panel, ply, fabric, mat, paint, crinkle, canvas, vinyl, rubber, metal, deck, gun, jacket, equip, stores, marks, glass, instruments)}
 atlas_file = os.path.join(OUT, "atlas.json")
 if os.path.exists(atlas_file):
     ATLAS.update(json.load(open(atlas_file)))

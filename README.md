@@ -64,9 +64,14 @@ see [Testing](#testing).
   textures and stencils, and fit them to the hull by casting rays at it. The build stops if
   anything pokes through the cabin wall, hangs in the air, blocks the way, or would pass
   through the player's eye. The bomb bay's load empties as you bomb.
+- **Equipment by serial number.** The wartime parts book says which aircraft each part was fitted
+  to, so [the cabin](docs/interior.md) has what this one carried, down to its ten portable oxygen
+  bottles. All 37 loose things aboard, from first aid kits to a flare pistol, are separate objects
+  within reach, ready for a crew that can pick them up.
 - **Daylight inside a closed hull.** Left alone, the engine lights an enclosed cabin with the
   whole sky, which turned the bare aluminium blue. The cabin's shader works out what reaches
-  each point through the windows of its own compartment.
+  each point through the windows of its own compartment. Reading its table of windows in a loop
+  cost integrated graphics 2 to 3 ms a frame, so each window is written out.
 - **Retracting gear.** A Blender script rebuilds the model with the landing gear and
   control surfaces as separate parts on their real pivots. The elevators are cut from the
   tailplane along the model's own hinge line. The main gear swings forward into the
@@ -198,6 +203,9 @@ Godot 4.8 executable. Open the project in the editor once first, so the model is
 # Walk the length of the aircraft and use every station (needs no display)
 godot --headless --path . -s res://tools/walk_check.gd
 
+# Is the top turret's dome clear, and can every loose item be seen and reached? No display.
+godot --headless --path . -s res://tools/items_check.gd
+
 # Check the gauges. Omit --headless to save two panel views to _shots/ as well.
 godot --headless --path . -s res://tools/instrument_check.gd
 
@@ -252,6 +260,9 @@ godot --headless --path . -s res://tools/mission_crew_check.gd
 # Radio watch, late navigator, relief operator, remote hatch gun and restart.
 godot --headless --path . -s res://tools/radio_crew_check.gd
 
+# Pictures of the cabin and top turret from fixed places, to compare two builds. Needs a display.
+godot --path . --resolution 1280x720 --disable-vsync -s res://tools/cabin_views.gd
+
 # Solo: visit the stations and save screenshots to _shots/
 godot --path . -- --tour
 
@@ -291,15 +302,29 @@ and the detailed one (`9715189`), at 1280x720. Lower is better.
 fresh headless imports and ran on Windows 11 with Godot 4.8 Forward+ (Vulkan). The RX figures
 are the middle of three runs per build, alternating builds. The integrated GPU ran each once.
 
+Since then the cabin has gained [a lot more equipment](docs/interior.md), with twice the triangles
+and nearly three times the texture pixels. Writing out the lighting's table of windows paid for that
+on the integrated GPU. This is the same script on the version before (`881f792`) and after:
+
+| View | Radeon RX 9070 XT, before → after | Ryzen 7 9800X3D integrated Radeon, before → after |
+|---|---:|---:|
+| Chase | 0.54 → 0.54 | 11.9 → 12.1 |
+| Cockpit | 0.67 → 0.67 | 21.1 → 18.6 |
+| Radio room, looking aft | 0.71 → 0.77 | 19.4 → 19.4 |
+| Waist, looking aft | 0.73 → 0.77 | 21.6 → 20.4 |
+| Left waist window | 0.67 → 0.70 | 18.8 → 18.0 |
+
+Each version ran twice, alternating. These are the averages.
+
 The storm costs little more than fine weather. These are cockpit views from the same three places
-in both, timed by the same script and averaged over two runs. The dedicated card saves on shadows
-once the cloud hides the sun.
+in both, from the same runs of the new version. The dedicated card saves on shadows once the cloud
+hides the sun.
 
 | View | Radeon RX 9070 XT, fine → storm | Ryzen 7 9800X3D integrated Radeon, fine → storm |
 |---|---:|---:|
-| The front ahead | 0.70 → 0.73 | 21.2 → 21.8 |
-| Inside it | 0.70 → 0.54 | 21.2 → 23.0 |
-| On the approach | 0.70 → 0.54 | 21.2 → 22.8 |
+| The front ahead | 0.69 → 0.73 | 19.2 → 19.8 |
+| Inside it | 0.70 → 0.53 | 19.1 → 21.0 |
+| On the approach | 0.69 → 0.52 | 19.0 → 20.8 |
 
 ## Code
 
@@ -315,6 +340,7 @@ once the cloud hides the sun.
 | `scripts/seats.gd` | What every control does at every seat |
 | `scripts/sticks.gd`, `scripts/glyphs.gd`, `scripts/guide.gd` | Joysticks and gamepads; key and button labels; controller picture and list of actions |
 | `scripts/b17_model.gd` | Loads the B-17, separates its moving parts, guns and chutes, hit volumes |
+| `scripts/items.gd` | The loose things in the cabin: what each is for, and which one a player is looking at |
 | `scripts/finish.gd` | Gives the aircraft its shaders |
 | `scripts/crew.gd` | Walking inside the aircraft |
 | `scripts/cockpit.gd` | Clicking and dragging the pilot's controls |
@@ -327,7 +353,7 @@ once the cloud hides the sun.
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
 | `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, ocean, islands, storm, rain, lamps and tracers |
-| `tools/` | Walk, flight, airfield, storm, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check |
+| `tools/` | Walk, cabin item, flight, airfield, storm, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check |
 | `tools/blender/` | Builds the aircraft from the original model, and its guns, cabin and textures |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
@@ -339,6 +365,8 @@ once the cloud hides the sun.
 - The [cabin views](#what-the-extra-detail-costs) take more than the 16.67 ms available for
   60 frames a second on the integrated GPU tested here.
 - The markings on the outside are low resolution.
+- The cabin's loose equipment can't be picked up yet, and the bomb bay is
+  [shorter than a real one](docs/interior.md#what-isnt-right).
 - Internet play needs port forwarding. A relay or Steam networking would remove that.
 - Fighter AI and the damage model are basic.
 - One airfield, one map and one mission, with the dinghy in the same place every time.

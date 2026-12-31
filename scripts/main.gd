@@ -49,16 +49,18 @@ const CLOUD_BOX := 9000.0
 ## after leaving; cam: sight position in aircraft space; yaw/pitch limits: the gun's arc.
 ## Stations with an "eye" look along the gun itself: cam is then the point the gun turns
 ## about, and eye is where the head sits behind it (x right, y up, z back). See sight().
+## inside: his head is in the turret, not under the cabin's roof. curled: there's no room to stand
+## in it, so crewmates see only his head.
 var STATIONS = [
 	{"name": "Pilot seat", "x": -0.42, "z": -7.1, "exit": Vector2(0.0, -6.45), "cam": Vector3(-0.42, 0.95, -7.0)},
 	{"name": "Bombardier & chin turret", "x": 0.0, "z": -10.2, "exit": Vector2(0.0, -9.7), "cam": Vector3(0, -0.05, -10.6), "yaw": 0.0, "yaw_r": 1.5, "pmin": -1.2, "pmax": 0.45, "bomb": true},
-	{"name": "Top turret", "x": 0.0, "z": -6.0, "exit": Vector2(0.0, -6.35), "cam": Vector3(0, 1.35, -6.0), "yaw": 0.0, "yaw_r": 99.0, "pmin": -0.05, "pmax": 1.45},
-	{"name": "Ball turret", "x": 0.0, "z": 0.5, "exit": Vector2(0.0, 0.7), "cam": Vector3(0, -1.6, -0.165), "eye": Vector3(0, 0, -0.33), "inside": true, "yaw": 0.0, "yaw_r": 99.0, "pmin": -1.55, "pmax": 0.05},
+	{"name": "Top turret", "x": 0.0, "z": -6.0, "exit": Vector2(0.0, -6.38), "cam": Vector3(0, 1.42, -6.02), "eye": Vector3(0, -0.07, 0.02), "inside": true, "yaw": 0.0, "yaw_r": 99.0, "pmin": -0.05, "pmax": 1.45},
+	{"name": "Ball turret", "x": 0.0, "z": 0.5, "exit": Vector2(0.0, 0.78), "cam": Vector3(0, -1.6, -0.165), "eye": Vector3(0, 0, -0.33), "inside": true, "curled": true, "yaw": 0.0, "yaw_r": 99.0, "pmin": -1.55, "pmax": 0.05},
 	{"name": "Left waist gunner", "x": -0.45, "z": 2.68, "exit": Vector2(-0.3, 2.68), "cam": Vector3(-0.92, 0.17, 2.68), "eye": Vector3(0, 0.15, 0.6), "yaw": PI / 2, "yaw_r": 1.1, "pmin": -1.0, "pmax": 0.9},
 	{"name": "Right waist gunner", "x": 0.45, "z": 2.68, "exit": Vector2(0.3, 2.68), "cam": Vector3(0.92, 0.17, 2.68), "eye": Vector3(0, 0.15, 0.6), "yaw": -PI / 2, "yaw_r": 1.1, "pmin": -1.0, "pmax": 0.9},
 	{"name": "Tail gunner", "x": 0.0, "z": 9.9, "exit": Vector2(0.0, 9.35), "cam": Vector3(0, 0.26, 11.4), "yaw": PI, "yaw_r": 0.5, "pmin": -0.5, "pmax": 0.5, "cone": 0.5},
 	{"name": "Navigator's table", "x": -0.32, "z": -9.02, "exit": Vector2(0.0, -9.06), "cam": Vector3(-0.46, 0.12, -9.18)},
-	{"name": "Radio operator", "x": -0.56, "z": -3.12, "exit": Vector2(0.0, -3.12), "cam": Vector3(-0.59, 0.49, -3.17)},
+	{"name": "Radio operator", "x": -0.56, "z": -2.82, "exit": Vector2(0.0, -2.82), "cam": Vector3(-0.59, 0.49, -2.87)},
 	{"name": "Radio hatch gun", "x": 0.0, "z": -1.96, "exit": Vector2(0.0, -1.96), "cam": Model.HATCH_AT, "eye": Vector3(0, 0.202, 0.32), "yaw": PI, "yaw_r": Model.HATCH_SWING, "pmin": Model.HATCH_LOW, "pmax": Model.HATCH_HIGH},
 ]
 const NAV := 7
@@ -78,11 +80,14 @@ var SEGS = [
 	[-8.48, -7.26, -1.01, -1.01, 0.26, -0.33, -0.33],  # crawlway under the pilots
 	[-7.26, -7.12, -1.01, -0.86, 0.26, -0.33, -0.33],
 	[-7.12, -6.62, -0.86, -0.31, 0.26, -0.33, 1.10],   # steps up between their seats
-	[-6.62, -5.79, -0.31, -0.31, 0.62, 1.20, 1.20],    # flight deck and top turret
-	[-5.79, -5.15, -0.31, -0.95, 0.27, 1.20, 1.20],    # down to the bomb bay
-	[-5.15, -4.52, -0.95, -0.95, 0.27, 1.20, 1.20],    # catwalk between the racks
-	[-4.52, -4.26, -0.95, -0.70, 0.27, 1.20, 1.15],
-	[-4.26, -2.10, -0.70, -0.70, 0.80, 1.15, 1.15],    # radio room
+	[-6.62, -6.42, -0.31, -0.31, 0.62, 1.20, 1.20],    # flight deck
+	[-6.42, -6.24, -0.31, -0.13, 0.62, 1.20, 1.00],    # up on the top turret's platform
+	[-6.24, -5.66, -0.13, -0.13, 0.30, 1.00, 1.00],    # between its columns
+	[-5.66, -5.46, -0.13, -0.10, 0.27, 1.00, 1.00],    # over the sill of the bomb bay door
+	[-5.46, -4.70, -0.10, -0.95, 0.27, 1.20, 1.20],    # down to the catwalk
+	[-4.70, -4.22, -0.95, -0.95, 0.27, 1.20, 1.20],    # between the racks
+	[-4.22, -3.96, -0.95, -0.70, 0.27, 1.20, 1.15],
+	[-3.96, -2.10, -0.70, -0.70, 0.80, 1.15, 1.15],    # radio room
 	[-2.10, -0.84, -0.70, -0.70, 0.80, 0.62, 0.62],    # its aft end, under the hatch gun
 	[-0.84, -0.70, -0.70, -0.833, 0.30, 0.72, 0.72],   # through the door and down into the waist
 	[-0.70, -0.46, -0.833, -1.06, 0.95, 0.72, 0.72],
@@ -96,10 +101,10 @@ var SEGS = [
 	[7.78, 9.70, -0.18, -0.18, 0.33, 0.58, 0.58],      # tail, as far as the gunner's saddle
 ]
 ## Doorways through the bulkheads, [z, top]: you duck under these.
-var LINTELS = [[-5.80, 1.00], [-4.26, 0.80], [-0.82, 0.62], [7.61, 0.46]]
+var LINTELS = [[-5.50, 1.00], [-3.96, 0.80], [-0.82, 0.62], [7.61, 0.46]]
 const DUCK := 0.45
-## The way through on foot, [z, x]: down the middle, but round the ball turret's column.
-var LANE = [[-9.70, 0.0], [-0.62, 0.0], [-0.36, 0.40], [0.06, 0.40], [0.55, 0.0], [9.40, 0.0]]
+## The way through on foot, [z, x]: down the middle, but round the ball turret's column and guard.
+var LANE = [[-9.70, 0.0], [-0.62, 0.0], [-0.36, 0.40], [0.18, 0.40], [0.72, 0.0], [9.40, 0.0]]
 
 var bomber
 var crew
@@ -498,9 +503,9 @@ func zone_at(z: float) -> String:
 		return "Nose: bombardier and navigator"
 	if z < -7.0:
 		return "Crawlway under the pilots"
-	if z < -5.8:
+	if z < -5.5:
 		return "Flight deck"
-	if z < -4.26:
+	if z < -3.96:
 		return "Bomb bay catwalk"
 	if z < -0.82:
 		return "Radio room"
@@ -1042,7 +1047,7 @@ func update_avatar(id: int, s: Array) -> void:
 		var fl = floor_at(S.z)
 		var c = sight(st, st_aim[st] if S.has("yaw") else Vector2.ZERO)
 		a.tyaw = 0.0
-		if S.get("inside", false):   # curled up in the turret: only the head shows
+		if S.get("curled", false):   # up in a ball in the turret: only the head shows
 			a.tpos = c
 			a.thead = Vector3.ZERO
 		elif st == NAV:   # sit just forward of the port table, leaning over its corner
@@ -1050,7 +1055,7 @@ func update_avatar(id: int, s: Array) -> void:
 			a.tyaw = PI / 2
 			a.thead = Basis(Vector3.UP, a.tyaw).inverse() * (c - a.tpos)
 		elif st == RADIO:
-			a.tpos = Vector3(-0.60, fl + 0.43, -3.12)
+			a.tpos = Vector3(-0.60, fl + 0.43, -2.82)
 			a.thead = c - a.tpos
 		elif st == HATCH:
 			a.tyaw = PI
@@ -1059,7 +1064,7 @@ func update_avatar(id: int, s: Array) -> void:
 		else:
 			a.tpos = Vector3(S.x, fl, S.z)
 			a.thead = Vector3((c.x - S.x) * 0.5, maxf(c.y - fl, 1.0), (c.z - S.z) * 0.4)
-	a.body.visible = st < 0 or not STATIONS[st].get("inside", false)
+	a.body.visible = st < 0 or not STATIONS[st].get("curled", false)
 	a.station = st
 	a.name = s[6]
 

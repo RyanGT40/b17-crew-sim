@@ -28,11 +28,14 @@ uniform float cut = 0.5;                    // alpha below this is a hole
 #endif
 uniform vec3 glow : source_color = vec3(0.0);
 uniform float sheets = 0.0;                 // how far one sheet of the skin differs in tone from the next
+uniform float joints = 1.0;                 // 0 leaves out the shade that skin() draws under stringers and frames
+uniform float painted = 0.0;                // 1 if the orm sheet is a painted one: see paint() in textures.py
 uniform mat4 swing = mat4(1.0);             // for canvas gathered round a gun: how the gun has moved.
                                             // UV2.x is the share of that each point follows
 
 const vec3 DAY = vec3(1.55, 1.60, 1.66);        // what comes in through a window
 const vec3 SKY = vec3(0.86, 0.92, 0.98);        // what a window looks like mirrored in metal
+const vec3 BARED = vec3(0.36, 0.36, 0.35);      // aluminium where the paint has gone
 
 // Each opening: centre and area in square metres, then the way it faces into the cabin.
 const int N = 17;
@@ -52,23 +55,16 @@ const vec3 IN[N] = {
 	vec3(0.97, -0.25, 0.0), vec3(-0.97, -0.25, 0.0), vec3(0.0, -1.0, 0.0),
 	vec3(0.9, -0.44, 0.0), vec3(-0.9, -0.44, 0.0)
 };
-// The compartments, nose to tail: where each ends, and which openings light it (the first, and
-// one past the last). The bomb bay has none of its own; a little comes in by its two doors.
-const float ENDS[5] = { -8.47, -5.80, -4.25, -0.82, 7.61 };
-const ivec2 LIT_BY[6] = { ivec2(0, 4), ivec2(4, 11), ivec2(4, 12), ivec2(11, 12), ivec2(12, 15), ivec2(15, 17) };
-const int BOMB_BAY = 2;
+// Where each compartment ends, nose to tail. Openings 0 to 3 light the nose, 4 to 10 the flight
+// deck, 11 the radio room, 12 to 14 the waist, and 15 and 16 the tail. The bomb bay has none of its
+// own; a little comes in by its two doors.
+// Always read these tables with a number written in the code, as below. Looked up in a loop, they
+// cost integrated graphics another 2 to 3 ms a frame.
+const float ENDS[5] = { -8.47, -5.50, -3.95, -0.82, 7.61 };
 
 varying vec3 at;
 varying vec4 hull;                          // section() here, and outdoors(), for light()
 varying float outside;
-
-int room(float z) {
-	int i = 0;
-	while (i < 5 && z > ENDS[i]) {
-		i++;
-	}
-	return i;
-}
 
 // The hull's cross-section every metre from z = -11.5: half width, height of the widest
 // point, and how far it reaches above and below that. Fitted to the cabin shell; the few
@@ -108,51 +104,98 @@ float outdoors(vec3 p, vec3 n, vec4 s) {
 	return max(smoothstep(1.03, 1.11, d), smoothstep(11.05, 11.25, p.z + 0.2 * n.z));
 }
 
+// Metres from p to the skin in direction d, looking along the hull's axis.
+float across(vec3 p, vec3 d, vec4 s) {
+	vec2 size = vec2(s.x, d.y > 0.0 ? s.z : s.w);
+	vec2 c = vec2(p.x, p.y - s.y) / size;
+	vec2 l = d.xy / size;
+	float a = max(dot(l, l), 1e-3);
+	float b = dot(c, l);
+	return (-b + sqrt(max(b * b - a * (dot(c, c) - 1.0), 0.0))) / a;
+}
+
+// Whether a ray from p toward l goes out by one opening.
+float through(vec4 from, vec3 facing, vec3 p, vec3 l) {
+	float t = dot(from.xyz - p, facing) / min(dot(l, facing), -0.05);
+	return 1.0 - smoothstep(1.0, 1.4, distance(p + l * t, from.xyz) / sqrt(from.w / 3.14));
+}
+#define SHINES(i) open = max(open, through(AT[i], IN[i], p, l))
+
 // Can the sun reach p from direction l? The shadow map settles that for most of the cabin,
 // but not for a stringer a centimetre inside the skin, where its bias lets light leak
 // through. There, only sun that comes in by an opening counts.
 float sunlit(vec3 p, vec3 l, vec4 s) {
-	vec2 size = vec2(s.x, l.y > 0.0 ? s.z : s.w);
-	vec2 c = vec2(p.x, p.y - s.y) / size;
-	vec2 d = l.xy / size;
-	float a = max(dot(d, d), 1e-3);
-	float b = dot(c, d);
-	float way = (-b + sqrt(max(b * b - a * (dot(c, c) - 1.0), 0.0))) / a;      // metres to the skin
-	float open = max(smoothstep(0.35, 0.60, way), outside);
-	ivec2 own = LIT_BY[room(p.z)];
-	for (int i = own.x; i < own.y && open < 1.0; i++) {
-		float t = dot(AT[i].xyz - p, IN[i]) / min(dot(l, IN[i]), -0.05);
-		float off = distance(p + l * t, AT[i].xyz);
-		open = max(open, 1.0 - smoothstep(1.0, 1.4, off / sqrt(AT[i].w / 3.14)));
+	float open = max(smoothstep(0.35, 0.60, across(p, l, s)), outside);
+	if (open < 1.0) {
+		if (p.z > ENDS[3]) {
+			if (p.z > ENDS[4]) {
+				SHINES(15); SHINES(16);
+			} else {
+				SHINES(12); SHINES(13); SHINES(14);
+			}
+		} else if (p.z > ENDS[2]) {
+			SHINES(11);
+		} else if (p.z > ENDS[0]) {
+			SHINES(4); SHINES(5); SHINES(6); SHINES(7); SHINES(8); SHINES(9); SHINES(10);
+			if (p.z > ENDS[1]) {
+				SHINES(11);
+			}
+		} else {
+			SHINES(0); SHINES(1); SHINES(2); SHINES(3);
+		}
 	}
 	return open;
 }
 
-void daylight(vec3 p, vec3 n, vec3 r, float gloss, out vec3 diffuse, out vec3 mirror) {
+// What one opening adds at p: light on a surface facing n, its picture in one that mirrors r, and
+// what it sends bouncing round the compartment.
+void opening(vec4 from, vec3 facing, vec3 p, vec3 n, vec3 r, float sharp, inout float lit, inout float shine, inout float fill) {
+	vec3 d = from.xyz - p;
+	float q = dot(d, d);
+	vec3 l = d * inversesqrt(q + 1e-4);
+	float face = clamp(dot(-l, facing) * 1.2 + 0.05, 0.0, 1.0);
+	lit += from.w * face / (q + 0.35) * clamp(dot(n, l) * 0.8 + 0.2, 0.0, 1.0);
+	shine += face * pow(max(dot(r, l), 0.0), sharp) * clamp(from.w * 1.6 / (q * 0.5 + 0.25), 0.0, 1.0);
+	fill += from.w / (q * 0.6 + 1.2);
+}
+#define OPENING(i) opening(AT[i], IN[i], p, n, r, sharp, lit, shine, fill)
+
+void daylight(vec3 p, vec3 n, vec3 r, float gloss, vec4 s, out vec3 diffuse, out vec3 mirror) {
 	float sharp = mix(48.0, 2.5, sqrt(gloss));
+	float lit = 0.0;
+	float shine = 0.0;
 	float fill = 0.0;
-	diffuse = vec3(0.0);
-	mirror = vec3(0.0);
-	int here = room(p.z);
 	float g = 1.0;
-	if (here == BOMB_BAY) {
-		g = 0.055;
-	} else if (here == 1) {
-		g = mix(0.035, 1.0, smoothstep(-0.42, -0.24, p.y));    // the crawlway is under the flight deck
+	if (p.z > ENDS[3]) {
+		if (p.z > ENDS[4]) {
+			OPENING(15); OPENING(16);
+		} else {
+			OPENING(12); OPENING(13); OPENING(14);
+		}
+	} else if (p.z > ENDS[2]) {
+		OPENING(11);
+	} else if (p.z > ENDS[0]) {
+		OPENING(4); OPENING(5); OPENING(6); OPENING(7); OPENING(8); OPENING(9); OPENING(10);
+		if (p.z > ENDS[1]) {
+			OPENING(11);
+			g = 0.055;                                             // the bomb bay
+		} else {
+			g = mix(0.035, 1.0, smoothstep(-0.42, -0.24, p.y));    // the crawlway is under the flight deck
+		}
+	} else {
+		OPENING(0); OPENING(1); OPENING(2); OPENING(3);
 	}
-	for (int i = LIT_BY[here].x; i < LIT_BY[here].y; i++) {
-		vec3 d = AT[i].xyz - p;
-		float q = dot(d, d);
-		vec3 l = d * inversesqrt(q + 1e-4);
-		float face = clamp(dot(-l, IN[i]) * 1.2 + 0.05, 0.0, 1.0);
-		float e = g * AT[i].w * face / (q + 0.35);
-		diffuse += DAY * e * clamp(dot(n, l) * 0.8 + 0.2, 0.0, 1.0);
-		mirror += SKY * g * face * pow(max(dot(r, l), 0.0), sharp) * clamp(AT[i].w * 1.6 / (q * 0.5 + 0.25), 0.0, 1.0);
-		fill += g * AT[i].w / (q * 0.6 + 1.2);
-	}
+	fill *= g;
+	diffuse = DAY * (g * lit);
+	mirror = SKY * (g * shine);
 	vec3 bounce = vec3(0.052, 0.050, 0.046) + vec3(0.34, 0.335, 0.315) * fill;
 	diffuse += bounce * (0.72 + 0.28 * n.y);
-	mirror += bounce * (1.00 + 0.70 * r.y);         // the roof mirrors a lit floor less than the floor a lit roof
+	// What bare metal mirrors where there is no window: a dark floor, a pale roof, and a frame
+	// every half metre. Without them it looks like grey paint.
+	vec3 far = p + r * min(across(p, r, s), 4.0);
+	float rib = abs(fract(far.z * 2.0) - 0.5) * 2.0;
+	float crisp = 1.0 - smoothstep(0.15, 0.60, gloss);
+	mirror += bounce * mix(0.40, 1.70, smoothstep(-0.95, 0.75, far.y)) * (1.0 - 0.20 * joints * crisp * smoothstep(0.35, 0.95, rib));
 	diffuse *= cabin_light.x;
 	mirror *= cabin_light.x;
 }
@@ -182,22 +225,35 @@ void fragment() {
 		c.rgb *= 1.0 + sheets * h;
 		m.g *= 1.0 - 1.5 * sheets * h;
 	}
+	float shade = mix(1.0, m.r, joints);
+	if (painted > 0.0) {
+		// chips and scratches, and bevelled edges where enough hands have been
+		float bared = max(m.b, 0.85 * smoothstep(0.64, 0.92, (1.0 - COLOR.g) * m.r));
+		c.rgb = mix(c.rgb, BARED, bared);
+		m.g = mix(m.g, 0.42, bared);
+		m.b = 0.92 * bared;
+		shade = 1.0;
+	}
 	ALBEDO = c.rgb;
 	METALLIC = m.b * metal;
 	ROUGHNESS = clamp(m.g * rough, 0.05, 1.0);
-	NORMAL_MAP = texture(relief, st).rgb;
-	AO = m.r;
+	vec3 bump = texture(relief, st).rgb;
+	NORMAL_MAP = bump;
+	AO = shade * COLOR.r;                      // see tools/blender/shade.py
 	EMISSION = glow;
 	FOG = vec4(storm_light.rgb, 1.0 - exp(-length(VERTEX) * cabin_light.y));      // none of it gets indoors
 
 	mat3 turn = mat3(cabin_from_world) * mat3(INV_VIEW_MATRIX);
-	vec3 n = normalize(turn * NORMAL);
-	vec3 r = normalize(turn * reflect(-VIEW, NORMAL));
+	// the engine puts the relief on after this function, too late for daylight()
+	bump.xy = bump.xy * 2.0 - 1.0;
+	vec3 rough_n = normalize(TANGENT * bump.x + BINORMAL * bump.y + NORMAL * sqrt(max(1.0 - dot(bump.xy, bump.xy), 0.0)));
+	vec3 n = normalize(turn * rough_n);
+	vec3 r = normalize(turn * reflect(-VIEW, rough_n));
 	hull = section(at.z);
 	outside = outdoors(at, n, hull);
 	if (outside < 1.0) {
 		vec3 diffuse, mirror;
-		daylight(at, n, r, ROUGHNESS, diffuse, mirror);
+		daylight(at, n, r, ROUGHNESS, hull, diffuse, mirror);
 		IRRADIANCE = vec4(diffuse, 1.0 - outside);
 		RADIANCE = vec4(mirror, 1.0 - outside);
 	}

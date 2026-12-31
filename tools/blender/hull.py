@@ -53,7 +53,7 @@ class Hull:
                 for p in o.data.polygons:
                     out[1].append([base + i for i in p.vertices])
                     out[2].append(names[p.material_index] if names else "")
-        self.mats = every[2]
+        self.points, self.faces, self.mats = every
         self.tree = BVHTree.FromPolygons(every[0], every[1])
         self.shell_mats = shell[2]
         self.shell_tree = BVHTree.FromPolygons(shell[0], shell[1])
@@ -148,7 +148,7 @@ class Hull:
 
     def inside(self, p, slack=0.004):
         """Whether p can be seen from the middle of the cabin, give or take `slack`."""
-        for y in [cabin.axis_y(p[2])] + ([0.55] if -8.45 < p[2] < -5.8 else []):      # the pilots' platform hides the walls from below
+        for y in [cabin.axis_y(p[2])] + ([0.55] if -8.45 < p[2] < cabin.STATION_4[0] else []):      # the pilots' platform hides the walls from below
             o = Vector((0.0, y, p[2]))
             d = Vector(p) - o
             h = self.ray(o, d, d.length, shell=True)

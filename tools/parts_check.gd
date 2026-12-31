@@ -22,8 +22,8 @@ const VIEWS := [
 
 ## Cabin views after the poses: [name, camera, look-at, fov, bombs left of BOMBS].
 const INSIDE := [
-	["in_bay_full", Vector3(0.0, 0.8, -4.3), Vector3(-0.3, -0.4, -5.6), 70.0, 40],
-	["in_bay_15", Vector3(0.0, 0.8, -4.3), Vector3(-0.3, -0.4, -5.6), 70.0, 15],
+	["in_bay_full", Vector3(0.0, 0.8, -4.0), Vector3(-0.3, -0.4, -5.3), 70.0, 40],
+	["in_bay_15", Vector3(0.0, 0.8, -4.0), Vector3(-0.3, -0.4, -5.3), 70.0, 15],
 	["in_radio", Vector3(0.35, 0.95, -1.75), Vector3(-0.4, 0.3, -3.0), 70.0, 40],
 	["in_waist", Vector3(0.0, 0.2, 4.0), Vector3(0.0, -0.5, -0.2), 70.0, 40],
 	["in_nose", Vector3(0.0, -0.1, -9.3), Vector3(0.0, -0.7, -10.6), 70.0, 40],

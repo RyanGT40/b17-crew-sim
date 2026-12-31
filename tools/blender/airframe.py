@@ -7,7 +7,8 @@
 #                   the bombardier aimed through
 #   nose roof       gets the navigator's astrodome, which the model left out
 #   cockpit roof    gets its two windows recut to size, with frames, seals and curtains
-#   top turret      gets slots for its barrels
+#   top turret      gets slots for its barrels, and the round well it stands up through. The
+#                   model ran both skin and cabin roof straight across under the glass
 #   radio hatch     loses the cross-frame that held its panes, and gets a finished edge
 #   ball turret     gets a round well in the belly to hang in
 #   tail            gets the opening its two guns sweep, and the canvas boot that closed it
@@ -40,6 +41,8 @@ BALL = (0.0, -1.6, -0.165)          # the ball turret's centre
 WELL_R = 0.56
 TOP = (0.0, 1.42, -6.02)            # the point the top turret's guns elevate about
 SLOT_X, SLOT_W = 0.155, 0.034       # its barrels, and half the width of the slot for each
+TOP_R, TOP_COAMING = 0.4525, 0.500  # the hole under it: through the skin, just inside the dome's skirt, and the cabin roof
+TOP_RING = 1.062                    # top of the fixed ring gear it turns in
 TAIL = (0.0, 0.03)                  # x, y of the tail guns' opening
 TAIL_W, TAIL_H = 0.325, 0.195       # half its width and height
 TAIL_GUN = 0.145                    # its guns' distance from the centreline
@@ -79,11 +82,33 @@ def ray(tree, o, d, far=5.0):
     return None if loc is None else (Vector((loc.y, loc.z, loc.x)), Vector((n.y, n.z, n.x)))
 
 
+def clip(poly, planes, slack=0.0):
+    """The part of a flat polygon that lies more than `slack` inside every plane."""
+    for p, n in planes:
+        p, n, out = Vector(p), Vector(n).normalized(), []
+        d = [(v - p).dot(n) + slack for v in poly]
+        for i, v in enumerate(poly):
+            if (d[i - 1] < 0) != (d[i] < 0):
+                out.append(poly[i - 1].lerp(v, d[i - 1] / (d[i - 1] - d[i])))
+            if d[i] < 0:
+                out.append(v)
+        poly = out
+        if len(poly) < 3:
+            return []
+    return poly
+
+
+def size(poly):
+    return sum(((b - poly[0]).cross(c - poly[0]) for b, c in zip(poly[1:], poly[2:])), Vector()).length / 2 if poly else 0.0
+
+
 def cut(o, region, planes, box=None):
     """Removes the part of a mesh inside a convex shape. region(centre) limits which faces are
     looked at, and so does box, two corners that a face must overlap; planes are (point, outward
     normal), all in game space. Shading is kept by carrying the corner normals through the cut.
-    Returns the area removed."""
+    Returns the area removed. Give a box when a sheet may run on past the hole: some of the
+    model's strips are 2.5 m long, so the middle of one can be a long way from the end that
+    crosses the opening."""
     me = o.data
     me.update()
     bm = bmesh.new()
@@ -109,7 +134,16 @@ def cut(o, region, planes, box=None):
         faces = {g for g in got["geom"] if isinstance(g, bmesh.types.BMFace)} | {f for f in todo if f.is_valid}
         todo = [f for f in faces if (G(f.calc_center_median()) - p).dot(n) < 0]
     area = sum(f.calc_area() for f in todo)
+    P = [G(v.co) for f in todo for v in f.verts]
     bmesh.ops.delete(bm, geom=todo, context="FACES")
+    if planes and P:                                   # nothing of the sheet that was cut may be left in the hole
+        lo, hi = (Vector([f(p[i] for p in P) + e for i in range(3)]) for f, e in ((min, -0.01), (max, 0.01)))
+        for f in bm.faces:
+            Q = [G(v.co) for v in f.verts]
+            if all(min(q[i] for q in Q) < hi[i] and max(q[i] for q in Q) > lo[i] for i in range(3)):
+                left = clip(Q, planes, 0.003)
+                if size(left) > 2e-5:
+                    raise SystemExit(f"{o.name}: {size(left) * 1e4:.0f} cm2 was left in the hole at {tuple(round(c, 2) for c in left[0])}")
     kept = [tuple(l[normal]) for f in bm.faces for l in f.loops]
     bm.loops.layers.float_vector.remove(normal)
     out = bpy.data.meshes.new(me.name)
@@ -535,6 +569,34 @@ def top_slots(K, meshes, pieces, bounds):
     return round(area, 3)
 
 
+def top_well(K, meshes, skin, shell):
+    """Opens the roof under the top turret and lines the hole down to the ring it turns in. The
+    gunner stood with his head and shoulders up in the dome (AN 11-45C-5, figure 4)."""
+    area = []
+    for o in meshes:
+        lined = "alu" in [m.name for m in o.data.materials]
+        if lined or "texture" in material(o):
+            r = TOP_COAMING if lined else TOP_R
+            a = cut(o, lambda c: 0.80 < c.y < 1.30, round_planes((TOP[0], 0, TOP[2]), ((1, 0, 0), (0, 0, 1)), (r, r), 48), ((-r, 0.80, TOP[2] - r), (r, 1.30, TOP[2] + r)))
+            if a > 0:
+                area.append(round(a, 3))
+    rows = []
+    for t in circle(64):
+        out = Vector((math.cos(t), 0, math.sin(t)))
+        low, high, side = (ray(tree, Vector((TOP[0], 3, TOP[2])) + out * r, (0, -1, 0))[0].y for tree, r in ((shell, TOP_COAMING + 0.004), (skin, TOP_R), (skin, TOP_COAMING)))
+        rows.append([Vector((TOP[0], y, TOP[2])) + out * r for r, y in ((TOP_COAMING + 0.022, low - 0.003), (TOP_COAMING, low - 0.005), (TOP_COAMING, side - 0.012), (TOP_R + 0.001, high - 0.004))]
+                    + [Vector((TOP[0], TOP_RING - 0.005, TOP[2])) + out * TOP_COAMING])
+    for r in rows:                      # nothing of the lining may show outside: the skin falls away at the sides
+        for q in range(9):
+            p = r[2].lerp(r[3], q / 8)
+            over = ray(skin, (p.x, 3, p.z), (0, -1, 0))[0].y - p.y
+            if over < 0.002:
+                raise SystemExit(f"the top turret's coaming comes within {over * 1000:.0f} mm of the outside at x={p.x:.2f}, z={p.z:.2f}")
+    sheet(K, "top_flange", [r[:2] for r in rows], "bronze_green")
+    sheet(K, "top_coaming", [[r[4], r[2], r[3]] for r in rows], "bronze_green", smooth=30)
+    return area
+
+
 def rounded(corners, step):
     """A closed outline with rounded corners. corners: [((x, z), radius), ...]. Returns
     [(point, outward direction), ...], with points at most step apart on the straights."""
@@ -763,7 +825,7 @@ def radio_hatch(K, meshes, skin, shell):
     area = []
     for o in meshes:
         if "texture" in material(o) or "alu" in [m.name for m in o.data.materials]:
-            a = cut(o, lambda c: abs(c.x) < 0.42 and c.y > 0.88 and -1.85 < c.z < -1.09, planes)
+            a = cut(o, lambda c: c.y > 0.88, planes, ((-0.42, 0.88, -1.85), (0.42, 1.40, -1.09)))
             if a > 0:
                 area.append(round(a, 3))
     ring = [(w, z) for z, w in HATCH] + [(-w, z) for z, w in reversed(HATCH)]
@@ -803,7 +865,7 @@ def belly_well(K, meshes, skin, shell):
     for o in meshes:
         name = material(o)
         if "texture" in name or "alu" in [m.name for m in o.data.materials]:
-            a = cut(o, lambda c: math.hypot(c.x, c.z - BALL[2]) < 0.95 and -1.40 < c.y < -0.95, planes)
+            a = cut(o, lambda c: -1.40 < c.y < -0.95, planes, ((-WELL_R, -1.40, BALL[2] - WELL_R), (WELL_R, -0.95, BALL[2] + WELL_R)))
             if a > 0:
                 area.append(round(a, 2))
     ring = [(BALL[0] + WELL_R * math.cos(t), BALL[2] + WELL_R * math.sin(t)) for t in (2 * math.pi * i / 40 for i in range(41))]
@@ -819,7 +881,7 @@ def belly_well(K, meshes, skin, shell):
     sheet(K, "well_skirt", rows, "strut")
     seal = [(0.375, -1.108), (0.375, -1.030), (0.383, -1.022)]
     K.lathe("well_lip", [(y - BALL[1], r) for r, y in seal], BALL, "y", "strut", seg=40, caps=False)
-    sheet(K, "well_plate", [[Vector((BALL[0], -1.022, BALL[2])) + Vector((x - BALL[0], 0, z - BALL[2])).normalized() * r for r in (0.383, 0.592)] for x, z in ring], "strut")
+    sheet(K, "well_plate", [[Vector((BALL[0], -1.022, BALL[2])) + Vector((x - BALL[0], 0, z - BALL[2])).normalized() * r for r in (0.383, 0.592)] for x, z in ring], "bare")
     return area
 
 
@@ -829,7 +891,7 @@ def tail_opening(K, meshes, skin):
     area = []
     for o in meshes:
         if "texture" in material(o) or "alu" in [m.name for m in o.data.materials]:
-            a = cut(o, lambda c: abs(c.x) < 0.50 and abs(c.y - TAIL[1]) < 0.34 and c.z > 10.93, planes)
+            a = cut(o, lambda c: True, planes + [((0, 0, 10.88), (0, 0, -1))], ((-0.50, TAIL[1] - 0.34, 10.88), (0.50, TAIL[1] + 0.34, 13.0)))
             if a > 0:
                 area.append(round(a, 2))
     fr = []
@@ -967,11 +1029,12 @@ def build(K, meshes, pieces, bounds, tail_axle):
         raise SystemExit(f"expected to cut the skin and the ceiling on both sides, got {report['roof_windows']}")
     cheeks(K, meshes, pieces, bounds, skin)
     report["top_slots_m2"] = top_slots(K, meshes, pieces, bounds)
+    report["top_well_m2"] = top_well(K, meshes, skin, shell)
     report["radio_hatch_m2"] = radio_hatch(K, meshes, skin, shell)
     report["belly_well_m2"] = belly_well(K, meshes, skin, shell)
     report["tail_opening_m2"] = tail_opening(K, meshes, skin)
     report["tail_well_m2"] = tail_wheel(K, meshes, skin, shell, tail_axle)
-    for k, n in (("astrodome_m2", 2), ("radio_hatch_m2", 2), ("belly_well_m2", 2), ("tail_opening_m2", 2), ("tail_well_m2", 2)):
+    for k, n in (("astrodome_m2", 2), ("top_well_m2", 2), ("radio_hatch_m2", 2), ("belly_well_m2", 2), ("tail_opening_m2", 2), ("tail_well_m2", 2)):
         if len(report[k]) != n:
             raise SystemExit(f"{k}: expected to cut the skin and the cabin, got {report[k]}")
     return report

@@ -4,17 +4,23 @@
 #   S.chute(id, start, out, bullet)  where an ammunition chute leaves its box
 #   S.gun_at(id, at, to)             a gun nobody mans: barrel axis from `at` toward `to`
 #
-# Layout follows the B-17G as described by the Hangar Thirteen Foundation's survey of wartime
-# photographs and manuals, and the Haynes B-17 manual's walk through the aircraft. "Left" is
+# Layout follows the B-17G's illustrated parts book (AN 01-20EG-4) where it says what was fitted
+# to 42-97385, the pilots' training manual for the emergency equipment, the Hangar Thirteen
+# Foundation's survey of wartime photographs, and the Haynes B-17 manual. docs/interior.md has
+# the list. Things the crew could pick up are modelled in items.py and hung here. "Left" is
 # the aircraft's left (-x). Walls are lettered by station: 3 is the bulkhead behind the nose,
 # 4 behind the flight deck, 5 and 6 either end of the radio room.
 import math
 
-from mathutils import Vector
+import bmesh
+from mathutils import Matrix, Vector
 
 from airframe import CHEEK_AT, CHEEK_DIR, hatch_half
-from cabin import RADIO_FLOOR
-from kit import CAP, FLANGE, FRAME_FLANGE, WEB
+import cabin
+from cabin import RADIO_FLOOR, STATION_4, STATION_5
+import items
+from kit import FLANGE, WEB
+import turret
 
 K = H = S = None
 
@@ -41,15 +47,16 @@ def to_wall(name, c, facing, hw, hh, m="bare", reach=0.30):
 
 
 def mount(name, lo, hi, facing, m="bare"):
-    """A pair of brackets holding a box off the wall behind it."""
+    """Four short lengths of angle holding a box off the wall behind it."""
     n, _ = FACING[facing]
     k = 0 if n[0] else 2
     c = [(a + b) / 2 for a, b in zip(lo, hi)]
     c[k] = (lo[k] if n[k] > 0 else hi[k]) + n[k] * 0.002
     for q in (-1, 1):
         p = list(c)
-        p[2 - k] += q * ((hi[2 - k] - lo[2 - k]) / 2 - 0.014)
-        to_wall(name + "_bracket", p, facing, 0.007, (hi[1] - lo[1]) * 0.36, m)
+        p[2 - k] += q * ((hi[2 - k] - lo[2 - k]) / 2 - 0.012)
+        for e in (-1, 1):
+            to_wall(name + "_bracket", (p[0], p[1] + e * ((hi[1] - lo[1]) / 2 - 0.016), p[2]), facing, 0.0085, 0.0085, m)
 
 
 def unit(name, region, c, facing, depth, m="crinkle", w=None, h=None, sheet="equip", bevel=0.004, fix=False, keep=None, uv_rect=None):
@@ -70,7 +77,7 @@ def unit(name, region, c, facing, depth, m="crinkle", w=None, h=None, sheet="equ
     K.face(name + "_face", region, c, r, (0, 1, 0), width=w - 0.004, height=h - 0.004, sheet=sheet, lift=0.0012,
            keep=keep, uv_rect=uv_rect)
     if fix:
-        mount(name, a, b, facing, "black" if m == "crinkle" else m)
+        mount(name, a, b, facing)
     return a, b
 
 
@@ -132,50 +139,220 @@ def ammo_box(name, lo, hi, outlet, label=None, label_face=None, placard=None, pl
         sign(placard, (c[0], y1 - 0.095, (z0 + z1) / 2), placard_face, w=min(z1 - z0 - 0.06, 0.26))
 
 
-def extinguisher(name, c, face):
-    """CO2 bottle with trigger head and horn. Aircraft ones were grey, not red."""
-    K.lathe(name, [(-0.20, 0.0), (-0.20, 0.045), (-0.185, 0.058), (0.10, 0.058), (0.14, 0.045), (0.165, 0.020), (0.175, 0.020)], c, "y", "grey", seg=20)
-    x, y, z = c
-    f = Vector(face)
-    K.box(name + "_head", (x - 0.017, y + 0.172, z - 0.017), (x + 0.017, y + 0.215, z + 0.017), "brass", bevel=0.003)
-    a, b = Vector((x, y + 0.205, z)), Vector((x, y + 0.235, z)) + f * 0.085
-    K.tube(name + "_grip", [tuple(a), tuple(b)], 0.007, "black", seg=6)
-    side = f.cross(Vector((0, 1, 0)))
-    p = Vector((x, y + 0.19, z)) + side * 0.02
-    K.tube(name + "_hose", K.bend([tuple(p), tuple(p + side * 0.055), tuple(p + side * 0.060 - Vector((0, 0.12, 0)))], 0.03), 0.007, "rubber", seg=6)
-    K.lathe(name + "_horn", [(0, 0.010), (0.16, 0.030), (0.16, 0.026), (0.02, 0.008)], tuple(p + side * 0.060 - Vector((0, 0.12, 0))), (0, -1, 0), "black", seg=14, caps=False)
-    K.wrap(name + "_label", "co2", (x, y - 0.04, z), (0, 1, 0), "axis", 0.0590, 0.036, face)
-    for dy in (-0.125, 0.065):                # clamps, on a bracket from the wall
-        K.lathe(name + "_clamp", [(-0.010, 0.0585), (-0.010, 0.0612), (0.010, 0.0612), (0.010, 0.0585)], (x, y + dy, z), "y", "steel", seg=20)
-        to_wall(name + "_bracket", tuple(Vector((x, y + dy, z)) - f * 0.050), "+z" if f.z > 0 else "-z", 0.022, 0.011)
+BRACKETS = {"o2": (items.o2_bracket, items.O2_BACK, 0.096, -0.186, 0.150),
+            "co2": (items.co2_bracket, items.CO2_BACK, 0.030, -0.170, 0.100),
+            "ctc": (items.ctc_bracket, items.CTC_BACK, 0.024, -0.175, 0.090)}
 
 
-def first_aid(c, facing, w=0.20, h=0.15, d=0.07):
-    n, r = FACING[facing]
-    k = 0 if n[0] else 2
-    lo, hi = [0] * 3, [0] * 3
-    for i in range(3):
-        half = h / 2 if i == 1 else abs(r[i]) * w / 2
-        lo[i], hi[i] = c[i] - half, c[i] + half
-    lo[k], hi[k] = sorted((c[k], c[k] - n[k] * d))
-    K.box("first_aid", lo, hi, "canvas_od", bevel=0.012)
-    mount("first_aid", lo, hi, facing)
-    sign("cross", (c[0], c[1] + 0.018, c[2]), facing, w=0.075, sheet="marks", lift=0.002)
-    sign("firstaid", (c[0], c[1] - 0.048, c[2]), facing, w=0.10, sheet="marks", lift=0.002)
+def hang(kind, where, y, facing, x=None, z=None):
+    """A bottle in its bracket: on the bulkhead whose face is at z, or on the side of the hull at
+    station z, its board upright on blocks cut to the wall."""
+    make, back, hw, lo, hi = BRACKETS[kind]
+    n, _ = FACING[facing]
+    if n[2]:
+        at = (x, y, z + n[2] * back)
+    else:
+        s = -n[0]
+        w = H.wall_min(z - hw, z + hw, y + lo, y + hi, s) - 0.014
+        at = (s * (w - back), y, z)
+        for q in (-1, 1):
+            for h in (lo + 0.030, hi - 0.030):
+                to_wall(kind + "_block", (s * (w - 0.002), y + h, z + q * (hw - 0.013)), facing, 0.012, 0.014)
+    items.fixed(make, at, n)
+    items.place(kind, where, at, n)
 
 
-def oxygen_station(wall_x, y, z, facing, jack=True, gap=0.128):
-    """Regulator, flow indicator and interphone box, as fitted at every crew position."""
+def recharge(y, facing, x=None, z=None):
+    """The hose that refills walk-around bottles."""
+    n, _ = FACING[facing]
+    if n[2]:
+        at = (x, y, z)
+    else:
+        s = -n[0]
+        w = H.wall_min(z - 0.045, z + 0.045, y + 0.02, y + 0.13, s) - 0.006
+        at = (s * w, y, z)
+        for h in (0.060, 0.108):
+            to_wall("rech_block", (s * (w - 0.001), y + h, z), facing, 0.018, 0.012)
+    items.fixed(items.recharger, at, n)
+
+
+def against(o, d, off):
+    """The point `off` in from the lining that a ray from o along d meets, and the way it faces."""
+    p, _, _, n = H.ray(o, d, shell=True)
+    return p + n * off, n
+
+
+def gap_behind(at, n, x, y, up=(0, 1, 0), default=0.0):
+    """How far the wall is behind a point (x, y) of something flat at `at` that faces n, or
+    `default` if there is no wall there."""
+    n = Vector(n).normalized()
+    r = Vector(up).cross(n).normalized()
+    h = H.ray(Vector(at) + r * x + n.cross(r) * y + n * 0.002, -n, 0.12, shell=True)
+    return h[1] - 0.002 if h else default
+
+
+def first_aid(where, at, n):
+    """A kit on its four studs. at: its middle; n: the way it faces, off the wall 51 mm behind."""
+    def studs(P):
+        for x in (-0.092, 0.092):
+            for y in (-0.050, 0.050):
+                items.L.lathe("kit_stud", [(-gap_behind(at, n, x, y, default=0.053) - 0.002, 0.0060), (-0.030, 0.0060)], (x, y, 0), "z", "black", seg=8, keep=P)
+    items.fixed(studs, tuple(at), tuple(n))
+    items.place("firstaid", where, tuple(at), tuple(n))
+
+
+def wall_plate(region, at, n, w=None, sheet="stores", m="black", tray=0.0, up=(0, 1, 0)):
+    """A placard on a thin plate, on posts that reach the wall behind. tray: the depth of a rim round it."""
+    x0, y0, x1, y1, w_mm, h_mm = K.atlas[sheet][region]
+    w = w or w_mm / 1000
+    h = w * h_mm / w_mm
+    L = items.L
+
+    def make(P):
+        e = 0.006 if tray else 0.0
+        L.box("plate", (-w / 2 - e, -h / 2 - e, -0.003), (w / 2 + e, h / 2 + e, 0.0), m, bevel=0, keep=P)
+        L.face("plate_face", region, (0, 0, 0), (1, 0, 0), (0, 1, 0), width=w, sheet=sheet, lift=0.0008, keep=P)
+        if tray:
+            for a, b in (((-w / 2 - e, -h / 2 - e), (w / 2 + e, -h / 2)), ((-w / 2 - e, h / 2), (w / 2 + e, h / 2 + e)), ((-w / 2 - e, -h / 2), (-w / 2, h / 2)), ((w / 2, -h / 2), (w / 2 + e, h / 2))):
+                L.box("tray", (*a, -0.003), (*b, tray), m, bevel=0.0008, keep=P)
+        for x in (-w / 2 + 0.008, w / 2 - 0.008):
+            for y in (-h / 2 + 0.008, h / 2 - 0.008):
+                L.lathe("plate_post", [(-max(0.004, gap_behind(at, n, x, y, up) + 0.002), 0.0045), (-0.002, 0.0045)], (x, y, 0), "z", "bare", seg=6, keep=P)
+    items.fixed(make, tuple(at), tuple(n), up)
+
+
+def printed(region, surface, a, b, width, sheet="marks"):
+    """Lettering that follows a cushion. surface is what K.cushion returned; (a, b) is the middle."""
+    x0, y0, x1, y1, w_mm, h_mm = K.atlas[sheet][region]
+    height = width * h_mm / w_mm
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.verify()
+    n, m = 12, 5
+    rows = [[bm.verts.new(K.B(surface(a + width * (i / n - 0.5), b + height * (j / m - 0.5), 0.0012)[0])) for i in range(n + 1)] for j in range(m + 1)]
+    for j in range(m):
+        for i in range(n):
+            f = bm.faces.new((rows[j][i], rows[j][i + 1], rows[j + 1][i + 1], rows[j + 1][i]))
+            for l, (p, q) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))):
+                l[uv].uv = (x0 + (x1 - x0) * (1 - p / n), 1.0 - (y1 + (y0 - y1) * q / m))
+    K._flat("printed", bm, sheet, None)
+
+
+def alarm_bell(at, n, up=(0, 1, 0)):
+    """The bail-out bell, with the amber lamp that called a man to the interphone."""
+    L = items.L
+
+    def make(P):
+        L.lathe("bell_base", [(0, 0.030), (0.010, 0.030), (0.012, 0.0)], (0, 0, 0), "z", "black", seg=18, keep=P)
+        L.lathe("bell", [(0.012, 0.050), (0.016, 0.052), (0.030, 0.047), (0.040, 0.034), (0.046, 0.016), (0.047, 0.0)], (0, 0, 0), "z", "bare", seg=26, keep=P)
+        L.lathe("bell_nut", [(0.046, 0.007), (0.052, 0.007), (0.054, 0.0)], (0, 0, 0), "z", "steel", seg=6, keep=P)
+        L.box("bell_coils", (-0.020, -0.094, 0.0), (0.020, -0.050, 0.026), "black", bevel=0.003, keep=P)
+        L.tube("bell_clapper", [(0.0, -0.058, 0.024), (0.014, -0.050, 0.026)], 0.0030, "steel", seg=6, keep=P)
+        L.lathe("call_base", [(0, 0.019), (0.012, 0.019), (0.014, 0.015)], (0, 0.090, 0), "z", "black", seg=16, keep=P)
+        L.lathe("call_lamp", [(0.012, 0.014), (0.020, 0.0135), (0.027, 0.0085), (0.029, 0.0)], (0, 0.090, 0), "z", "amber", seg=14, keep=P)
+    items.fixed(make, tuple(at), tuple(n), up)
+
+
+def desk_lamp(foot, elbow, head, aim):
+    """A lamp on a jointed arm, clamped to the edge of a table."""
+    f, e, h = Vector(foot), Vector(elbow), Vector(head)
+    K.lathe("lamp_clamp", [(-0.030, 0.0), (-0.030, 0.012), (-0.024, 0.012), (-0.024, 0.006), (0.0, 0.006), (0.0, 0.016), (0.010, 0.016), (0.014, 0.008), (0.022, 0.008)], tuple(f), "y", "black", seg=12)
+    for a, b in ((f + Vector((0, 0.018, 0)), e), (e, h)):
+        side = (b - a).cross(Vector((0, 1, 0))).normalized() * 0.006
+        for q in (-1, 1):
+            K.tube("lamp_arm", [tuple(a + side * q), tuple(b + side * q)], 0.0028, "black", seg=6)
+    for p in (e, h, f + Vector((0, 0.018, 0))):
+        d = (e - f).cross(Vector((0, 1, 0))).normalized()
+        K.lathe("lamp_joint", [(-0.012, 0.0), (-0.012, 0.0075), (0.012, 0.0075), (0.012, 0.0)], tuple(p), tuple(d), "steel", seg=10)
+    K.lathe("lamp_shade", [(-0.012, 0.0), (-0.010, 0.012), (0.022, 0.016), (0.050, 0.036), (0.062, 0.038), (0.062, 0.0355), (0.050, 0.0335), (0.022, 0.0135)], tuple(h), aim, "black", seg=18, caps=False)
+    K.lathe("lamp_bulb", [(-0.011, 0.0), (-0.009, 0.0115), (0.022, 0.010), (0.030, 0.013), (0.044, 0.014), (0.052, 0.008), (0.054, 0.0)], tuple(h), aim, "lamp", seg=12)
+
+
+def oxygen_station(wall_x, y, z, facing, jack=True, gap=0.128, heat=True):
+    """Regulator, flow indicator, interphone box and suit heater, as fitted at every crew position."""
     s = -1 if facing == "+x" else 1          # which way is outboard
     x = wall_x
     unit("o2_reg", "oxygen", (x, y, z), facing, 0.05, w=0.115, fix=True)
     unit("o2_flow", "flow", (x, y, z + gap), facing, 0.05, w=0.115, fix=True)
     if jack:
         unit("jack", "jackbox", (x, y - 0.118, z), facing, 0.045, w=0.110, fix=True)
+    if heat:                                 # for the electrically heated suit
+        unit("suit_heat", "rheostat", (x, y - 0.118, z + gap), facing, 0.045, w=0.062, fix=True, sheet="stores")
     # the mask hose hangs from the bottom of the regulator, with its coupling on the end
-    pts = [(x + s * 0.024, y - 0.05, z + gap), (x + s * 0.024, y - 0.11, z + gap), (x - s * 0.035, y - 0.24, z + gap + 0.01), (x - s * 0.030, y - 0.40, z + gap + 0.005)]
-    K.tube("o2_hose", K.bend(pts, 0.09, 6), 0.013, "rubber", seg=8)
+    pts = [(x + s * 0.024, y - 0.05, z + gap / 2), (x + s * 0.024, y - 0.10, z + gap / 2), (x - s * 0.035, y - 0.24, z + gap / 2 + 0.01), (x - s * 0.030, y - 0.40, z + gap / 2 + 0.005)]
+    turret.hose(K, "o2_hose", pts, 0.0150, pitch=0.0075)
     K.lathe("o2_hose_end", [(-0.012, 0.0150), (0.030, 0.0150), (0.034, 0.0115), (0.052, 0.0115), (0.052, 0.0)], pts[-1], (0, -1, 0), "bare", seg=10)
+
+
+def leaf(P, outline, z0, z1, m, window=None):
+    """A flat door leaf between z0 and z1. window = (x0, y0, x1, y1) leaves a hole in it: the leaf
+    is then made in two halves that meet above and below the hole."""
+    if not window:
+        K.prism("leaf", outline, "z", z0, z1, m, keep=P, grain="y")
+        return
+    x0, y0, x1, y1 = window
+    lo, hi = min(p[1] for p in outline), max(p[1] for p in outline)
+    for s, edge in ((-1, x0), (1, x1)):
+        side = sorted((p for p in outline if p[0] * s > 0.001), key=lambda p: p[1])
+        K.prism("leaf", [(0, lo)] + side + [(0, hi), (0, y1), (edge, y1), (edge, y0), (0, y0)], "z", z0, z1, m, keep=P, grain="y")
+
+
+def door(name, d, z, f, angle, faces, window=None):
+    """A plywood bulkhead door, hinged on the aircraft's left, as a node that turns about its hinge:
+    0 degrees is shut. d: the doorway it shuts; z: the bulkhead's face; f: which way that looks;
+    faces: placards, as (region, x, y, width, 1 for the face you see when it's shut or -1)."""
+    P = []
+    g, t = 0.006, 0.019
+    hw, y0, y1, r = d["hw"] + 0.012, d["y0"] + 0.004, d["y1"] + 0.012, d["r"]
+    arc = [(hw - r + r * math.cos(a), y1 - r + r * math.sin(a)) for a in (math.pi / 2 * i / 8 for i in range(9))]
+    outline = [(-hw + 0.03, y0), (hw - 0.03, y0), (hw, y0 + 0.03)] + arc + [(-x, y) for x, y in reversed(arc)] + [(-hw, y0 + 0.03)]
+    a, b = sorted((z + f * g, z + f * (g + t)))
+    leaf(P, outline, a, b, "ply_door", window)
+    front, back = z + f * (g + t), z + f * g
+    n = Vector((0, 0, f))
+    right = Vector((f, 0, 0))
+    if window:                                          # a frame round the opening, and expanded metal in it
+        x0, w0, x1, w1 = window
+        for p, q in (((x0 - 0.022, w0 - 0.022), (x1 + 0.022, w0)), ((x0 - 0.022, w1), (x1 + 0.022, w1 + 0.022)), ((x0 - 0.022, w0), (x0, w1)), ((x1, w0), (x1 + 0.022, w1))):
+            for e in (front, back):
+                K.box("door_bead", (*p, e - 0.004), (*q, e + 0.004), "spruce", bevel=0.001, keep=P)
+        mid, step, W, Hh = (front + back) / 2, 0.026, x1 - x0, w1 - w0
+        for i in range(int((W + Hh) / step) + 1):
+            c = i * step
+            for q in (1, -1):
+                pts = [(max(0.0, c - Hh), min(c, Hh)), (min(c, W), max(0.0, c - W))]
+                pts = [(x0 + u if q > 0 else x1 - u, w0 + v, mid + q * 0.0012) for u, v in pts]
+                if (Vector(pts[0]) - Vector(pts[1])).length > 0.01:
+                    K.tube("door_mesh", pts, 0.0016, "bare", seg=4, keep=P)
+    for e, q in ((front, 1), (back, -1)):               # battens across the leaf
+        for y in (y0 + 0.035, y0 + 0.40) if window else (y0 + 0.035, (y0 + y1) / 2, y1 - r - 0.02):
+            K.box("door_batten", (-hw + 0.012, y - 0.022, min(e, e + q * f * 0.005)), (hw - 0.012, y + 0.022, max(e, e + q * f * 0.005)), "ply_door", bevel=0.001, keep=P, grain="x")
+    yl = (y0 + y1) / 2 - 0.06
+    for e, q in ((front, 1), (back, -1)):               # latch plate and lever, both sides
+        c = e + q * f * 0.0052
+        K.box("door_latch", (hw - 0.092, yl - 0.055, min(c, c - q * f * 0.004)), (hw - 0.014, yl + 0.055, max(c, c - q * f * 0.004)), "bare", bevel=0.001, keep=P)
+        K.lathe("door_spindle", [(0, 0.011), (0.020, 0.009), (0.024, 0.0)], (hw - 0.048, yl, c), (0, 0, q * f), "bare", seg=12, keep=P)
+        K.tube("door_lever", K.bend([(hw - 0.048, yl, c + q * f * 0.017), (hw - 0.120, yl, c + q * f * 0.020), (hw - 0.150, yl - 0.006, c + q * f * 0.012)], 0.02, 3), 0.0068, "bare", seg=8, keep=P)
+    for y in (y0 + 0.12, y1 - r - 0.06):                # hinges
+        K.lathe("door_hinge", [(-0.040, 0.0), (-0.040, 0.0075), (0.040, 0.0075), (0.040, 0.0)], (-hw - 0.004, y, z + f * 0.0075), "y", "steel", seg=10, keep=P)
+        K.box("door_hinge_leaf", (-hw - 0.002, y - 0.036, min(front, front + f * 0.002)), (-hw + 0.045, y + 0.036, max(front, front + f * 0.002)), "steel", bevel=0, keep=P)
+        K.box("door_hinge_plate", (-hw - 0.050, y - 0.036, min(z, z + f * 0.0025)), (-hw - 0.004, y + 0.036, max(z, z + f * 0.0025)), "steel", bevel=0)
+    for region, x, y, w, q in faces:
+        e, k = (front, 1) if q > 0 else (back, -1)
+        K.face("door_card", region, (x, y, e + k * f * 0.0055), right * k, (0, 1, 0), width=w, sheet="stores", lift=0.0008, keep=P)
+    ob = K.join("Door_" + name, P, origin=(-hw - 0.004, y0, z + f * 0.0075))
+    ob.matrix_world = Matrix.Translation(ob.location) @ Matrix.Rotation(math.radians(angle), 4, "Z")
+    return ob
+
+
+def pull_handle(at, n, up=(0, 1, 0)):
+    """A red T-handle on a cable, for things worked in an emergency."""
+    L = items.L
+
+    def make(P):
+        L.box("pull_clip", (-0.030, -0.012, 0.0), (0.030, 0.012, 0.010), "bare", bevel=0.001, keep=P)
+        L.lathe("pull_rod", [(0.004, 0.0045), (0.052, 0.0045)], (0, 0, 0), "z", "steel", seg=8, keep=P)
+        L.lathe("pull_bar", [(-0.052, 0.0), (-0.050, 0.0085), (0.050, 0.0085), (0.052, 0.0)], (0, 0, 0.056), "x", "red", seg=12, keep=P)
+    items.fixed(make, tuple(at), tuple(n), up)
 
 
 def lever(name, a, b, knob_r, m="bare", knob="black", r=0.0035, keep=None):
@@ -186,18 +363,36 @@ def lever(name, a, b, knob_r, m="bare", knob="black", r=0.0035, keep=None):
 
 # --- nose ------------------------------------------------------------------------------------
 
-def nose():
-    fl = -1.01
-    # Bombardier's seat, over the clear cover of the chin turret
+def bombardier_seat(fl):
+    """A thick cushion on two bent tubes that stand astride the chin turret's cover, with a lap
+    strap, and a small oval back on a single strut (parts book, figure 83)."""
     K.lathe("chin_cover", [(0, 0.262), (0.045, 0.262), (0.060, 0.252), (0.060, 0.228)], (0, fl, -10.24), "y", "bare", seg=32, caps=False)
     K.lathe("chin_dome", [(0.058, 0.231), (0.075, 0.155), (0.080, 0.0)], (0, fl, -10.24), "y", "pane", seg=32)
-    K.lathe("bomb_seat_post", [(0.075, 0.05), (0.085, 0.028), (0.33, 0.028)], (0, fl, -10.26), "y", "steel", seg=14)
-    K.cushion("bomb_seat", (0, -0.637, -10.26), (0.38, 0.082, 0.36), "cushion", sat=0.010)
-    K.box("bomb_seat_pan", (-0.175, -0.70, -10.43), (0.175, -0.675, -10.09), "bronze_green", bevel=0.004)
-    K.cushion("bomb_seat_back", (0, -0.30, -10.04), (0.34, 0.24, 0.046), "cushion", turn=8, crown=0.006)
     for s in (-1, 1):
-        K.tube("bomb_seat_arm", K.bend([(s * 0.12, -0.69, -10.12), (s * 0.12, -0.69, -10.02), (s * 0.12, -0.24, -10.00)], 0.05), 0.010, "bronze_green")
-    S.solid("bomb_seat", (-0.19, fl, -10.44), (0.19, -0.18, -10.00))
+        feet = [(min(0.275, H.wall_min(z - 0.026, z + 0.026, fl + 0.002, fl + 0.030, s) - 0.034), z) for z in (-10.40, -10.06)]
+        (xa, za), (xb, zb) = feet
+        K.tube("bomb_seat_leg", K.bend([(s * xa, fl + 0.004, za), (s * 0.160, -0.705, -10.40), (s * 0.160, -0.705, -10.11), (s * xb, fl + 0.004, zb)], 0.07, 6), 0.0125, "bronze_green", seg=12)
+        for x, z in feet:
+            K.lathe("bomb_seat_foot", [(0, 0.026), (0.004, 0.026), (0.012, 0.014)], (s * x, fl, z), "y", "steel", seg=14)
+    for z in (-10.36, -10.16):
+        K.tube("bomb_seat_cross", [(-0.160, -0.705, z), (0.160, -0.705, z)], 0.0090, "bronze_green", seg=8)
+    K.box("bomb_seat_pan", (-0.175, -0.698, -10.43), (0.175, -0.680, -10.09), "bronze_green", bevel=0.004)
+    seat = K.cushion("bomb_seat", (0, -0.630, -10.26), (0.40, 0.100, 0.37), "cushion", sat=0.012)
+    for s in (-1, 1):
+        belt = [(Vector((s * 0.204, -0.690, -10.20)), Vector((s, 0, 0))), (Vector((s * 0.203, -0.625, -10.21)), Vector((s, 0.3, 0)).normalized())]
+        belt += [seat(s * a, b, 0.0015) for a, b in ((0.170, 0.040), (0.120, 0.035), (0.070, 0.030), (0.020, 0.028))]
+        K.strap("bomb_seat_belt", belt, 0.045, "webbing")
+    p, _ = seat(0.0, 0.028, 0.005)
+    K.box("bomb_seat_buckle", (p.x - 0.027, p.y - 0.003, p.z - 0.024), (p.x + 0.027, p.y + 0.005, p.z + 0.024), "steel", bevel=0.002)
+    K.cushion("bomb_seat_back", (0, -0.350, -10.035), (0.30, 0.165, 0.055), "cushion", turn=8, crown=0.012)
+    K.strap("bomb_seat_strut", [(Vector(p), Vector(n)) for p, n in (((0, -0.698, -10.14), (0, -1, 0)), ((0, -0.698, -10.05), (0, -1, 0.1)), ((0, -0.680, -10.012), (0, -0.7, 0.7)), ((0, -0.62, -9.998), (0, 0, 1)), ((0, -0.36, -9.998), (0, -0.1, 1)), ((0, -0.30, -10.004), (0, -0.1, 1)))], 0.040, "bronze_green", thick=0.005)
+    S.solid("bomb_seat", (-0.20, fl, -10.44), (0.20, -0.27, -9.99))
+
+
+def nose():
+    fl = -1.01
+    z3 = H.bulkhead(-0.6, 0.02, -8.48, -1)      # Station 3, the rear bulkhead
+    bombardier_seat(fl)
 
     # Norden sight, on the centreline behind the flat pane: stabiliser below, sight head on top
     sb = max(H.skin_y(0.0, z, False, -0.6) for z in (-10.72, -10.64)) + 0.002
@@ -207,10 +402,20 @@ def nose():
     K.lathe("norden_tube", [(0, 0.022), (0.10, 0.022), (0.10, 0.030), (0.135, 0.026), (0.135, 0.0)], (-0.01, -0.47, -10.72), (0, 0.80, 0.60), "black", seg=14)
     K.lathe("norden_knob", [(0, 0.020), (0.03, 0.020), (0.03, 0.0)], (0.085, -0.52, -10.70), "x", "bare", seg=12)
 
-    # Bomb control panel on the left wall, under the forward window
+    # Left wall, forward: bomb control panel under the window, and the bombardier's charts over it
     w = H.wall_min(-10.36, -10.04, -0.70, -0.40, -1)
     unit("bomb_panel", "bombpanel", (-w + 0.09, -0.53, -10.20), "+x", 0.07, w=0.33, fix=True)
     K.tube("bomb_conduit", K.bend([(-w + 0.05, -0.645, -10.10), (-w + 0.05, -0.90, -10.10), (-w + 0.12, -0.99, -9.9)], 0.06), 0.012, "bare")
+    at, n = against((0, 0.125, -9.785), (-1, 0, 0), 0.020)
+    wall_plate("glide_chart", at, n, w=0.165)
+    at, n = against((0, -0.085, -9.785), (-1, 0, 0), 0.022)
+    wall_plate("data_cards", at, n, w=0.165, m="bronze_green", tray=0.016)
+
+    # Right wall, forward: the bombardier's oxygen and interphone, and a walk-around bottle
+    w = H.wall_min(-10.22, -9.95, -0.17, 0.08, 1)
+    oxygen_station(w - 0.065, 0.02, -10.15, "-x")
+    hang("o2", "nose_right", -0.17, "-x", z=-9.79)
+    recharge(0.10, "-x", z=-9.79)
 
     # Chin turret controls on their swinging arm, stowed to the right
     x = 0.53
@@ -240,12 +445,12 @@ def nose():
         d = Vector((s * CHEEK_DIR[0], CHEEK_DIR[1], CHEEK_DIR[2])).normalized()
         S.gun_at("cheek" + side, tuple(mount - d * 0.20), tuple(mount + d))
         # held up by bungee cord from the ceiling
-        hang = mount - d * 0.72
-        x = hang.x * 0.80
-        top = H.skin_y(x, hang.z, True) - 0.006
-        K.tube("gun_cord", [(hang.x, hang.y + 0.06, hang.z), (x, top - 0.045, hang.z)], 0.006, "webbing", seg=6)
-        K.tube("cord_eye", [(x + 0.014 * math.cos(a), top - 0.030 + 0.014 * math.sin(a), hang.z) for a in (2 * math.pi * i / 12 for i in range(12))], 0.003, "steel", seg=5, closed=True)
-        K.lathe("cord_plate", [(-0.016, 0.004), (-0.004, 0.020), (0.0, 0.020), (0.0, 0.0)], (x, top + 0.002, hang.z), "y", "steel", seg=12)
+        hang_at = mount - d * 0.72
+        x = hang_at.x * 0.80
+        top = H.skin_y(x, hang_at.z, True) - 0.006
+        K.tube("gun_cord", [(hang_at.x, hang_at.y + 0.06, hang_at.z), (x, top - 0.045, hang_at.z)], 0.006, "webbing", seg=6)
+        K.tube("cord_eye", [(x + 0.014 * math.cos(a), top - 0.030 + 0.014 * math.sin(a), hang_at.z) for a in (2 * math.pi * i / 12 for i in range(12))], 0.003, "steel", seg=5, closed=True)
+        K.lathe("cord_plate", [(-0.016, 0.004), (-0.004, 0.020), (0.0, 0.020), (0.0, 0.0)], (x, top + 0.002, hang_at.z), "y", "steel", seg=12)
 
     # Navigator's table against the left wall, below the cheek gun's butt
     w = H.wall_min(-9.12, -8.52, -0.44, -0.38, -1)
@@ -262,22 +467,47 @@ def nose():
     K.tube("nav_pencil", [(-0.56, -0.394, -8.70), (-0.46, -0.394, -8.80)], 0.0035, "band_yellow", seg=6)
     for s in (-1, 1):                       # dividers lying open on the chart
         K.tube("nav_dividers", [(-0.72, -0.394, -8.86), (-0.72 + s * 0.018, -0.394, -8.75)], 0.0018, "steel", seg=5)
-    z3 = H.bulkhead(-0.6, 0.02, -8.48, -1)      # Station 3, the rear bulkhead
     K.lathe("nav_lamp_foot", [(0, 0.024), (0.006, 0.024), (0.011, 0.009), (0.020, 0.008)], (-0.86, -0.16, z3), (0, 0, -1), "black", seg=12)
     lamp = K.bend([(-0.86, -0.16, z3 - 0.005), (-0.86, -0.10, -8.62), (-0.76, -0.12, -8.72)], 0.05)
     K.tube("nav_lamp_neck", lamp, 0.006, "black", seg=6)
     K.lathe("nav_lamp", [(0, 0.014), (0.03, 0.022), (0.065, 0.040), (0.062, 0.036), (0.03, 0.016)], (-0.76, -0.12, -8.72), (0.15, -1, -0.1), "black", seg=14, caps=False)
     K.lathe("nav_bulb", [(0.03, 0.0), (0.035, 0.014), (0.055, 0.016), (0.062, 0.0)], (-0.76, -0.12, -8.72), (0.15, -1, -0.1), "lamp", seg=10)
+    # under it, the amplifiers for the turbo regulators and autopilot, on a rack
+    for row in range(2):
+        y = fl + 0.028 + row * 0.150
+        K.box("amp_rack", (-0.700, y - 0.012, -9.045), (-0.470, y, -8.505), "bare", bevel=0.002)
+        for i in range(3):
+            unit("turbo_amp", "amplifier", (-0.480, y + 0.062, -8.600 - i * 0.178), "+x", 0.20, m="grey", w=0.160, sheet="stores")
+    for z in (-9.040, -8.512):
+        for x in (-0.694, -0.476):
+            K.tube("amp_post", [(x, fl, z), (x, fl + 0.310, z)], 0.0070, "bare", seg=6)
     S.solid("nav_table", (-w, fl, -9.12), (-0.40, -0.38, -8.50))
 
-    # On the rear bulkhead: oxygen and interphone either side of the crawlway
+    # Rear bulkhead, left of the crawlway: the navigator's oxygen, interphone and radio compass
     for x, s in ((-0.60, -1), (0.52, 1)):
-        unit("s3_reg", "oxygen", (x, 0.02, -8.545), "-z", 0.045, w=0.12, fix=True)
-        unit("s3_flow", "flow", (x + s * 0.135, 0.02, -8.545), "-z", 0.045, w=0.12, fix=True)
-        unit("s3_jack", "jackbox", (x, -0.105, -8.545), "-z", 0.045, w=0.11, fix=True)
-    K.box("spare_lamps", (0.10, 0.20, -8.545), (0.19, 0.27, z3 + 0.001), "crinkle", bevel=0.005)
-    first_aid((0.42, 0.26, -8.57), "-z")
-    extinguisher("ext_nose", (0.43, -0.62, -8.57), (0, 0, -1))
+        unit("s3_reg", "oxygen", (x, 0.02, z3 - 0.050), "-z", 0.045, w=0.12, fix=True)
+        unit("s3_flow", "flow", (x + s * 0.135, 0.02, z3 - 0.050), "-z", 0.045, w=0.12, fix=True)
+        unit("s3_jack", "jackbox", (x, -0.105, z3 - 0.050), "-z", 0.045, w=0.11, fix=True)
+        turret.hose(K, "s3_hose", [(x + s * 0.068, -0.03, z3 - 0.030), (x + s * 0.068, -0.10, z3 - 0.030), (x + s * 0.075, -0.24, z3 - 0.075), (x + s * 0.070, -0.33, z3 - 0.060)], 0.0150, pitch=0.0075)
+        K.lathe("s3_hose_end", [(-0.012, 0.0150), (0.030, 0.0150), (0.034, 0.0115), (0.052, 0.0115), (0.052, 0.0)], (x + s * 0.070, -0.33, z3 - 0.060), (0, -1, 0), "bare", seg=10)
+    unit("compass_box", "compass_box", (-0.365, 0.180, z3 - 0.115), "-z", 0.105, w=0.145, fix=True, sheet="stores")
+    for x in (-0.510, -0.612):
+        unit("compass_ind", "compass_ind", (x, 0.150, z3 - 0.060), "-z", 0.055, m="black", w=0.092, fix=True, sheet="stores")
+    unit("nav_switches", "nav_switches", (-0.735, -0.100, z3 - 0.045), "-z", 0.040, w=0.125, fix=True, sheet="stores")
+    for x in (-0.150, -0.020):
+        wall_plate("compass_card", (x, 0.085, z3 - 0.004), (0, 0, -1), w=0.115)
+    hang("o2", "nose_navigator", -0.140, "-z", x=-0.365, z=z3)
+    recharge(-0.150, "-z", x=-0.190, z=z3)
+    alarm_bell((-0.345, -0.560, z3), (0, 0, -1))
+    # right of it: spare lamps, and the fire extinguisher
+    unit("spare_lamps", "spare_lamps", (0.165, 0.235, z3 - 0.075), "-z", 0.070, m="black", w=0.150, fix=True, sheet="stores")
+    hang("co2", "nose", -0.610, "-z", x=0.395, z=z3)
+    at, n = against((0, 0.235, -8.80), (1, 0, 0), 0.051)
+    first_aid("nose", at, n)
+    # what the two of them brought aboard: parachute packs and the octant in its case
+    items.place("chute", "navigator", (0.560, fl + 0.068, -9.075), (0, 1, 0), (-1, 0, 0))
+    items.place("chute", "bombardier", (-0.565, fl + 0.068, -9.440), (0, 1, 0), (1, 0, 0))
+    items.place("octant", "navigator", (0.600, fl + 0.106, -8.590), (0, 0, -1))
     # navigator's shelf over the rear window, with the compass amplifier on it
     w = H.wall_min(-9.0, -8.56, 0.09, 0.26, -1)
     K.box("nav_shelf", (-w + 0.01, 0.075, -9.02), (-w + 0.23, 0.088, -8.54), "bare", bevel=0.002)
@@ -292,8 +522,14 @@ def nose():
         for z in (-8.935, -8.725):
             K.lathe("amplifier_foot", [(0, 0.009), (0.004, 0.009), (0.006, 0.0)], (x, 0.235, z), "y", "steel", seg=8)
     # drift recorder: a periscope through the floor under the rear right window
-    K.lathe("drift", [(0, 0.075), (0.02, 0.075), (0.03, 0.050), (0.56, 0.050), (0.57, 0.066), (0.67, 0.066), (0.68, 0.050), (0.68, 0.0)], (0.68, fl, -8.80), "y", "crinkle", seg=20)
-    K.lathe("drift_eye", [(0, 0.022), (0.07, 0.022), (0.07, 0.030), (0.10, 0.026), (0.10, 0.0)], (0.66, -0.36, -8.80), (-0.75, 0.66, 0), "black", seg=12)
+    x, z = 0.68, -8.80
+    K.lathe("drift", [(0, 0.075), (0.02, 0.075), (0.03, 0.050), (0.52, 0.050), (0.53, 0.058), (0.56, 0.058)], (x, fl, z), "y", "crinkle", seg=22)
+    K.lathe("drift_ring", [(0.560, 0.064), (0.575, 0.064), (0.580, 0.058)], (x, fl, z), "y", "bare", seg=32)
+    K.box("drift_head", (x - 0.080, fl + 0.580, z - 0.070), (x + 0.062, fl + 0.690, z + 0.070), "crinkle", bevel=0.012)
+    K.face("drift_dial", "drift_plate", (x - 0.012, fl + 0.690, z), (0, 0, -1), (1, 0, 0), width=0.088, sheet="stores", lift=0.001)
+    K.lathe("drift_eye", [(0, 0.024), (0.040, 0.024), (0.040, 0.029), (0.058, 0.030), (0.074, 0.036), (0.076, 0.033), (0.058, 0.022), (0.050, 0.0)], (x - 0.074, fl + 0.640, z), (-0.86, 0.50, 0), "rubber", seg=18)
+    for q in (-1, 1):
+        K.lathe("drift_knob", [(0.068, 0.020), (0.074, 0.022), (0.088, 0.022), (0.092, 0.018), (0.092, 0.0)], (x - 0.010, fl + 0.632, z), (0, 0, q), "black", seg=18)
     # heating duct along the right wall to the bombsight window
     duct = [(H.wall(z, -0.80, 1) - 0.085, -0.80, z) for z in (-8.62, -8.95, -9.3, -9.65, -10.0, -10.3)]
     K.tube("heat_duct", duct, 0.050, "bare", seg=12)
@@ -411,7 +647,8 @@ def flight_deck():
     for s in (-1, 1):
         x = s * SEAT_X
         seat = K.cushion("seat_cushion", (x, 0.318, -7.32), (0.40, 0.085, 0.41), "cushion_yellow", turn=8, sat=0.012)
-        K.cushion("seat_back_cushion", (x, 0.556, -6.998), (0.37, 0.43, 0.060), "cushion_yellow", turn=19.5)
+        back = K.cushion("seat_back_cushion", (x, 0.556, -6.998), (0.37, 0.43, 0.060), "cushion_yellow", turn=19.5)
+        printed("us_army", back, 0.0, 0.110, 0.170)
         for q in (-1, 1):
             K.cushion("armrest", (x + q * 0.2595, 0.383, -7.2375), (0.056, 0.046, 0.300), "cushion", crown=0.003)
             # lap belt: up the side of the cushion and across to the buckle
@@ -430,6 +667,10 @@ def flight_deck():
                 back = H.ray((x + q * 0.15, yb, -6.83), (0, 0, -1), 0.35)
                 K.tube("armour_arm", [(x + q * 0.15, yb, -6.818), (x + q * 0.15, yb, back[0].z - 0.004)], 0.010, "bronze_green", seg=8)
         K.box("card_holder", (x - 0.085, 0.40, -6.813), (x + 0.085, 0.63, -6.806), "black", bevel=0.002)
+        if s > 0:                               # "on the wiring diagram box on the back of the copilot's seat"
+            first_aid("deck", (x, 0.262, -6.813 + 0.051), (0, 0, 1))
+            items.fixed(items.ctc_bracket, (0.300, PLATFORM + items.CTC_BACK, -7.170), (0, 1, 0), (0, 0, -1))
+            items.place("ctc", "deck", (0.300, PLATFORM + items.CTC_BACK, -7.170), (0, 1, 0), (0, 0, -1))
         K.face("seat_card", "checklist" if s < 0 else "checklist2", (x, 0.515, -6.806), (1, 0, 0), (0, 1, 0), width=0.145, lift=0.002)
 
     # Side walls: the pilot's electrical panel, the co-pilot's starters
@@ -468,50 +709,78 @@ def flight_deck():
             inner = min(inner, x - r) if z > -6.6 else inner
             bottle(f"o2_deck_{s}_{i}", (s * x, y, z), "z", r, L, face=(-s, 0.35, 0))
         S.solid("o2_deck", *[tuple(v) for v in _span((s * (inner - 0.015), DECK, -6.60), (s * 1.1, 0.55, -6.03))])
+    zb = STATION_4[0] - 0.005                # just ahead of the rear bulkhead
     # hydraulic panel: motor, pump, filter and pipes
     w = H.wall_min(-6.58, -6.05, -0.29, -0.02, 1)
     K.box("hyd_plate", (w - 0.035, -0.285, -6.58), (w - 0.020, -0.01, -6.05), "bronze_green", bevel=0.002)
     K.lathe("hyd_motor", [(-0.12, 0.030), (-0.12, 0.062), (0.05, 0.062), (0.05, 0.045), (0.12, 0.040), (0.12, 0.0)], (w - 0.093, -0.20, -6.42), "z", "black", seg=18)
     K.lathe("hyd_filter", [(-0.075, 0.0), (-0.075, 0.030), (-0.06, 0.036), (0.05, 0.036), (0.05, 0.042), (0.075, 0.042), (0.075, 0.0)], (w - 0.074, -0.135, -6.15), "y", "bare", seg=16)
     for k, z in enumerate((-6.28, -6.25, -6.22)):
-        K.tube("hyd_pipe", K.bend([(w - 0.05, -0.20 + k * 0.045, -6.32), (w - 0.05, -0.20 + k * 0.045, z), (w - 0.05, -0.03, z), (w - 0.05, -0.03, -5.86)], 0.03), 0.0065, "copper", seg=6)
+        K.tube("hyd_pipe", K.bend([(w - 0.05, -0.20 + k * 0.045, -6.32), (w - 0.05, -0.20 + k * 0.045, z), (w - 0.05, -0.03, z), (w - 0.05, -0.03, zb - 0.045)], 0.03), 0.0065, "copper", seg=6)
 
-    # Station 4 bulkhead, either side of the bomb bay door
-    zb = -5.815
-    unit("fuse_panel", "fusebox", (-0.535, 0.40, zb - 0.06), "-z", 0.055, m="bronze_green", h=0.38, fix=True)
-    for x in (-0.62, -0.535, -0.45):
-        K.tube("fuse_conduit", [(x, 0.26, zb - 0.03), (x, -0.30, zb - 0.03)], 0.011, "bare", seg=8)
-    extinguisher("ext_deck", (-0.40, -0.02, zb - 0.075), (0, 0, -1))
-    K.lathe("reservoir", [(-0.20, 0.0), (-0.20, 0.075), (-0.18, 0.088), (0.18, 0.088), (0.20, 0.075), (0.20, 0.0)], (0.43, 0.46, zb - 0.11), "y", "bronze_green", seg=22)
-    K.lathe("accumulator", [(-0.22, 0.0), (-0.21, 0.035), (-0.17, 0.055), (0.17, 0.055), (0.21, 0.035), (0.22, 0.0)], (0.62, 0.36, zb - 0.09), "y", "steel", seg=20)
-    for x, y0 in ((0.43, 0.26), (0.62, 0.14)):
-        K.tube("hyd_line", K.bend([(x, y0, zb - 0.09), (x, -0.05, zb - 0.05), (0.80, -0.08, zb - 0.05)], 0.04), 0.008, "copper", seg=6)
-    for y in (0.36, 0.56):
-        K.lathe("reservoir_strap", [(-0.012, 0.089), (-0.012, 0.092), (0.012, 0.092), (0.012, 0.089)], (0.43, y, zb - 0.11), "y", "steel", seg=22)
-    # fuel transfer valves under the door sill, with the leather scuff pad between them
-    K.box("scuff_pad", (-0.115, DECK + 0.02, zb - 0.012), (0.115, -0.075, zb + 0.002), "cushion", bevel=0.004)
-    for s in (-1, 1):
-        K.lathe("xfer_valve", [(0, 0.052), (0.006, 0.052), (0.008, 0.020), (0.026, 0.018), (0.026, 0.0)], (s * 0.185, -0.19, zb), (0, 0, -1), "bare", seg=18)
-        K.box("xfer_handle", (s * 0.185 - 0.040, -0.196, zb - 0.034), (s * 0.185 + 0.040, -0.184, zb - 0.026), "black", bevel=0.003, turn=("z", s * 30))
-    sign("transfer", (-0.36, -0.245, zb), "-z", w=0.13)
-    K.face("floor_sign", "turret_floor", (0.0, DECK, -6.40), (1, 0, 0), (0, 0, -1), width=0.20, lift=0.002)
+    # Behind the pilot: the flare pistol in its holster, signals for it on the roof, and the
+    # emergency bomb release by his left hand
+    at, n = against((0, 0.640, -6.700), (-1, 0, 0), 0.066)
+    items.fixed(items.holster, tuple(at), (0, 1, 0), tuple(-n))
+    items.place("pistol", "deck", tuple(at), (0, 1, 0), tuple(-n))
+    at, n = against((-0.20, 0.60, -6.800), (-0.24, 1, 0), 0.028)
+    items.place("signals", "deck", tuple(at), tuple(n), (1, 0, 0))
+    at, n = against((0, 0.430, -7.560), (-1, 0, 0), 0.020)
+    wall_plate("bomb_emergency", at, n, w=0.110, m="red")
+    pull_handle(*against((0, 0.480, -7.560), (-1, 0, 0), 0.002))
+    # a walk-around bottle, and the engineer's parachute beside the turret
+    hang("o2", "deck_right", -0.115, "-x", z=-6.685)
+    recharge(0.020, "-x", z=-6.830)
+    at, n = against((0, 0.130, -5.775), (-1, 0, 0), 0.074)
+    items.place("chute", "engineer", tuple(at), tuple(n))
+    K.strap("chute_strap", [(at + n * 0.062 + Vector((0, y, 0)), n) for y in (0.150, 0.090, 0.0, -0.090, -0.150)], 0.040, "webbing")
+    for y in (0.150, -0.150):
+        to_wall("chute_ring", (at.x + n.x * 0.062, at.y + y, at.z), "+x", 0.022, 0.005, "steel")
 
-    # Sperry upper turret: base on the floor, two legs up to the ring, ammunition cans in V braces
-    zt = -6.02
-    K.lathe("turret_base", [(0, 0.235), (0.022, 0.230), (0.026, 0.18), (0.030, 0.07), (0.045, 0.065), (0.050, 0.0)], (0, DECK, zt), "y", "bronze_green", seg=32)
-    yr = 1.075
-    K.lathe("turret_ring", [(0, 0.385), (0, 0.432), (0.040, 0.432), (0.040, 0.385)], (0, yr, zt), "y", "bronze_green", seg=40, caps=False)
-    K.lathe("turret_ring_low", [(0, 0.385), (0.040, 0.385)], (0, yr, zt), "y", "steel", seg=40, caps=False)
+    # Station 4 bulkhead, left of the bomb bay door: the one big fuse box of the G, its corner cut
+    # off to follow the hull
+    x0, x1, y0, y1 = -0.735, -0.375, 0.115, 0.660
+    K.prism("fuse_panel", [(x0, y0), (x1, y0), (x1, y1), (x0 + 0.130, y1), (x0, y1 - 0.190)], "z", zb - 0.075, zb + 0.004, "bronze_green", bevel=0.003)
+    K.face("fuse_door", "fuse_door", ((x0 + x1) / 2 + 0.018, y0 + 0.232, zb - 0.075), (-1, 0, 0), (0, 1, 0), width=0.265, sheet="stores", lift=0.0015)
+    K.box("fuse_door_edge", ((x0 + x1) / 2 + 0.018 - 0.137, y0 + 0.015, zb - 0.0765), ((x0 + x1) / 2 + 0.018 + 0.137, y0 + 0.449, zb - 0.074), "bronze_green", bevel=0)
+    for x in (-0.690, -0.640, -0.590):
+        K.tube("fuse_conduit", [(x, y0 + 0.004, zb - 0.030), (x, -0.300, zb - 0.030)], 0.011, "bare", seg=8)
+        K.lathe("conduit_nut", [(0, 0.016), (0.014, 0.016)], (x, y0 - 0.012, zb - 0.030), "y", "bare", seg=6)
+        K.box("conduit_clip", (x - 0.016, -0.130, zb - 0.042), (x + 0.016, -0.118, zb + 0.003), "bare", bevel=0.001)
+    wall_plate("fuel_diagram", (-0.500, 0.800, zb - 0.004), (0, 0, -1), w=0.170)
+    # right of it: a fire extinguisher, the hydraulic reservoir and accumulator, and the blueprints
+    hang("co2", "deck", -0.060, "-z", x=0.378, z=zb + 0.004)
+    K.lathe("reservoir", [(-0.200, 0.0), (-0.200, 0.075), (-0.180, 0.088), (0.180, 0.088), (0.200, 0.075), (0.200, 0.0)], (0.430, 0.500, zb - 0.110), "y", "black", seg=26)
+    K.lathe("accumulator", [(-0.220, 0.0), (-0.214, 0.040), (-0.205, 0.064), (0.190, 0.064), (0.202, 0.050), (0.215, 0.020), (0.240, 0.018), (0.240, 0.0)], (0.645, 0.380, zb - 0.086), "y", "black", seg=24)
+    K.wrap("accumulator_text", "accumulator", (0.645, 0.390, zb - 0.086), (0, 1, 0), "axis", 0.0650, 0.090, (-0.25, 0, -1), sheet="stores")
+    for x, r, ys, d in ((0.430, 0.088, (0.390, 0.610), 0.110), (0.645, 0.064, (0.240, 0.510), 0.086)):
+        for y in ys:
+            K.lathe("hyd_clamp", [(-0.011, r + 0.0004), (-0.011, r + 0.0030), (0.011, r + 0.0030), (0.011, r + 0.0004)], (x, y, zb - d), "y", "steel", seg=26)
+            K.box("hyd_bracket", (x - 0.030, y - 0.012, zb - d + r * 0.86), (x + 0.030, y + 0.012, zb + 0.004), "bare", bevel=0.002)
+    K.lathe("sight_glass", [(-0.110, 0.0), (-0.110, 0.0080), (0.110, 0.0080), (0.110, 0.0)], (0.338, 0.500, zb - 0.150), "y", "pane", seg=10)
+    for y in (0.392, 0.608):
+        K.tube("sight_glass_end", [(0.338, y, zb - 0.150), (0.372, y, zb - 0.132)], 0.0085, "brass", seg=8)
+    for x, y0, d, k in ((0.430, 0.300, 0.110, 0), (0.645, 0.162, 0.086, 1)):
+        y = 0.215 - k * 0.090
+        K.tube("hyd_line", K.bend([(x, y0 + 0.004, zb - d), (x, y, zb - 0.050), (0.800, y, zb - 0.050), (0.800, -0.030, zb - 0.050)], 0.035), 0.008, "copper", seg=8)
+    wall_plate("print_list", (0.520, 0.800, zb - 0.004), (0, 0, -1), w=0.170)
+    # armour over the doorway, to cover the gunner's legs from behind
+    arch = [(0.330 * math.cos(a), 0.900 + 0.235 * math.sin(a)) for a in (math.pi * i / 16 for i in range(17))]
+    inner = [(0.300 * math.cos(a), 0.905 + 0.120 * math.sin(a)) for a in (math.pi * i / 16 for i in range(17))]
+    K.prism("armour_arch", arch + inner[::-1], "z", zb - 0.018, zb - 0.010, "olive_drab")
+    for i in (2, 5, 8, 11, 14):
+        x, y = (arch[i][0] + inner[i][0]) / 2, (arch[i][1] + inner[i][1]) / 2
+        K.lathe("armour_bolt", [(-0.016, 0.010), (0.010, 0.010), (0.010, 0.0075), (0.015, 0.0075), (0.016, 0.0)], (x, y, zb - 0.010), (0, 0, -1), "olive_drab", seg=6)
+    # fuel transfer: a tank selector valve each side under the door's sill, the pump switch between
+    K.box("scuff_pad", (-0.110, DECK + 0.02, zb - 0.012), (0.110, -0.075, zb + 0.002), "bakelite", bevel=0.004)
     for s in (-1, 1):
-        leg = K.bend([(s * 0.20, DECK + 0.03, zt), (s * 0.375, DECK + 0.13, zt), (s * 0.415, 0.30, zt), (s * 0.415, yr + 0.005, zt)], 0.10)
-        K.tube("turret_leg", leg, 0.028, "bronze_green", seg=12)
-        K.box("turret_foot", (s * 0.30 - 0.05, 0.02, zt - 0.06), (s * 0.30 + 0.05, 0.035, zt + 0.06), "bare", bevel=0.004)
-        K.tube("turret_foot_arm", [(s * 0.35, 0.026, zt), (s * 0.41, 0.03, zt)], 0.012, "bronze_green", seg=8)
-        for q in (-1, 1):
-            K.tube("turret_brace", [(s * 0.415, 0.52, zt), (s * 0.385, yr + 0.01, zt + q * 0.16)], 0.012, "bronze_green", seg=8)
-            K.box("turret_can", (s * 0.40 - 0.045, 0.72, zt + q * 0.105 - 0.075), (s * 0.40 + 0.045, 1.03, zt + q * 0.105 + 0.075), "olive_drab", bevel=0.006)
-            sign("top_can", (s * 0.40 - s * 0.045, 0.88, zt + q * 0.105), "-x" if s > 0 else "+x", w=0.085, sheet="marks")
-        S.solid("turret_leg", (s * 0.415 - 0.05, DECK, zt - 0.05) if s > 0 else (-0.465, DECK, zt - 0.05), (0.465, 1.1, zt + 0.05) if s > 0 else (-0.365, 1.1, zt + 0.05))
+        unit("tank_valve", "tank_valve", (s * 0.182, -0.215, zb - 0.044), "-z", 0.048, m="grey", w=0.098, sheet="stores")
+        K.prism("tank_handle", [(-0.030, -0.005), (0.026, -0.008), (0.034, 0.0), (0.026, 0.008), (-0.030, 0.005)], "z", zb - 0.062, zb - 0.053, "black", bevel=0.001)
+        K.parts[-1].data.transform(Matrix.Translation(K.B((s * 0.182, -0.209, 0))) @ Matrix.Rotation(math.radians(90 + s * 12), 4, "X"))
+        K.lathe("tank_spindle", [(0, 0.008), (0.022, 0.008), (0.024, 0.0)], (s * 0.182, -0.209, zb - 0.043), (0, 0, -1), "steel", seg=10)
+    sign("transfer", (-0.330, -0.280, zb), "-z", w=0.110)
+
+    turret.build(K, S)
 
 
 def _span(a, b):
@@ -520,7 +789,7 @@ def _span(a, b):
 
 # --- bomb bay --------------------------------------------------------------------------------------
 
-BAY = (-5.775, -4.279)
+BAY = (STATION_4[1] + 0.005, STATION_5[0] + 0.001)
 CATWALK = -0.95
 BOMB_Y = (-0.86, -0.46, -0.06, 0.34)
 BOMB_R = 0.178
@@ -576,7 +845,7 @@ def bomb_bay():
     K.box("catwalk", (-0.125, CATWALK - 0.085, z0), (0.125, CATWALK - 0.012, z1), "strut", bevel=0.004)
     K.box("catwalk_top", (-0.119, CATWALK - 0.013, z0), (0.119, CATWALK - 0.003, z1), "bare", bevel=0.002)
     K.box("catwalk_mat", (-0.080, CATWALK - 0.006, z0), (0.080, CATWALK, z1), "mat", bevel=0)
-    zs = (-5.52, -4.56)
+    zs = (-5.22, -4.26)
     for s in (-1, 1):
         for z in zs:
             top = H.skin_y(s * 0.33, z, True) - 0.02
@@ -592,14 +861,14 @@ def bomb_bay():
             K.tube("rack_brace", [(s * 0.118, CATWALK - 0.045, z), (s * 0.30, foot + 0.006, z)], 0.012, "bare", seg=6)
             K.lathe("brace_foot", [(0, 0.030), (0.004, 0.030), (0.010, 0.016)], (s * 0.30, foot + 0.001, z), "y", "bare", seg=10)
         # rope handrail through eyes on the racks
-        rope = [(s * 0.325, 0.03, z0 + 0.03), (s * 0.212, 0.005, -5.52), (s * 0.205, -0.035, -5.04), (s * 0.212, 0.005, -4.56), (s * 0.325, 0.03, z1 - 0.03)]
+        rope = [(s * 0.325, 0.03, z0 + 0.03), (s * 0.212, 0.005, -5.22), (s * 0.205, -0.035, -4.74), (s * 0.212, 0.005, -4.26), (s * 0.325, 0.03, z1 - 0.03)]
         K.tube("rope", K.bend(rope, 0.2, 4), 0.008, "webbing", seg=6)
         for z in (z0 + 0.016, z1 - 0.016):
             K.lathe("rope_eye", [(-0.016, 0.0), (-0.016, 0.014), (0.016, 0.014), (0.016, 0.0)], (s * 0.325, 0.03, z), "z", "steel", seg=8)
     bombs = []
     for level, y in enumerate(BOMB_Y):
         for s in (-1, 1):
-            w = min(H.wall(-5.04 + q, y + e, s) for q in (-0.6, 0, 0.5) for e in (-BOMB_R, 0, BOMB_R))
+            w = min(H.wall(-4.74 + q, y + e, s) for q in (-0.6, 0, 0.5) for e in (-BOMB_R, 0, BOMB_R))
             inner = 0.225 + 0.105 * max(0.0, (y - 0.10) / 1.0) + 0.045
             x = min(0.62, w - BOMB_R - 0.03)
             if x - BOMB_R < inner:
@@ -612,7 +881,20 @@ def bomb_bay():
                 K.box("shackle_arm", _span((s * xr, yh, z - 0.016), (s * x, yh + 0.022, z + 0.016))[0], _span((s * xr, yh, z - 0.016), (s * x, yh + 0.022, z + 0.016))[1], "strut", bevel=0)
             K.box("shackle", (s * x - 0.013, yh - 0.012, zs[0] - 0.02), (s * x + 0.013, yh + 0.030, zs[1] + 0.02), "steel", bevel=0.003)
     for i, (level, s, x, y) in enumerate(sorted(bombs)):
-        K.join(f"Bomb_{i}", bomb(f"bomb_{i}", s * x, y, -5.04, s))
+        K.join(f"Bomb_{i}", bomb(f"bomb_{i}", s * x, y, -4.74, s))
+    # on the forward bulkhead: the second emergency release, and the sockets the crank fits to
+    # wind the wheels down
+    wall_plate("bomb_emergency", (-0.360, -0.330, z0 + 0.004), (0, 0, 1), w=0.120, m="red")
+    pull_handle((-0.360, -0.385, z0 - 0.004), (0, 0, 1))
+    for s in (-1, 1):
+        K.lathe("crank_gear", [(-0.004, 0.048), (0.020, 0.048), (0.028, 0.030), (0.040, 0.020), (0.050, 0.020), (0.050, 0.013), (0.030, 0.013), (0.030, 0.0)], (s * 0.360, -0.180, z0), "z", "bare", seg=18)
+        K.tube("crank_shaft", [(s * 0.360, -0.180, z0 + 0.012), (s * (H.wall(z0 + 0.012, -0.180, s) - 0.004), -0.180, z0 + 0.012)], 0.011, "bare", seg=8)
+    hang("o2", "bay", -0.450, "-z", x=0.350, z=z1 + 0.003)
+    # relief tube, on the left behind the dome light
+    x = -(H.wall(z0 + 0.10, 0.62, -1) - 0.050)
+    K.lathe("relief_horn", [(0, 0.034), (0.004, 0.036), (0.030, 0.022), (0.060, 0.010), (0.070, 0.010)], (x, 0.62, z0 + 0.10), (0, -1, 0), "rubber", seg=16, caps=False)
+    K.tube("relief_tube", K.bend([(x, 0.555, z0 + 0.10), (x - 0.030, 0.30, z0 + 0.06), (-(H.wall(z0 + 0.05, -0.40, -1) - 0.020), -0.40, z0 + 0.05)], 0.12), 0.0095, "rubber", seg=8)
+    to_wall("relief_clip", (x - 0.020, 0.570, z0 + 0.10), "+x", 0.010, 0.006, "steel")
     # fuel transfer pump on the forward bulkhead, just above the catwalk
     K.lathe("xfer_pump", [(-0.10, 0.0), (-0.10, 0.045), (0.02, 0.045), (0.02, 0.060), (0.09, 0.060), (0.09, 0.0)], (0.30, -0.62, z0 + 0.10), "y", "bare", seg=18)
     for y in (-0.68, -0.57):
@@ -627,90 +909,147 @@ def bomb_bay():
 
 def radio_room():
     fl = RADIO_FLOOR
-    z5, z6 = -4.233, -0.844
+    z5, z6 = STATION_5[1] - 0.003, -0.844
     # Operator's table in the forward left corner. On the G, with its bare walls, it was plain wood.
     top = fl + 0.74
-    w = H.wall_min(z5 + 0.02, -3.52, top - 0.03, top, -1)
+    w = H.wall_min(z5 + 0.02, -3.22, top - 0.03, top, -1)
     x0, x1 = -w + 0.02, -0.345
-    K.box("radio_desk", (x0, top - 0.024, z5), (x1, top, -3.52), "ply", bevel=0.004, grain="x")
-    K.box("radio_desk_lip", (x0, top - 0.040, -3.535), (x1, top + 0.012, -3.515), "spruce", bevel=0.003, grain="x")
+    K.box("radio_desk", (x0, top - 0.024, z5), (x1, top, -3.22), "ply", bevel=0.004, grain="x")
+    K.box("radio_desk_lip", (x0, top - 0.040, -3.235), (x1, top + 0.012, -3.215), "spruce", bevel=0.003, grain="x")
     for x in (x0 + 0.06, x1 - 0.03):
-        K.tube("radio_desk_leg", [(x, fl, -3.56), (x, top - 0.02, -3.56)], 0.014, "bare", seg=10)
-    S.solid("radio_desk", (x0, fl, z5), (x1, top + 0.02, -3.52))
+        K.tube("radio_desk_leg", [(x, fl, -3.26), (x, top - 0.02, -3.26)], 0.014, "bare", seg=10)
+    S.solid("radio_desk", (x0, fl, z5), (x1, top + 0.02, -3.22))
     # liaison receiver, its key and the log
-    rw = H.wall_min(z5 + 0.02, -3.94, top + 0.02, top + 0.285, -1)
+    rw = H.wall_min(z5 + 0.02, -3.64, top + 0.02, top + 0.285, -1)
     xc = -min(rw - 0.245, 0.62)
     # One 1024 x 416 viewport: 716 pixels of receiver, the rest for the logbook.
     faces = []
-    unit("bc348", "bc348", (xc, top + 0.142, -3.945), "+z", 0.26, keep=faces, uv_rect=(0, 0, 716 / 1024, 1))
+    unit("bc348", "bc348", (xc, top + 0.142, -3.645), "+z", 0.26, keep=faces, uv_rect=(0, 0, 716 / 1024, 1))
     for s in (-1, 1):
-        K.box("bc348_foot", (xc + s * 0.19 - 0.02, top, -4.19), (xc + s * 0.19 + 0.02, top + 0.010, -3.96), "rubber", bevel=0)
-    K.box("key_base", (-0.47, top, -3.76), (-0.39, top + 0.012, -3.63), "black", bevel=0.003)
-    lever("key_arm", (-0.43, top + 0.022, -3.74), (-0.43, top + 0.030, -3.635), 0.012, r=0.0035)
-    K.lathe("key_post", [(0, 0.010), (0.026, 0.008), (0.026, 0.0)], (-0.43, top + 0.010, -3.70), "y", "brass", seg=10)
-    K.face("radio_log", "log", (-0.63, top, -3.68), (0.99, 0, 0.12), (0.12, 0, -0.99), width=0.13, lift=0.002,
+        K.box("bc348_foot", (xc + s * 0.19 - 0.02, top, -3.89), (xc + s * 0.19 + 0.02, top + 0.010, -3.66), "rubber", bevel=0)
+    K.box("key_base", (-0.47, top, -3.46), (-0.39, top + 0.012, -3.33), "black", bevel=0.003)
+    lever("key_arm", (-0.43, top + 0.022, -3.44), (-0.43, top + 0.030, -3.335), 0.012, r=0.0035)
+    K.lathe("key_post", [(0, 0.010), (0.026, 0.008), (0.026, 0.0)], (-0.43, top + 0.010, -3.40), "y", "brass", seg=10)
+    K.face("radio_log", "log", (-0.63, top, -3.38), (0.99, 0, 0.12), (0.12, 0, -0.99), width=0.13, lift=0.002,
            keep=faces, uv_rect=(716 / 1024, 0, 1, 1))
     K.join("Radio_faces", faces)
-    K.tube("radio_pencil", [(-0.57, top + 0.006, -3.62), (-0.52, top + 0.006, -3.74)], 0.0035, "band_yellow", seg=6)
-    K.tube("headset", [(-0.80 + 0.075 * math.cos(a), top + 0.014, -3.72 + 0.075 * math.sin(a)) for a in (math.pi * (0.1 + 1.0 * i / 12) for i in range(13))], 0.005, "black", seg=6)
+    K.tube("radio_pencil", [(-0.57, top + 0.006, -3.32), (-0.52, top + 0.006, -3.44)], 0.0035, "band_yellow", seg=6)
+    K.tube("headset", [(-0.80 + 0.075 * math.cos(a), top + 0.014, -3.42 + 0.075 * math.sin(a)) for a in (math.pi * (0.1 + 1.0 * i / 12) for i in range(13))], 0.005, "black", seg=6)
     for q in (0.1, 1.1):
-        K.lathe("earpiece", [(0, 0.030), (0.022, 0.026), (0.022, 0.0)], (-0.80 + 0.075 * math.cos(math.pi * q), top + 0.003, -3.72 + 0.075 * math.sin(math.pi * q)), "y", "black", seg=14)
-    # posture chair, dark green cushions
-    cx, cz = -0.60, -3.12
-    K.lathe("chair_base", [(0, 0.115), (0.012, 0.115), (0.03, 0.035), (0.05, 0.026), (0.40, 0.026)], (cx, fl, cz), "y", "bronze_green", seg=20)
-    K.cushion("chair_seat", (cx, fl + 0.4375, cz), (0.38, 0.075, 0.38), "cushion", sat=0.010)
-    K.cushion("chair_back", (cx, fl + 0.77, cz + 0.2375), (0.32, 0.22, 0.046), "cushion", turn=8, crown=0.006)
-    K.tube("chair_arm", K.bend([(cx, fl + 0.39, cz + 0.05), (cx, fl + 0.39, cz + 0.27), (cx, fl + 0.80, cz + 0.275)], 0.08), 0.013, "bronze_green")
+        K.lathe("earpiece", [(0, 0.030), (0.022, 0.026), (0.022, 0.0)], (-0.80 + 0.075 * math.cos(math.pi * q), top + 0.003, -3.42 + 0.075 * math.sin(math.pi * q)), "y", "black", seg=14)
+    desk_lamp((x1 - 0.045, top, -3.860), (x1 - 0.120, top + 0.215, -3.800), (x1 - 0.150, top + 0.330, -3.600), (-0.25, -1, 0.25))
+    # under it, by the wall, the interphone amplifier and its dynamotor
+    unit("interphone_amp", "interphone_amp", (x0 + 0.165, fl + 0.056, -3.610), "+z", 0.20, w=0.170, sheet="stores")
+    unit("interphone_dyn", "dynamotor", (x0 + 0.375, fl + 0.046, -3.610), "+z", 0.13, m="black", w=0.200, sheet="stores")
+    K.tube("interphone_lead", K.bend([(x0 + 0.165, fl + 0.105, -3.72), (x0 + 0.165, fl + 0.40, z5 + 0.020), (x0 + 0.165, top - 0.020, z5 + 0.020)], 0.05), 0.0070, "rubber", seg=6)
+    # posture chair: small green cushions on four splayed tubes, the back on a curved strip
+    cx, cz = -0.60, -2.82
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            K.tube("chair_leg", K.bend([(cx + sx * 0.210, fl + 0.004, cz + sz * 0.210), (cx + sx * 0.085, fl + 0.360, cz + sz * 0.085), (cx + sx * 0.020, fl + 0.392, cz + sz * 0.020)], 0.05), 0.0115, "bronze_green", seg=10)
+            K.lathe("chair_foot", [(0, 0.017), (0.018, 0.015), (0.020, 0.012)], (cx + sx * 0.210, fl, cz + sz * 0.210), "y", "rubber", seg=12)
+    ring = [(cx + sx * 0.156, fl + 0.158, cz + sz * 0.156) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    K.tube("chair_brace", ring, 0.0070, "bronze_green", seg=8, closed=True)
+    K.lathe("chair_plate", [(0.386, 0.110), (0.402, 0.110)], (cx, fl, cz), "y", "bronze_green", seg=20)
+    seat = K.cushion("chair_seat", (cx, fl + 0.4375, cz), (0.38, 0.075, 0.36), "cushion", sat=0.010)
+    K.cushion("chair_back", (cx, fl + 0.755, cz + 0.2375), (0.31, 0.165, 0.050), "cushion", turn=8, crown=0.008)
+    K.strap("chair_strip", [(Vector((cx, fl + y, cz + z)), Vector((0, a, b)).normalized()) for y, z, a, b in ((0.396, 0.040, -1, 0), (0.394, 0.180, -1, 0.1), (0.420, 0.255, -0.7, 0.7), (0.520, 0.282, 0, 1), (0.660, 0.276, 0, 1), (0.790, 0.268, 0, 1))], 0.045, "bronze_green", thick=0.005)
+    for sx in (-1, 1):
+        belt = [(Vector((cx + sx * 0.194, fl + 0.400, cz + 0.060)), Vector((sx, 0, 0))), (Vector((cx + sx * 0.193, fl + 0.450, cz + 0.055)), Vector((sx, 0.3, 0)).normalized())]
+        K.strap("chair_belt", belt + [seat(sx * q, v, 0.0015) for q, v in ((0.165, 0.050), (0.110, 0.040), (0.060, 0.030), (0.018, 0.024))], 0.045, "webbing")
+    p, _ = seat(0.0, 0.024, 0.005)
+    K.box("chair_buckle", (p.x - 0.027, p.y - 0.003, p.z - 0.024), (p.x + 0.027, p.y + 0.005, p.z + 0.024), "steel", bevel=0.002)
     S.solid("chair", (cx - 0.17, fl, cz - 0.17), (cx + 0.17, fl + 0.9, cz + 0.27))
-    # left of the station 5 door: alarm bell, call light; interphone and oxygen over the desk
-    K.lathe("bail_bell", [(0, 0.045), (0.015, 0.052), (0.035, 0.040), (0.045, 0.015), (0.045, 0.0)], (-0.42, 0.62, z5), "z", "bare", seg=20)
-    K.lathe("call_light", [(0, 0.022), (0.014, 0.022), (0.022, 0.014), (0.026, 0.0)], (-0.42, 0.74, z5), "z", "lamp", seg=14)
-    unit("radio_jack", "jackbox", (-0.44, 0.40, z5 + 0.050), "+z", 0.045, w=0.11, fix=True)
-    w = H.wall_min(-3.45, -3.10, 0.02, 0.45, -1)
-    oxygen_station(-w + 0.065, 0.30, -3.36, "+x", jack=False)
+    # left of the station 5 door: alarm bell and call light, interphone, and the control for the
+    # trailing aerial; oxygen on the wall behind his shoulder
+    alarm_bell((-0.420, 0.640, z5), (0, 0, 1))
+    wall_plate("bell_plate", (-0.560, 0.640, z5 + 0.004), (0, 0, 1), w=0.115)
+    unit("radio_jack", "jackbox", (-0.440, 0.400, z5 + 0.050), "+z", 0.045, w=0.11, fix=True)
+    unit("reel_control", "reel_control", (-0.575, 0.412, z5 + 0.055), "+z", 0.050, w=0.110, fix=True, sheet="stores")
+    w = H.wall_min(-3.15, -2.80, 0.02, 0.45, -1)
+    oxygen_station(-w + 0.065, 0.30, -3.06, "+x", jack=False)
+    recharge(0.020, "+x", z=-2.700)
+    door("5", cabin.DOORS["bay_aft"], STATION_5[1], 1, -88.5, [("oxygen_card", 0.0, 0.560, 0.130, 1), ("print_list", 0.0, 0.300, 0.190, 1), ("notice", 0.0, -0.170, 0.170, 1), ("load_chart", 0.0, 0.420, 0.260, -1)])
 
     # Command radios right of the door: transmitters over receivers, in bare metal cases
     sh = 0.28
     for y in (0.045, 0.045 + sh):
         K.box("cmd_shelf", (0.325, y - 0.014, z5), (0.79, y, z5 + 0.30), "bare", bevel=0.002)
         for x in (0.335, 0.78):
-            K.tube("cmd_strut", [(x, y - 0.012, z5 + 0.28), (x, y - 0.16, z5 + 0.01)], 0.008, "bare", seg=6)
+            K.tube("cmd_strut", [(x, y - 0.012, z5 + 0.28), (x, y - 0.115, z5 + 0.01)], 0.008, "bare", seg=6)
     for i in range(3):
         unit(f"cmd_rx{i}", f"rx{i}", (0.40 + i * 0.152, 0.045 + 0.102, z5 + 0.29), "+z", 0.27, m="bare")
     for i in range(2):
         unit(f"cmd_tx{i}", f"tx{i}", (0.40 + i * 0.152, 0.045 + sh + 0.102, z5 + 0.29), "+z", 0.27, m="bare")
-    K.box("ant_relay", (0.665, 0.045 + sh, z5 + 0.08), (0.765, 0.045 + sh + 0.13, z5 + 0.25), "crinkle", bevel=0.005)
+    unit("ant_relay", "antenna_relay", (0.722, 0.045 + sh + 0.0645, z5 + 0.25), "+z", 0.17, w=0.112, sheet="stores")
     for i in range(5):
-        x = 0.37 + i * 0.085
-        K.tube("cmd_cable", K.bend([(x, 0.03, z5 + 0.03), (x, -0.12, z5 + 0.03), (0.76, -0.20 - i * 0.012, z5 + 0.03)], 0.05), 0.007, "rubber", seg=5)
-    S.solid("cmd_radios", (0.33, fl, z5), (0.80, 0.6, z5 + 0.31))
-    extinguisher("ext_radio", (0.47, -0.42, z5 + 0.075), (0, 0, 1))
-    K.box("modulator", (0.60, fl, z5 + 0.02), (0.86, fl + 0.19, z5 + 0.26), "crinkle", bevel=0.006)
+        x, y = 0.40 + i * 0.075, -0.010 - i * 0.017
+        K.tube("cmd_cable", K.bend([(x, 0.034, z5 + 0.030), (x, y, z5 + 0.020), (H.wall(z5 + 0.02, y, 1) - 0.010, y, z5 + 0.020)], 0.03), 0.0065, "rubber", seg=6)
+    S.solid("cmd_radios", (0.33, -0.02, z5), (0.80, 0.6, z5 + 0.31))
+    unit("iff_control", "iff_control", (0.420, 0.660, z5 + 0.058), "+z", 0.050, w=0.105, fix=True, sheet="stores")
+    # below them the extinguisher and two walk-around bottles, and the modulator on the floor
+    hang("co2", "radio", -0.385, "+z", x=0.440, z=z5)
+    for x, where in ((0.645, "radio_1"), (0.842, "radio_2")):
+        hang("o2", where, -0.300, "+z", x=x, z=z5)
+    unit("modulator", "modulator", (0.690, fl + 0.056, z5 + 0.250), "+z", 0.22, m="bare", w=0.250, sheet="stores")
+    K.lathe("modulator_dyn", [(-0.085, 0.0), (-0.085, 0.030), (-0.075, 0.038), (0.060, 0.038), (0.070, 0.030), (0.085, 0.030), (0.085, 0.0)], (0.690, fl + 0.146, z5 + 0.130), "x", "black", seg=18)
+    # hatch over the camera well, flush with the floor. The crank for the flaps goes in here too
+    zc, hw, y = -2.270, 0.235, RADIO_FLOOR
+    K.box("pit_seam", (-hw - 0.006, y - 0.001, zc - hw - 0.006), (hw + 0.006, y + 0.0008, zc + hw + 0.006), "dark", bevel=0)
+    K.box("pit_hatch", (-hw, y - 0.001, zc - hw), (hw, y + 0.0030, zc + hw), "ply_floor", bevel=0.001, grain="x")
+    K.face("pit_plate", "camera_hatch", (0, y + 0.0030, zc), (1, 0, 0), (0, 0, -1), width=0.150, sheet="stores", lift=0.001)
+    for s in (-1, 1):
+        K.lathe("pit_cup", [(0.0030, 0.030), (0.0042, 0.030), (0.0042, 0.024), (0.0034, 0.022), (0.0034, 0.0)], (s * 0.170, y, zc), "y", "steel", seg=20)
+        K.tube("pit_ring", [(s * 0.170 + 0.017 * math.cos(a), y + 0.0062, zc + 0.017 * math.sin(a)) for a in (math.tau * i / 16 for i in range(16))], 0.0026, "steel", seg=6, closed=True)
+        for q in (-1, 1):
+            K.lathe("pit_screw", [(0.0030, 0.0055), (0.0038, 0.0050), (0.0038, 0.0)], (s * (hw - 0.018), y, zc + q * (hw - 0.018)), "y", "steel", seg=10)
+    # life raft releases in the roof ahead of the hatch
+    for sx in (-1, 1):
+        at, n = against((sx * 0.170, 0.50, -2.330), (0, 1, 0), 0.002)
+        pull_handle(at, n, (0, 0, 1))
+        at, n = against((sx * 0.170, 0.50, -2.390), (0, 1, 0), 0.010)
+        wall_plate("raft_plate", at, n, w=0.105, m="red", up=(0, 0, -1))
+    w = H.wall_min(-2.35, -1.95, fl + 0.02, fl + 0.24, -1)
+    items.place("chute", "radio", (-(w - 0.078), fl + 0.124, -2.150), (1, 0.10, 0))
 
-    # Station 6. Left side (as you face aft, the right): tuner, transmitter, spare tuning unit
-    x = -(H.wall_min(z6 - 0.24, z6 - 0.01, -0.30, 0.30, -1) - 0.29)
-    unit("bc375", "bc375", (x, 0.005, z6 - 0.24), "-z", 0.23, h=0.60)
-    unit("spare_tu", "tuning", (x, -0.47, z6 - 0.22), "-z", 0.21, w=0.43)
-    for y in (-0.30, -0.585):
+    # Station 6. Left side (as you face aft, the right): transmitter with its aerial tuner on top
+    # and a spare tuning unit below. The first aid kit is clipped above them.
+    x = -(H.wall_min(z6 - 0.24, z6 - 0.01, -0.45, 0.13, -1) - 0.29)
+    unit("bc375", "bc375", (x, -0.170, z6 - 0.24), "-z", 0.23, h=0.60)
+    unit("spare_tu", "tuning", (x, -0.578, z6 - 0.22), "-z", 0.21, w=0.43)
+    for y in (-0.470, -0.680):
         K.box("tx_shelf", (x - 0.28, y - 0.012, z6 - 0.25), (x + 0.28, y, z6), "bare", bevel=0.002)
-    K.box("ant_tuner", (-0.66, 0.335, z6 - 0.20), (-0.36, 0.475, z6), "crinkle", bevel=0.006)
-    for xx in (-0.58, -0.44):
-        K.lathe("ant_tuner_knob", [(0, 0.030), (0.004, 0.030), (0.004, 0.018), (0.022, 0.016), (0.022, 0.0)], (xx, 0.405, z6 - 0.20), (0, 0, -1), "black", seg=16)
-    S.solid("bc375", (x - 0.28, fl, z6 - 0.25), (x + 0.273, 0.48, z6))
-    # Right side: the stack of tuning units, with the emergency hand cranks clipped above
+    unit("ant_tuner", "antenna_tuner", (-0.525, 0.232, z6 - 0.20), "-z", 0.200, w=0.300, sheet="stores")
+    for q in (-1, 1):
+        K.lathe("ant_insulator", [(0, 0.016), (0.008, 0.016), (0.012, 0.010), (0.020, 0.014), (0.026, 0.010), (0.034, 0.013), (0.040, 0.006), (0.052, 0.006), (0.052, 0.0)], (-0.600 + q * 0.055, 0.3275, z6 - 0.165), "y", "bakelite", seg=14)
+    first_aid("radio", (-0.470, 0.440, z6 - 0.051), (0, 0, -1))
+    S.solid("bc375", (x - 0.28, fl, z6 - 0.25), (x + 0.273, 0.34, z6))
+    # Right side: the stack of tuning units, with the hand cranks clipped above them and one of the
+    # crank's extensions upright by the door
     x = 0.60
     for i in range(4):
         y = fl + 0.115 + i * 0.212
         unit(f"tu_{i}", "tuning", (x, y, z6 - 0.215), "-z", 0.20, w=0.43)
         K.box("tu_rack", (x - 0.225, y - 0.107, z6 - 0.21), (x + 0.225, y - 0.101, z6), "bare", bevel=0)
-        for s in (-1, 1):
-            K.tube("tu_handle", K.bend([(x + s * 0.17, y + 0.030, z6 - 0.216), (x + s * 0.17, y + 0.030, z6 - 0.245), (x + s * 0.17, y - 0.030, z6 - 0.245), (x + s * 0.17, y - 0.030, z6 - 0.216)], 0.012, 3), 0.0045, "bare", seg=6)
+        for sx in (-1, 1):
+            K.tube("tu_handle", K.bend([(x + sx * 0.17, y + 0.030, z6 - 0.216), (x + sx * 0.17, y + 0.030, z6 - 0.245), (x + sx * 0.17, y - 0.030, z6 - 0.245), (x + sx * 0.17, y - 0.030, z6 - 0.216)], 0.012, 3), 0.0045, "bare", seg=6)
     S.solid("tuning_units", (x - 0.22, fl, z6 - 0.25), (x + 0.24, 0.17, z6))
-    for k, y in enumerate((0.235, 0.300)):
-        K.tube("hand_crank", K.bend([(0.40, y, z6 - 0.03), (0.72, y, z6 - 0.03), (0.72, y + 0.11 - k * 0.02, z6 - 0.03), (0.80 - k * 0.04, y + 0.11 - k * 0.02, z6 - 0.03)], 0.02), 0.011, "red" if k else "steel", seg=8)
-        for xx in (0.46, 0.64):
-            K.box("crank_clip", (xx - 0.010, y - 0.015, z6 - 0.036), (xx + 0.010, y + 0.015, z6 + 0.001), "bare", bevel=0.002)
-    first_aid((0.475, 0.44, z6 - 0.075), "-z", w=0.18)
+    for i, (y, back) in enumerate(((0.285, 0.030), (0.365, 0.072))):
+        w = H.wall_min(z6 - 0.09, z6 - 0.01, y + 0.03, y + 0.08, 1)
+        at = (min(0.60, w - 0.185), y, z6 - back)
+        items.fixed(items.clips([(-0.100, 0.055, (1, 0, 0)), (0.060, 0.055, (1, 0, 0))], 0.0156, back), at, (0, 0, -1))
+        items.place("crank", f"radio_{i + 1}", at, (0, 0, -1))
+    wall_plate("crank_card", (0.470, 0.505, z6 - 0.004), (0, 0, -1), w=0.150)
+    at = (0.350, -0.110, z6 - 0.034)
+    items.fixed(items.clips([(0, -0.250, (0, 1, 0)), (0, 0.250, (0, 1, 0))], 0.0116, 0.034), at, (0, 0, -1))
+    items.place("extension", "radio_1", at, (0, 0, -1))
+    y = -0.335                                  # and one along the right wall
+    w = H.wall_min(-3.30, -2.40, y - 0.01, y + 0.01, 1) - 0.036
+    items.fixed(items.clips([(0, -0.250, (0, 1, 0)), (0, 0.250, (0, 1, 0))], 0.0116, 0.034), (w, y, -2.850), (-1, 0, 0), (0, 0, 1))
+    for z in (-3.10, -2.60):
+        to_wall("ext_block", (w + 0.033, y, z), "-x", 0.012, 0.008)
+    items.place("extension", "radio_2", (w, y, -2.850), (-1, 0, 0), (0, 0, 1))
+    door("6", cabin.DOORS["waist"], cabin.DOORS["waist"]["z"][0], -1, 88.5, [("crew_chart", 0.0, 0.265, 0.185, -1), ("notice", -0.060, -0.250, 0.170, -1), ("notice", 0.020, -0.250, 0.150, 1)], window=(-0.185, 0.030, 0.185, 0.470))
 
     hatch_gun()
 
@@ -804,6 +1143,22 @@ def ball_hanger():
     roof = min(H.skin_y(x, zt, True) for x in (-0.12, 0, 0.12))
     K.lathe("hanger", [(0, 0.085), (0.018, 0.085), (0.022, 0.056), (roof - 0.075 + 0.52, 0.056), (roof - 0.075 + 0.52, 0.085), (roof - 0.05 + 0.52, 0.085)], (0, -0.52, zt), "y", "olive_drab", seg=22)
     K.lathe("hanger_hub", [(-0.09, 0.0), (-0.09, 0.085), (-0.06, 0.120), (0.0, 0.120), (0.015, 0.100), (0.015, 0.0)], (0, -0.52, zt), "y", "olive_drab", seg=24)
+    for y in (0.06, -0.13):
+        K.lathe("hanger_collar", [(-0.016, 0.056), (-0.016, 0.066), (0.016, 0.066), (0.016, 0.056)], (0, y, zt), "y", "olive_drab", seg=22)
+        for s in (-1, 1):
+            K.box("hanger_lug", (s * 0.074 - 0.012, y - 0.013, zt - 0.007), (s * 0.074 + 0.012, y + 0.013, zt + 0.007), "olive_drab", bevel=0.002)
+            K.lathe("hanger_bolt", [(-0.014, 0.0), (-0.014, 0.006), (-0.009, 0.006), (0.009, 0.006), (0.014, 0.006), (0.014, 0.0)], (s * 0.076, y, zt), "z", "steel", seg=6)
+    K.box("hanger_gearbox", (-0.082, -0.500, zt - 0.074), (0.082, -0.385, zt + 0.086), "olive_drab", bevel=0.010)
+    for x in (-0.062, 0.062):
+        for y in (-0.482, -0.403):
+            K.lathe("hanger_bolt", [(0, 0.0065), (0.005, 0.0065), (0.006, 0.0)], (x, y, zt + 0.086), "z", "steel", seg=6)
+    K.lathe("hanger_motor", [(-0.140, 0.0), (-0.140, 0.034), (-0.132, 0.041), (0.132, 0.041), (0.140, 0.034), (0.140, 0.0)], (0, -0.442, zt + 0.126), "x", "black", seg=20)
+    for x in (-0.050, 0.050):
+        K.lathe("hanger_motor_band", [(-0.007, 0.0415), (-0.007, 0.0440), (0.007, 0.0440), (0.007, 0.0415)], (x, -0.442, zt + 0.126), "x", "steel", seg=20)
+    K.box("hanger_junction", (-0.145, -0.386, zt - 0.010), (-0.050, -0.288, zt + 0.060), "bare", bevel=0.003)
+    K.lathe("hanger_plug", [(0, 0.015), (0.020, 0.015), (0.024, 0.011), (0.034, 0.011)], (-0.112, -0.386, zt + 0.025), (0, -1, 0), "bare", seg=14)
+    turret.hose(K, "ball_conduit", [(-0.112, -0.416, zt + 0.025), (-0.150, -0.500, zt + 0.050), (-0.270, -0.590, zt + 0.150), (-0.250, -0.760, zt + 0.255), (-0.080, -0.860, zt + 0.290), (0.090, -0.900, zt + 0.330), (0.180, -0.960, zt + 0.420), (0.190, -1.010, zt + 0.440)], 0.0185, m="black", pitch=0.0085)
+    K.lathe("ball_conduit_foot", [(-0.004, 0.032), (0.004, 0.032), (0.008, 0.023), (0.030, 0.023)], (0.190, -1.022, zt + 0.440), "y", "bare", seg=16)
     for s in (-1, 1):
         arm = K.bend([(s * 0.09, -0.565, zt), (s * 0.40, -0.60, zt), (s * 0.585, -0.80, zt), (s * 0.600, yr + 0.045, zt)], 0.12)
         K.tube("spider", arm, 0.032, "olive_drab", seg=12)
@@ -819,14 +1174,179 @@ def ball_hanger():
     S.solid("hanger", (-0.07, -1.06, zt - 0.07), (0.07, 0.75, zt + 0.07))
 
 
+def armour_sheet(name, s, a0, a1, z0, z1, taper, off=0.062, t=0.0065):
+    """Armour bent to the hull's curve, on rubber spacers. a0, a1: degrees above the horizontal, from
+    the middle of the cabin; taper: how much shorter the edge at a1 is, at each end."""
+    n, y0 = 8, cabin.axis_y((z0 + z1) / 2)
+    rows = []
+    for i in range(n + 1):
+        a = math.radians(a0 + (a1 - a0) * i / n)
+        d = Vector((s * math.cos(a), math.sin(a), 0))
+        near = min(H.ray((0, y0, z), d, shell=True)[1] for z in (z0, (z0 + z1) / 2, z1)) - off
+        e = taper * i / n
+        rows.append([Vector((0, y0, z)) + d * near for z in (z0 + e, z1 - e)] + [d])
+    bm = bmesh.new()
+    grid = [[bm.verts.new(K.B(p + d * q)) for p in (p0, p1) for q in (0, t)] for p0, p1, d in rows]
+    for g, h in zip(grid, grid[1:]):
+        for i, j in ((0, 2), (2, 3), (3, 1), (1, 0)):
+            bm.faces.new((g[i], g[j], h[j], h[i]))
+    for g in (grid[0], grid[-1]):
+        bm.faces.new((g[0], g[2], g[3], g[1]))
+    K.add(name, bm, "olive_drab", smooth_angle=25)
+    for i in (1, n - 1):
+        p0, p1, d = rows[i]
+        for q in (0.06, 0.36, 0.64, 0.94):
+            p = p0.lerp(p1, q)
+            K.lathe(name + "_bolt", [(-0.0055, 0.0), (-0.005, 0.0085), (0.0, 0.0085)], tuple(p), tuple(d), "olive_drab", seg=6)
+            far = H.ray(p + d * (t + 0.001), d, shell=True)[1]
+            K.lathe(name + "_spacer", [(t, 0.013), (t + far, 0.013)], tuple(p), tuple(d), "rubber", seg=8)
+    p0, p1, d = rows[n // 2]
+    up = Vector((-s * d.y, abs(d.x), 0))
+    K.face(name + "_text", "armor", tuple(p0.lerp(p1, 0.5)), tuple(up.cross(-d)), tuple(up), width=0.150, sheet="marks", lift=0.0045)
+
+
+def aerial_reel(at):
+    """The trailing aerial's reel: the drum, its motor, and the tube the wire ran out through."""
+    x, y, z = at
+    K.lathe("reel_drum", [(-0.040, 0.0), (-0.040, 0.098), (-0.034, 0.098), (-0.034, 0.066), (0.034, 0.066), (0.034, 0.098), (0.040, 0.098), (0.040, 0.0)], at, "x", "bare", seg=28)
+    K.lathe("reel_wire", [(-0.033, 0.080), (0.033, 0.080)], at, "x", "copper", seg=28, caps=False)
+    K.lathe("reel_motor", [(0.040, 0.0), (0.040, 0.046), (0.100, 0.046), (0.108, 0.036), (0.108, 0.0)], at, "x", "black", seg=18)
+    K.box("reel_frame", (x + 0.036, y - 0.110, z - 0.055), (x + 0.044, y + 0.110, z + 0.055), "bronze_green", bevel=0.002)
+    for h in (-0.095, 0.095):
+        to_wall("reel_bracket", (x + 0.042, y + h, z), "-x", 0.030, 0.010, "bronze_green")
+    foot, n = against((x - 0.020, y, z + 0.090), (0, -1, 0), 0.001)
+    K.tube("reel_tube", [(x - 0.004, y - 0.020, z + 0.082), tuple(foot + n * 0.004)], 0.0125, "bare", seg=10)
+    K.lathe("reel_flange", [(0, 0.030), (0.005, 0.030), (0.008, 0.016)], tuple(foot), tuple(n), "bare", seg=14)
+
+
+def saddle(y):
+    """A broad bicycle-type saddle: leathercloth over padding on a steel pan. y: under the pan."""
+    n, m, front, long = 26, 22, 10.050, 0.320
+
+    def ease(a, b, t):
+        t = min(1.0, max(0.0, (t - a) / (b - a)))
+        return t * t * (3 - 2 * t)
+
+    def half(t):                                        # half its width, from the nose to the back
+        end = max(0.0, (0.14 - t) / 0.14, (t - 0.80) / 0.20)
+        return (0.036 + 0.106 * ease(0.16, 0.80, t)) * math.sqrt(1 - 0.94 * end ** 2.4)
+    bm, rows = bmesh.new(), []
+    for i in range(n + 1):
+        t = 0.5 - 0.5 * math.cos(math.pi * i / n)
+        w, seat = half(t), ease(0.25, 0.75, t)
+        top = (0.050 + 0.012 * ease(0.70, 0.98, t) + 0.008 * (1 - ease(0.0, 0.30, t))) * (1 - 0.45 * max(0.0, (0.10 - t) / 0.10, (t - 0.93) / 0.07) ** 2)
+        row = []
+        for j in range(m + 1):
+            u = math.sin(math.radians(-90 + 180 * j / m))
+            dip = 0.008 * seat * (1 - ease(0.88, 1.0, t)) * math.exp(-(w * u / 0.050) ** 2)
+            row.append(bm.verts.new(K.B((w * u, y + top * max(0.0, 1 - abs(u) ** 2.8) ** 0.5 - dip, front - long * t))))
+        rows.append(row)
+    for p, q in zip(rows, rows[1:]):
+        for j in range(m):
+            bm.faces.new((p[j], p[j + 1], q[j + 1], q[j]))
+    bm.faces.new(rows[0])
+    bm.faces.new(rows[-1][::-1])
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    K.add("saddle", bm, "cushion", smooth_angle=80)
+    T = [0.02 + 0.96 * i / 20 for i in range(21)]
+    edge = [(half(t), front - long * t) for t in T] + [(-half(t), front - long * t) for t in reversed(T)]
+    K.prism("saddle_pan", [(x * 0.97, z) for x, z in edge], "y", y - 0.004, y + 0.002, "steel")
+    K.tube("saddle_piping", [(x, y + 0.002, z) for x, z in edge], 0.0032, "cushion", seg=6, closed=True)
+    for s in (-1, 1):
+        K.tube("saddle_spring", [(s * 0.075 + 0.017 * math.cos(a), y - 0.006 - 0.0042 * a / math.tau * 2.2, 9.795 + 0.017 * math.sin(a)) for a in (math.tau * i / 12 for i in range(61))], 0.0030, "steel", seg=5)
+        K.tube("saddle_rail", K.bend([(s * 0.075, y - 0.052, 9.795), (s * 0.030, y - 0.052, 9.840), (s * 0.018, y - 0.040, 9.900), (s * 0.012, y - 0.006, 10.010)], 0.03, 4), 0.0050, "steel", seg=6)
+        K.strap("saddle_belt", [(Vector((s * x, yy, z)), Vector((s, 0.25, 0)).normalized()) for x, yy, z in ((0.118, y - 0.004, 9.775), (0.150, y - 0.024, 9.775), (0.158, y - 0.100, 9.780), (0.154, y - 0.175, 9.790))], 0.044, "webbing")
+        K.box("saddle_buckle", (s * 0.156 - 0.003, y - 0.215, 9.765), (s * 0.156 + 0.003, y - 0.172, 9.815), "steel", bevel=0.001)
+    K.box("saddle_clamp", (-0.034, y - 0.058, 9.862), (0.034, y - 0.034, 9.918), "steel", bevel=0.003)
+
+
+def rear_armour():
+    """The tail gunner's armour, by figure 163 of the parts book: three plates one above another,
+    narrow where they pass between the two guns. They stand just clear of the guns' full swing."""
+    z, t = 10.232, 0.0065
+    fl = H.skin_y(0.0, z, False)
+    low, mid, top = fl + 0.018, 0.045, 0.205
+
+    def plate(name, outline, a, b):
+        K.prism(name, outline + [(-x, yy) for x, yy in reversed(outline)], "z", a, b, "olive_drab", bevel=0.0012)
+
+    def bolts(at, a):
+        for x, yy in at:
+            for s in (-1, 1):
+                K.lathe("rear_bolt", [(-0.0050, 0.0), (-0.0045, 0.0080), (0.0, 0.0080)], (s * x, yy, a), "z", "olive_drab", seg=6)
+    plate("rear_plate_low", [(0.128, low), (0.150, low + 0.010), (0.158, low + 0.032), (0.158, low + 0.095), (0.100, mid - 0.004)], z, z + t)
+    plate("rear_plate_mid", [(0.098, mid), (0.106, mid + 0.046), (0.176, mid + 0.082), (0.182, top - 0.012), (0.174, top)], z, z + t)
+    bolts([(0.132, low + 0.024), (0.132, low + 0.092), (0.070, mid - 0.022), (0.036, mid - 0.022)], z)
+    bolts([(0.070, mid + 0.022), (0.036, mid + 0.022), (0.150, top - 0.022), (0.090, top - 0.022), (0.030, top - 0.022)], z)
+    # hinges between the lower two, an angle under the top one, which leans away from him
+    for s in (-1, 1):
+        K.box("rear_hinge", (s * 0.053 - 0.030, mid - 0.034, z - 0.0028), (s * 0.053 + 0.030, mid + 0.034, z), "steel", bevel=0.0008)
+        K.tube("rear_hinge_pin", [(s * 0.053 - 0.030, mid - 0.002, z - 0.004), (s * 0.053 + 0.030, mid - 0.002, z - 0.004)], 0.0036, "steel", seg=8)
+    K.box("rear_angle", (-0.172, top - 0.004, z + t), (0.172, top, z + t + 0.024), "olive_drab", bevel=0.0008)
+    turn = ("x", 20, (0, top, z))
+    K.box("rear_plate_top", (-0.176, top + 0.002, z), (0.176, top + 0.086, z + t), "olive_drab", bevel=0.0012, turn=turn)
+    # feet on the floor, and a stay to the wall on each side
+    for s in (-1, 1):
+        K.box("rear_foot", (s * 0.105 - 0.020, fl, z - 0.004), (s * 0.105 + 0.020, low + 0.030, z), "bronze_green", bevel=0.001)
+        K.box("rear_foot", (s * 0.105 - 0.020, fl, z - 0.030), (s * 0.105 + 0.020, fl + 0.005, z), "bronze_green", bevel=0.001)
+        far, n = against((s * 0.150, 0.135, z + 0.014), (s, 0, 0), 0.001)
+        K.tube("rear_stay", [(s * 0.158, 0.150, z + 0.011), tuple(far)], 0.0060, "steel", seg=8)
+        K.lathe("rear_stay_foot", [(0, 0.017), (0.003, 0.017), (0.005, 0.009)], tuple(far), tuple(n), "steel", seg=12)
+    K.face("rear_text", "armor", (0, (mid + 0.082 + top) / 2 - 0.004, z), (-1, 0, 0), (0, 1, 0), width=0.110, sheet="marks", lift=0.0006)
+
+
+def ball_guard():
+    """The curved sheet that stands behind the ball turret in a wartime photograph of a G's waist,
+    with its placard. The real one goes all the way across. Ours stops short on the right, to leave
+    the walkway clear."""
+    zt, r, top, thick = -0.165, 0.660, -0.655, 0.0025
+    turns = [math.radians(-104 + 86 * i / 24) for i in range(25)]
+    bm, rows, rim = bmesh.new(), [], []
+    for a in turns:
+        d = Vector((math.sin(a), 0, math.cos(a)))
+        foot = max(H.skin_y(d.x * r, zt + d.z * r, False), -1.055) + 0.003
+        rows.append([bm.verts.new(K.B(Vector((0, yy, zt)) + d * q)) for yy, q in ((foot, r), (top, r), (top, r + thick), (foot, r + thick))])
+        rim.append(tuple(Vector((0, top, zt)) + d * (r + thick / 2)))
+    for p, q in zip(rows, rows[1:]):
+        for i in range(4):
+            bm.faces.new((p[i], q[i], q[(i + 1) % 4], p[(i + 1) % 4]))
+    bm.faces.new(rows[0])
+    bm.faces.new(rows[-1][::-1])
+    K.add("ball_guard", bm, "alu_plain", smooth_angle=40)
+    K.tube("ball_guard_rim", rim, 0.0050, "bare", seg=8)
+    end = turns[-1]
+    d = Vector((math.sin(end), 0, math.cos(end)))
+    K.tube("ball_guard_post", [tuple(Vector((0, yy, zt)) + d * (r + thick / 2)) for yy in (-1.050, top)], 0.0070, "bare", seg=8)
+    K.wrap("floor_sign", "turret_floor", (0, -0.800, zt), (0, 1, 0), "axis", r + thick + 0.0008, 0.038, (-0.55, 0, 1), sheet="equip")
+    for a in (-88, -68, -46, -24):                        # feet, screwed to the floor
+        d = Vector((math.sin(math.radians(a)), 0, math.cos(math.radians(a))))
+        foot = max(H.skin_y(d.x * r, zt + d.z * r, False), -1.055)
+        K.lathe("ball_guard_bolt", [(0, 0.0070), (0.004, 0.0060), (0.005, 0.0)], tuple(Vector((0, foot + 0.030, zt)) + d * (r + thick)), tuple(d), "steel", seg=8)
+    for a0, a1 in ((-88, -62), (-62, -40), (-40, -18)):
+        P = [Vector((math.sin(math.radians(a)), 0, math.cos(math.radians(a)))) * r for a in (a0, (a0 + a1) / 2, a1)]
+        S.solid("ball_guard", (min(p.x for p in P) - 0.01, -1.06, zt + min(p.z for p in P) - 0.01), (max(p.x for p in P) + 0.01, top, zt + max(p.z for p in P) + 0.01))
+
+
 def waist():
     ball_hanger()
+    ball_guard()
     z6 = -0.803
-    # Aft face of station 6: transmitter dynamotor on its shelf, and the wall fuse box
-    K.box("dyn_shelf", (0.40, -0.52, z6), (0.80, -0.505, z6 + 0.24), "bare", bevel=0.002)
-    K.lathe("dynamotor", [(-0.15, 0.0), (-0.15, 0.060), (-0.13, 0.075), (0.13, 0.075), (0.15, 0.060), (0.15, 0.0)], (0.60, -0.42, z6 + 0.12), "x", "black", seg=20)
-    K.box("dyn_base", (0.46, -0.505, z6 + 0.05), (0.74, -0.475, z6 + 0.19), "crinkle", bevel=0.003)
-    unit("waist_fuses", "fusebox", (-0.62, 0.05, z6 + 0.06), "+z", 0.055, m="bare", h=0.28, fix=True)
+    # Aft face of station 6. On the aircraft's left the liaison set's dynamotor, with the IFF set
+    # on the shelf over it; on the right the fuse box and a first aid kit
+    for y, d in ((-0.520, 0.24), (-0.270, 0.27)):
+        K.box("dyn_shelf", (-0.800, y, z6), (-0.400, y + 0.013, z6 + d), "bare", bevel=0.002)
+        for x in (-0.785, -0.415):
+            K.tube("shelf_strut", [(x, y + 0.002, z6 + d - 0.02), (x, y - 0.150, z6 + 0.004)], 0.0075, "bare", seg=6)
+    K.lathe("dynamotor", [(-0.150, 0.0), (-0.150, 0.060), (-0.130, 0.075), (0.130, 0.075), (0.150, 0.060), (0.150, 0.0)], (-0.600, -0.402, z6 + 0.120), "x", "black", seg=22)
+    K.box("dyn_base", (-0.740, -0.508, z6 + 0.050), (-0.460, -0.462, z6 + 0.190), "crinkle", bevel=0.003)
+    sign_at = (-0.600, -0.485, z6 + 0.190)
+    K.face("dyn_plate", "dynamotor", sign_at, (1, 0, 0), (0, 1, 0), width=0.092, sheet="stores", lift=0.001)
+    unit("iff_set", "iff_set", (-0.600, -0.257 + 0.0955, z6 + 0.260), "+z", 0.250, w=0.330, sheet="stores")
+    for q in (-1, 1):
+        K.tube("iff_handle", K.bend([(-0.600 + q * 0.140, -0.115, z6 + 0.260), (-0.600 + q * 0.140, -0.115, z6 + 0.290), (-0.600 + q * 0.140, -0.210, z6 + 0.290), (-0.600 + q * 0.140, -0.210, z6 + 0.260)], 0.014, 3), 0.0050, "bare", seg=8)
+    unit("waist_fuses", "fusebox", (0.620, 0.050, z6 + 0.060), "+z", 0.055, m="bare", h=0.28, fix=True)
+    first_aid("waist", (0.500, 0.310, z6 + 0.051), (0, 0, 1))
 
     for s, f in ((-1, "+x"), (1, "-x")):
         # Wooden box on the wall ahead of each gun, high up, on a bracket that stops it swaying
@@ -852,20 +1372,43 @@ def waist():
         K.lathe("mount_socket", [(0, 0.030), (0.004, 0.034), (0.070, 0.034), (0.072, 0.0195)], (s * 0.92, -0.125, 2.68), "y", "steel", seg=18)
         # oxygen, interphone, heated-suit box aft of the window
         w = H.wall_min(3.42, 3.70, -0.15, 0.22, s)
-        oxygen_station(s * (w - 0.065), 0.14, 3.46 if s > 0 else 3.46, f)
+        oxygen_station(s * (w - 0.065), 0.14, 3.46, f)
+        at, n = against((0, 0.150, 3.735), (s, 0, 0), 0.030)
+        wall_plate("oxygen_card", at, n, w=0.100)
+        # armour above and below the window
+        armour_sheet("armour_low", s, -8, -37, 2.10, 3.27, 0.10)
+        armour_sheet("armour_high", s, 63, 78, 2.22, 3.15, 0.08)
 
-    # spare oxygen bottles low on the left wall, extinguisher-free: the G carried none back here
+    # two of the fixed oxygen bottles, low on the left wall
     r, L = 0.128, 0.56
     spots = [(H.nestle(0.92, L, y, r, -1, 0.012), y) for y in (-0.72, -0.44)]
     for i, (x, y) in enumerate(spots):
         bottle(f"o2_waist_{i}", (-x, y, 0.92), "z", r, L, face=(1, 0.35, 0))
     S.solid("o2_waist", (-1.05, -1.06, 0.64), (-(min(x for x, _ in spots) - r - 0.01), -0.30, 1.20))
-    # yellow bag of the emergency transmitter, near the ball turret
-    w = H.wall_min(0.62, 0.98, H.floor_at(0.8), -0.60, 1)
-    K.box("gibson_girl", (w - 0.27, H.floor_at(0.8) + 0.005, 0.62), (w - 0.03, H.floor_at(0.8) + 0.33, 0.98), "cushion_yellow", bevel=0.055, grain="y", soft=True)
-    for z in (0.72, 0.88):
-        K.box("gibson_strap", (w - 0.273, H.floor_at(0.8) + 0.002, z - 0.013), (w - 0.029, H.floor_at(0.8) + 0.332, z + 0.013), "webbing", bevel=0)
-    S.solid("gibson_girl", (w - 0.27, -1.06, 0.62), (w, H.floor_at(0.8) + 0.33, 0.98))
+    # emergency transmitter in its yellow bag, strapped to the right wall aft of station 6
+    fy = H.floor_at(0.80)
+    w = H.wall_min(0.65, 0.95, fy + 0.01, fy + 0.42, 1)
+    items.place("radio578", "waist", (w - 0.125, fy + 0.2300, 0.800), (-1, 0, 0))
+    for z in (0.655, 0.945):
+        to_wall("gibson_anchor", (w - 0.012, fy + 0.170, z), "-x", 0.012, 0.018, "steel")
+    S.solid("radio578", (w - 0.24, fy - 0.02, 0.645), (w, fy + 0.45, 0.955))
+    # walk-around bottles: two on the left and one on the right
+    hang("o2", "waist_left_1", -0.090, "+x", z=1.270)
+    hang("o2", "waist_left_2", -0.060, "+x", z=4.020)
+    hang("o2", "waist_right", -0.090, "-x", z=1.200)
+    recharge(0.040, "+x", z=1.090)
+    recharge(-0.020, "+x", z=4.180)
+    recharge(0.040, "-x", z=1.035)
+    # the trailing aerial's reel, low on the right behind the gun
+    w = H.wall_min(3.60, 3.86, -0.58, -0.36, 1)
+    aerial_reel((w - 0.125, -0.470, 3.740))
+    # parachute packs for the two gunners and the man in the ball, and a box of spare rounds
+    for s, z, who in ((-1, 2.020, "waist_left"), (1, 2.020, "waist_right"), (-1, 1.330, "ball")):
+        items.place("chute", who, (s * 0.450, H.floor_at(z) + 0.068, z), (0, 1, 0), (-s, 0, 0))
+    z = 3.700
+    w = H.wall_min(z - 0.26, z + 0.26, H.floor_at(z) + 0.01, H.floor_at(z) + 0.30, -1)
+    items.place("ammo", "waist", (-min(w - 0.130, 0.520), H.floor_at(z) + 0.1512, z), (1, 0, 0))
+    S.solid("ammo_box", (-min(w - 0.130, 0.520) - 0.12, H.floor_at(z), z - 0.27), (-min(w - 0.130, 0.520) + 0.12, H.floor_at(z) + 0.30, z + 0.27))
 
     # the conduit on the right ends in a box ahead of the door
     x, y = H.wall(4.36, -0.245, 1), -0.245
@@ -874,9 +1417,9 @@ def waist():
     xh = H.wall(4.75, -0.16, 1)
     K.box("door_lock", (xh - 0.035, -0.20, 4.70), (xh - 0.004, -0.12, 4.80), "black", bevel=0.004)
     lever("door_handle", (xh - 0.03, -0.16, 4.75), (xh - 0.045, -0.16, 4.90), 0.012, knob="red", r=0.007)
-    # flare pistol case and thermos on the left, small things a crew leaves about
-    w = H.wall_min(4.30, 4.56, -0.30, -0.10, -1)
-    K.box("flare_box", (-w + 0.02, -0.30, 4.30), (-w + 0.14, -0.12, 4.56), "canvas_od", bevel=0.014)
+    at, n = against((0, 0.120, 4.330), (1, 0, 0), 0.030)
+    wall_plate("door_release", at, n, w=0.110, m="red")
+    hang("ctc", "waist", 0.000, "-x", z=5.420)              # "aft of the main entrance door"
 
 
 # --- tail --------------------------------------------------------------------------------------------------
@@ -895,10 +1438,19 @@ def tail():
         xc = (lo[0] + hi[0]) / 2
         S.chute("tail" + ("L" if s < 0 else "R"), (xc, y1 + 0.018, 9.28), (-s * 0.20, 0.55, 0.80), (0, 0, 0),
                 via=[(s * 0.372, 0.215, 9.62), (s * 0.40, 0.08, 10.20)])
-        K.box("knee_pad", (s * 0.17 - 0.075, fl, 10.02), (s * 0.17 + 0.075, fl + 0.055, 10.34), "cushion", bevel=0.018, soft=True)
+        K.box("knee_pad", (s * 0.17 - 0.075, fl, 9.90), (s * 0.17 + 0.075, fl + 0.055, 10.19), "cushion", bevel=0.018, soft=True)
         w = H.wall_min(9.55, 9.75, 0.29, 0.41, s)      # above the chute
         unit("tail_reg", "oxygen" if s < 0 else "jackbox", (s * (w - 0.055), 0.35, 9.62), f, 0.045, w=0.11, fix=True)
-    # bicycle-type saddle, and the armour he sat behind
-    K.lathe("saddle_post", [(0, 0.05), (0.012, 0.05), (0.02, 0.020), (0.23, 0.020)], (0, fl, 9.90), "y", "steel", seg=14)
-    K.prism("saddle", [(-0.04, 10.04), (0.04, 10.04), (0.065, 9.92), (0.135, 9.80), (0.115, 9.74), (-0.115, 9.74), (-0.135, 9.80), (-0.065, 9.92)], "y", fl + 0.225, fl + 0.285, "cushion", bevel=0.012)
+    # bicycle-type saddle on its springs, with a lap belt
+    K.lathe("saddle_post", [(0, 0.05), (0.012, 0.05), (0.02, 0.020), (0.19, 0.020), (0.195, 0.014), (0.215, 0.014)], (0, fl, 9.89), "y", "steel", seg=18)
+    saddle(fl + 0.232)
     S.solid("saddle", (-0.13, fl, 9.74), (0.13, fl + 0.285, 10.04))
+    rear_armour()
+    # a walk-around bottle, a first aid kit and his parachute, on the way in to his seat
+    hang("o2", "tail", 0.050, "+x", z=8.200)
+    recharge(0.110, "+x", z=8.380)
+    at, n = against((0, 0.200, 8.200), (1, 0, 0), 0.051)
+    first_aid("tail", at, n)
+    w = H.wall_min(7.82, 8.26, fl + 0.02, fl + 0.22, 1)
+    items.place("chute", "tail", (w - 0.075, fl + 0.128, 8.040), (-1, 0.10, 0))
+    alarm_bell(*against((0, 0.440, 9.350), (1, 0, 0), 0.002))

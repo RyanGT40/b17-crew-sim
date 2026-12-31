@@ -50,14 +50,6 @@ static func _swap(m: BaseMaterial3D) -> Material:
 		out.set_shader_parameter("marks", load(TEX + "glass.jpg"))
 	elif name.contains("texture") or name == "hull":
 		_skin(out, m.albedo_texture, true)
-	elif name.contains("seat"):    # the pilots' seats, painted like the rest of the flight deck
-		out.shader = CABIN
-		out.set_shader_parameter("tint", Color8(84, 92, 68))
-		out.set_shader_parameter("sheet", load(TEX + "paint.jpg"))
-		out.set_shader_parameter("relief", load(TEX + "paint_n.jpg"))
-		out.set_shader_parameter("orm", load(TEX + "paint_orm.jpg"))
-		out.set_shader_parameter("metal", 1.0)
-		out.set_shader_parameter("rough", 1.0)
 	else:
 		var decal = name == "marks"
 		var holes = not decal and m.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
@@ -73,8 +65,11 @@ static func _swap(m: BaseMaterial3D) -> Material:
 			out.set_shader_parameter("orm", m.roughness_texture)
 		out.set_shader_parameter("metal", m.metallic)
 		out.set_shader_parameter("rough", m.roughness)
-		if name == "alu":
+		if name.begins_with("alu"):
 			out.set_shader_parameter("sheets", 0.09)
+			out.set_shader_parameter("joints", 1.0 if name == "alu" else 0.0)
+		if m.albedo_texture and m.albedo_texture.resource_path.get_file() in ["paint.jpg", "crinkle.jpg"]:
+			out.set_shader_parameter("painted", 1.0)
 		if m.emission_enabled:
 			out.set_shader_parameter("glow", m.emission)
 	return out

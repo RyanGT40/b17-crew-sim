@@ -43,6 +43,12 @@ func _initialize() -> void:
 		problems.append("navigator intersects aisle or chart table")
 	main.remove_avatar(42)
 	main.owners[main.NAV] = 0
+	# Crewmates see a whole person at every station but the ball, where he's curled up out of sight.
+	for i in main.STATIONS.size():
+		main.update_avatar(43, [i, 0, 0, 0, 0, 0, "Crewmate"])
+		if main.avatars[43].body.visible == (main.STATIONS[i].name == "Ball turret"):
+			problems.append("a crewmate at %s is drawn wrongly" % main.STATIONS[i].name)
+	main.remove_avatar(43)
 	for i in main.STATIONS.size():
 		await _station(i)
 	for p in problems:

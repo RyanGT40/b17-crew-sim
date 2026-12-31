@@ -18,7 +18,10 @@ Changes: `models/b17/b17_parts.gltf` is a modified copy, made by
 - removes the guns, the ball turret, and the glass of the waist windows and radio hatch
 - reworks the cabin: doorways through the bulkheads, a lower radio room floor, new finishes
 - opens or closes the skin where guns come through: closed cheek windows, slots in the top
-  turret, a well for the ball turret, a finished radio hatch, a canvas-covered tail opening
+  turret and an opening below its dome, a well for the ball turret, a finished radio hatch, a
+  canvas-covered tail opening
+- moves the bulkheads at each end of the bomb bay 0.30 m aft, and repaints the pilots' seats and
+  the control stand
 - trims parts of the tailplane and wing roots that reached into the cabin, and moves the aerial
 - adds an astrodome, and a well and a supporting arm for the tail wheel
 - recuts the two windows over the pilots, and adds their frames, seals and curtains
@@ -35,10 +38,25 @@ anti-glare panel on the nose. The original files are in `models/b17/` (`scene.gl
 ## Guns, cabin and added textures
 
 `models/guns/`, `models/interior/` and `models/textures/` are made for this project by the
-scripts in `tools/blender/`. The textures are generated from noise and simple shapes, and the
-lettering is drawn stroke by stroke in code. They contain no third-party assets or fonts.
-Published drawings and descriptions were used as reference for sizes, layout and wording;
-[AGENTS.md](AGENTS.md) lists them.
+scripts in `tools/blender/`. The models contain no third-party parts. The lettering is drawn stroke
+by stroke in code, without fonts. Published drawings, manuals and photographs were used as reference
+for sizes, layout and wording; [AGENTS.md](AGENTS.md) and [the interior guide](docs/interior.md)
+list them.
+
+Most of the textures are generated from noise and simple shapes. The grain of some surfaces comes
+from photographs of real materials, all released under
+[CC0](https://creativecommons.org/publicdomain/zero/1.0/):
+
+- Plywood: [Plywood](https://polyhaven.com/a/plywood) from Poly Haven
+- Seat covers, duck and rubber: [Leather 026](https://ambientcg.com/view?id=Leather026),
+  [Fabric 066](https://ambientcg.com/view?id=Fabric066) and
+  [Rubber 004](https://ambientcg.com/view?id=Rubber004) from ambientCG
+- Marks on bare metal: [Metal 055 A](https://ambientcg.com/view?id=Metal055A),
+  [Fingerprints 002](https://ambientcg.com/view?id=Fingerprints002), and Scratches
+  [003](https://ambientcg.com/view?id=Scratches003) and
+  [005](https://ambientcg.com/view?id=Scratches005) from ambientCG
+
+[`tools/blender/scans/`](tools/blender/scans/README.md) has the copies used.
 
 For the cockpit, the [B-17G panel diagram and key](http://ships.bouwman.com/B17/MainPanel.html)
 guided the layout. The [Pilot Training Manual for the B-17 Flying Fortress](https://archive.org/details/50-13)

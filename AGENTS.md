@@ -69,9 +69,13 @@ Working:
 - The B-17G model, with spinning propellers. Its own guns were about two thirds of real size,
   so full-size .50-calibre AN/M2s replace them (`models/guns/`), fed by ammunition chutes that
   follow them as they aim. The skin is opened, slotted or closed up where each gun comes through
-- A detailed cabin (`models/interior/`): frames and stringers, doorways through the bulkheads,
-  textured and stencilled equipment in every compartment, and a bomb bay whose 8 bombs
-  disappear as the load is dropped
+- [A detailed cabin](docs/interior.md) (`models/interior/`): frames and stringers, doorways through
+  the bulkheads, equipment chosen by this aircraft's serial number from the wartime parts book, and a
+  bomb bay whose 8 bombs disappear as the load is dropped
+- A top turret with a clear dome. Below it the whole turret turns with the guns, and the way aft goes
+  over its platform
+- 37 loose things in the cabin (first aid kits, oxygen bottles, extinguishers, hand cranks), each a
+  node of its own, listed by `items.gd`. Nobody can pick them up yet
 - Parts the original model left out: the navigator's astrodome, the bombardier's flat aiming
   pane, and the tail wheel's arm and well. The well's housing stands in the rear waist, and the
   walkway climbs over it
@@ -92,12 +96,16 @@ Not done, or weak:
 - **The radio can send one long dash, not words.** Outside the mission the traffic is a fixed
   schedule of made-up stations, and nobody answers
 - **Nothing to bomb** but sea and islands
+- **The cabin's loose things do nothing yet.** `items.gd` can say which one a player is looking at.
+  There is no prompt, hand or message for them
+- **The bomb bay is 1.5 m long and the radio room 3.1 m.** Hangar Thirteen's station chart makes them
+  about 2.9 and 1.9. Moving station 5 means planning both rooms again
 - **Drawing cost on weak graphics.** At 1280x720 a Radeon RX 9070 XT needs less than 0.8 ms of
-  GPU time for each of five test views. The integrated graphics of a Ryzen 7 9800X3D needs 20 to
-  23 ms inside the aircraft, against 12 to 14 for `b87ecd2`, so it can't hold 60 frames a second
-  there. The storm adds 0.6 to 1.8 ms to that. The README has the tables
+  GPU time for each of five test views. The integrated graphics of a Ryzen 7 9800X3D needs 18 to
+  21 ms inside the aircraft, against 12 to 14 for `b87ecd2`, so it can't hold 60 frames a second
+  there. The storm adds 0.5 to 1.9 ms to that. The README has the tables
 - No packaged build or GitHub release
-- No CI. Eighteen scripted checks report a pass or failure. Someone has to look at the tour pictures
+- No CI. Nineteen scripted checks report a pass or failure. Someone has to look at the tour pictures
 - The outer markings are low resolution: they are the original model's own sheet
 - No crew figures at unmanned stations
 - No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle
@@ -141,6 +149,10 @@ Not done, or weak:
     support, and thrust and drag refitted to the wartime chart
 17. The runway no longer shakes or shimmers, every control has a label, and the first mission:
     moving weather, airfield lights, stations that answer, and a dinghy to find
+18. Interior pass: the skin that ran across the inside of the top turret's dome is gone, the turret
+    turns as one piece, equipment follows the parts book, loose things are separate objects, and
+    surfaces start from CC0 photographs. Both bomb bay bulkheads moved 0.30 m aft to make room for
+    the turret
 
 ## Next steps
 
@@ -155,15 +167,19 @@ Suggested order. Ask Ryan before starting something large.
    radio and celestial fixes.
 3. **More missions.** Ryan wants several on different maps, some starting on the runway and some in
    cruise. Something to bomb, with results the crew can see.
-4. **Try a real flight stick,** and add cockpit switches for the ground controls and wipers.
-5. **Bring the drawing cost down** for integrated graphics.
-6. **Windows build on the Releases page**, so people can play without installing Godot.
+4. **Let the crew pick things up.** Ryan's example is a first aid kit used to heal another player.
+   That needs wounds first. [The guide](docs/interior.md#making-the-loose-things-work) lists what's
+   there to build on.
+5. **Try a real flight stick,** and add cockpit switches for the ground controls and wipers.
+6. **Bring the drawing cost down** for integrated graphics. 4x MSAA is 3 to 4 ms of it inside the
+   aircraft.
+7. **Windows build on the Releases page**, so people can play without installing Godot.
    Needs Godot's export templates.
-7. **Test multiplayer on two real computers**, first on a home network.
-8. **Crew figures at unmanned stations.**
-9. **Internet play without port forwarding**, through a relay or Steam networking.
-10. **Sound, fighter AI and a deeper damage model** (fires, control surfaces, repairs).
-11. **Radio stage 2:** transmitting, position reports and radio silence. See the
+8. **Test multiplayer on two real computers**, first on a home network.
+9. **Crew figures at unmanned stations.**
+10. **Internet play without port forwarding**, through a relay or Steam networking.
+11. **Sound, fighter AI and a deeper damage model** (fires, control surfaces, repairs).
+12. **Radio stage 2:** transmitting, position reports and radio silence. See the
     [later stages](docs/radio.md#later-stages).
 
 Open decision for Ryan: whether to buy a better aircraft model. Two were shortlisted on
@@ -204,6 +220,10 @@ godot --headless --path . --quit-after 90
 # Walk the whole aircraft, get in and out of every station, and try to take ones that are out
 # of reach. No display
 godot --headless --path . -s res://tools/walk_check.gd
+
+# Is anything of the hull left inside the top turret's dome, and can every loose item in the cabin be
+# looked at and reached? No display
+godot --headless --path . -s res://tools/items_check.gd
 
 # Flight: cruise, drag, turns, stall, a lost engine, prediction replay, and a remote pilot's
 # late inputs. No display
@@ -278,6 +298,10 @@ godot --path . -- --tour=lagclient --join=127.0.0.1 --lag=100
 # GPU time for five fixed views, then three more in fine weather and in the storm
 godot --path . --disable-vsync --resolution 1280x720 --audio-driver Dummy -s res://tools/render_check.gd
 
+# Pictures of the cabin and top turret from fixed places, for comparing two builds. Needs a display.
+# Saves to _shots/cabin/, or to a folder given first. Name some views to take only those
+godot --path . --resolution 1280x720 --disable-vsync -s res://tools/cabin_views.gd
+
 # Where did the guns and propellers end up?
 godot --headless --path . -s res://tools/probe.gd
 
@@ -320,14 +344,20 @@ godot --headless --path . --import
 | `build_guns.py` | Guns, chute links, ball turret |
 | `hull.py` | The cabin as the builder sees it: rays against the walls, the walking route |
 | `props.py` | Equipment, compartment by compartment |
+| `turret.py` | The top turret below its dome |
+| `items.py` | Loose things: each kind is modelled once and hung where `props.py` says |
+| `stores.py` | Painted faces for those and for small equipment. The sheet packs itself, so a new face is one new entry |
+| `shade.py` | Shade in corners and wear on edges, stored in the interior's vertex colours |
+| `scans/` | CC0 photographs of real surfaces, which `textures.py` works from |
 
 `build_interior.py` checks its own output and stops with a list of problems when a check fails
 (`ANYWAY=1` writes the file regardless, for a look). It requires that nothing reaches more than
 12 mm through the cabin wall, that every part is attached to something, that the way through
 (`LANE`) stays clear of solid props, that every station can be reached and left without landing
 inside something, and that the player's eye passes through nothing on the way, in either
-direction. Add new equipment to `props.py`, with `S.solid(...)` if the player could walk into
-it.
+direction. The top turret has to turn all the way round without touching anything, and every loose
+item has to be seen and reached from the way through. Add new equipment to `props.py`, with
+`S.solid(...)` if the player could walk into it.
 `hull_profile.py` prints the hull's cross-section along the fuselage.
 
 ### Sources
@@ -336,7 +366,10 @@ it.
 - **Ammunition boxes, chutes, placards and the radio room's ring mount:** drawings and articles
   by the Hangar Thirteen Foundation (hangarthirteen.org).
 - **Equipment and finishes:** the same foundation's survey of B-17G interiors, and the Haynes
-  B-17 manual.
+  B-17 manual. [The interior guide](docs/interior.md#what-its-based-on) says what came from the
+  parts book (AN 01-20EG-4), the Sperry turret handbook (AN 11-45C-5) and wartime photographs. The
+  parts book prints a code beside each part for the serial numbers it was fitted to. Look up
+  42-97385 before adding anything.
 - **Check lists on the seat armour:** the approved B-17F and G list, revised 1 March 1944.
 - **Pilots' panel:** a B-17G panel diagram and key (ships.bouwman.com/B17/MainPanel.html) and the
   wartime *Pilot Training Manual for the B-17 Flying Fortress* (archive.org/details/50-13). The
@@ -394,7 +427,8 @@ are visual. Four of the README's pictures are its stops `11_side`, `02_cockpit`,
 `mission_static` from the same run. The navigator guide uses `nav_plotter` and `nav_landfall` from
 `navigator_check.gd`, and the radio guide uses `radio_desk` and `radio_hatch` from
 `radio_check.gd`. The flying guide's `lined-up.png` is `field_chase_ground` from
-`airfield_check.gd`, and its `gamepad.png` is `pad_air` from `pad_check.gd`.
+`airfield_check.gd`, and its `gamepad.png` is `pad_air` from `pad_check.gd`. The interior guide uses
+`waist_fwd`, `dome_out` and `oxygen` from `cabin_views.gd`.
 
 After touching `net.gd`, `combat.gd`, `bomber.gd`, `weather.gd` or the stations, run all five
 co-op checks, the landing in the storm and the lag test too. Tours skip screenshots headless.
@@ -417,6 +451,8 @@ Lag test results on the B-17 so far:
 - With the storm mission, two runs: 27 kills with 135 hits from 294 shots (46%), and 23 kills
   with 119 from 287 (41%). `bfc0811`, run between them, gave 28 kills with 140 from 353 (40%).
   Once the review's fixes were in, one more: 30 kills with 150 from 346 (43%)
+- With the interior pass, two runs: 26 kills with 130 hits from 332 shots, and 24 with 123 from 318
+  (both 39%)
 
 Single runs vary a lot, so compare several, and compare hit rates (37 to 46% in all of these with
 lag compensation on, 6% without) before kills.
@@ -535,6 +571,24 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
   the sums in `ceiling_at()` (`main.gd`) and the eye height in `crew.gd`, so change those
   together. `Solid_*` nodes in the interior become collision boxes in the walking proxy
   (`_build_proxy`).
+- **Read a shader's constant tables with a number written in the code.** `cabin.gdshaderinc` writes
+  out each window (`OPENING(12); OPENING(13);`). The same table read in a loop cost integrated
+  graphics 2 to 3 ms a frame, for the same picture.
+- **The engine applies `NORMAL_MAP` after `fragment()`,** so `cabin.gdshaderinc` works out the bumped
+  normal itself before calling `daylight()`. Without that, rivets don't catch the light.
+- **The paint and crinkle sheets keep masks in their orm maps:** red says how readily an edge wears,
+  blue where bare metal shows. The interior's vertex colours hold shade in red and mark bevelled edges
+  in green. `finish.gd` sets `painted` for the materials that use them.
+- **`Turret_top_frame` and `Turret_top_sight` are built facing forward** in the interior model.
+  `b17_model.gd` hangs them on the turret's mounts.
+- **The top turret's exit has to be within 0.41 m of its station and the pilot's outside that,** or
+  there is no prompt at one, or an unwanted one at the other. `walk_check.gd` tests the first.
+- **Moving a bulkhead** means `AFT` in `cabin.py`, `ENDS` in `cabin.gdshaderinc`, and `SEGS`,
+  `LINTELS`, `STATIONS` and the zone limits in `main.gd`.
+- **Items are named `Item_<kind>_<place>`,** and `items.gd` sorts them by name. Their brackets are
+  separate and stay behind. `REACH` is read by the interior's builder too.
+- **`cut()` in `airframe.py` stops the build if any skin is left across an opening.** Long thin
+  triangles used to slip through and leave spikes in the turret wells.
 - **Materials are swapped by name.** `finish.gd` replaces the imported materials with the shaders
   in `shaders/`. The tables in `cabin.gdshaderinc` (hull cross-sections, windows, compartments)
   are measured from this hull, so another one needs new ones.

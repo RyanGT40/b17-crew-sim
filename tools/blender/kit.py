@@ -20,16 +20,18 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 TEX = os.path.join(ROOT, "models", "textures")
 
 # Metres covered by one repeat of each tiling sheet (textures.py).
-TILE = {"skin": 1.0, "ply": 0.36, "fabric": 1.0, "mat": 0.25, "paint": 0.5, "crinkle": 0.09, "canvas": 0.09, "gun": 0.4}
+TILE = {"skin": 1.0, "ply": 0.6, "deck": 0.75, "fabric": 1.0, "mat": 0.25, "paint": 0.5, "crinkle": 0.09, "canvas": 0.09, "vinyl": 0.16, "rubber": 0.12, "metal": 0.25, "gun": 0.4}
 
 # name: (sheet, sRGB colour the sheet is multiplied by, metalness, roughness)
 # With a sheet that has an _orm map, metalness and roughness scale that map.
 MATERIALS = {
     "alu": ("skin", (255, 255, 255), 1.0, 1.0),
+    "alu_plain": ("skin", (255, 255, 255), 1.0, 1.0),        # where no stringers cross it: the game leaves out their shadows
     "strut": ("strut", (255, 255, 255), 1.0, 1.0),
-    "ply": ("ply", (255, 255, 255), 1.0, 1.0),
-    "ply_floor": ("ply", (186, 192, 204), 1.0, 1.35),          # worn grey by boots
-    "spruce": ("ply", (255, 240, 214), 1.0, 1.1),
+    "ply": ("ply", (228, 234, 240), 1.0, 1.0),
+    "ply_floor": ("deck", (178, 186, 196), 1.0, 1.0),          # greyed by boots
+    "spruce": ("ply", (238, 240, 236), 1.0, 1.0),
+    "ply_door": ("ply", (226, 224, 216), 1.0, 0.85),         # the bulkhead doors were varnished
     "lining": ("fabric", (88, 98, 74), 1.0, 1.0),            # bronze green cotton
     "mat": ("mat", (255, 255, 255), 1.0, 1.0),
     "bronze_green": ("paint", (84, 92, 68), 1.0, 1.0),
@@ -40,26 +42,34 @@ MATERIALS = {
     "oxygen_yellow": ("paint", (236, 178, 32), 1.0, 0.75),
     "grey": ("paint", (142, 146, 143), 1.0, 0.8),              # fire extinguishers were grey
     "red": ("paint", (168, 34, 26), 1.0, 0.8),
+    "tip_blue": ("paint", (92, 138, 176), 1.0, 0.8),           # incendiary rounds
+    "o2_green": ("paint", (52, 108, 66), 1.0, 0.75),           # walk-around bottles, so as not to mix them up with the fixed yellow ones
+    "bakelite": ("paint", (58, 38, 28), 1.0, 0.6),
     "green": ("paint", (38, 112, 62), 1.0, 0.8),
     "black": ("paint", (40, 40, 42), 1.0, 0.85),
     "crinkle": ("crinkle", (255, 255, 255), 1.0, 1.0),
     "canvas_od": ("canvas", (112, 106, 76), 1.0, 1.0),
     "canvas_tan": ("canvas", (196, 176, 134), 1.0, 1.0),
-    "cushion": ("canvas", (66, 78, 60), 1.0, 0.75),            # dark green seat covers
+    "cushion": ("vinyl", (62, 74, 56), 1.0, 0.95),             # dark green leathercloth
     "cushion_yellow": ("canvas", (176, 146, 78), 1.0, 0.9),    # seat cushions doubled as life preservers
     "webbing": ("canvas", (186, 176, 140), 1.0, 1.0),
+    "black_web": ("canvas", (62, 62, 60), 1.0, 1.0),
+    "bag_yellow": ("canvas", (228, 172, 46), 1.0, 1.0),        # the emergency radio, bright enough to find in the sea
+    "crate": ("deck", (136, 122, 106), 1.0, 1.0),              # stained brown
     "gun": ("gun", (255, 255, 255), 1.0, 1.0),
     "jacket": ("jacket", (255, 255, 255), 0.72, 0.5),
     "equip": ("equip", (255, 255, 255), 1.0, 1.0),
+    "stores": ("stores", (255, 255, 255), 1.0, 1.0),
     "instruments": ("instruments", (255, 255, 255), 0.0, 0.3),
     "marks": ("marks", (255, 255, 255), 0.0, 0.8),
-    "bare": (None, (196, 196, 192), 0.9, 0.36),                # plain aluminium tube and castings
-    "steel": (None, (150, 150, 152), 0.9, 0.42),
+    "bare": ("metal", (206, 206, 202), 1.0, 0.86),             # plain aluminium tube and castings
+    "steel": ("metal", (156, 156, 158), 1.0, 1.0),
     "dark": (None, (13, 13, 14), 0.0, 0.8),
-    "brass": (None, (212, 168, 92), 0.95, 0.32),
-    "copper": (None, (196, 122, 84), 0.95, 0.34),
-    "rubber": (None, (30, 30, 31), 0.0, 0.85),
+    "brass": ("metal", (222, 176, 96), 1.0, 0.78),
+    "copper": ("metal", (206, 128, 88), 1.0, 0.82),
+    "rubber": ("rubber", (34, 34, 35), 1.0, 1.0),
     "lamp": (None, (255, 226, 170), 0.0, 0.4),
+    "amber": (None, (214, 120, 24), 0.0, 0.25),                # the call lamps, unlit
     "hull": (None, (178, 180, 186), 1.0, 0.36),                # outside skin; the game swaps in its airframe shader
     "well": (None, (74, 77, 66), 0.0, 0.75),                   # outside, but in its own shade: the engine lights this
     "undercarriage": (None, (92, 92, 94), 0.6, 0.5),           # and this
@@ -425,7 +435,7 @@ class Kit:
         f.normal_update()
         if self.G(f.normal).dot(n) < 0:
             f.normal_flip()
-        return self._flat(name, bm, "equip" if sheet == "equip" else "marks", keep)
+        return self._flat(name, bm, sheet, keep)
 
     def _flat(self, name, bm, m, keep):
         me = bpy.data.meshes.new(name)
@@ -472,7 +482,7 @@ class Kit:
             c = self.G(f.calc_center_median()) - o
             if self.G(f.normal).dot(c - d * c.dot(d)) < 0:
                 f.normal_flip()
-        return self._flat(name, bm, "marks" if sheet == "marks" else "equip", keep)
+        return self._flat(name, bm, sheet, keep)
 
     # --- output ---------------------------------------------------------------------------------------
     def join(self, name, obs, origin=None):
@@ -516,7 +526,8 @@ class Kit:
         for o in self.coll.objects:
             o.select_set(True)
         bpy.ops.export_scene.gltf(filepath=path, export_format="GLTF_SEPARATE", use_selection=True,
-                                  export_apply=True, export_yup=True, export_tangents=False)
+                                  export_apply=True, export_yup=True, export_tangents=False,
+                                  export_vertex_color="NAME", export_vertex_color_name="Shade")
         dress(path)
 
 

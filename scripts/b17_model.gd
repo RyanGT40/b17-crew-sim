@@ -15,6 +15,7 @@ extends RefCounted
 ## In Blender's axes (nose at -X, up +Z) that is (x, y, z) = (by, bz, bx).
 
 const Finish = preload("res://scripts/finish.gd")
+const Items = preload("res://scripts/items.gd")
 
 const SRC := "res://models/b17/b17_parts.gltf"
 ## Cabin props (made by tools/blender/build_interior.py): Bomb_0.. in drop order, and
@@ -164,7 +165,7 @@ static func build(b: Node3D) -> Dictionary:
 			mi.mesh = keep
 	var parts = {"props": _props(b, pieces), "turrets": _turrets(b, pieces, arms, scene, to_b), "lights": _lights(b),
 		"gear": _gear(scene, to_b), "surfaces": _surfaces(scene, to_b), "controls": _controls(inner, to_b),
-		"bombs": _bombs(inner), "solids": _solids(inner, to_b)}
+		"bombs": _bombs(inner), "solids": _solids(inner, to_b), "items": Items.gather(inner, to_b)}
 	# The mesh is shared, but two bombers must not share the same readings.
 	var panel: MeshInstance3D = scene.find_child("Panel_instruments", true, false)
 	panel.material_override = panel.get_active_material(0).duplicate()
@@ -177,6 +178,12 @@ static func build(b: Node3D) -> Dictionary:
 	pose_hatch(hatch, PI, HATCH_REST)
 	var beam: Node3D = inner.find_child("Radio_carriage", true, false)
 	beam.reparent(hatch.node)
+	# The top turret turned as one piece, down to the platform its gunner stood on. The sight rode
+	# on the yoke with the guns.
+	for hung in [["Turret_top_frame", parts.turrets.top.node], ["Turret_top_sight", parts.turrets.top.pivot]]:
+		var part: MeshInstance3D = inner.find_child(hung[0], true, false)
+		part.reparent(hung[1])
+		part.visibility_range_end = 3.0 * NEAR
 	parts["chutes"] = _chutes(b, inner, to_b, parts.turrets, _fixed_guns(b, inner, to_b, arms), arms)
 	arms.free()
 	var inside = inner.find_children("*", "MeshInstance3D", true, false)
@@ -778,6 +785,7 @@ static func _lights(b: Node3D) -> Array:
 		l.omni_range = 3.0
 		l.omni_attenuation = 1.4
 		l.light_energy = 0.22
+		l.light_specular = 0.2       # a small shaded lamp, but the engine takes it for a bare point
 		l.light_color = Color(1.0, 0.86, 0.66)
 		l.shadow_enabled = false
 		b.add_child(l)

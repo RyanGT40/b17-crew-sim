@@ -131,27 +131,13 @@
    "name": "bare",
    "pbrMetallicRoughness": {
     "baseColorFactor": [
-     0.552,
-     0.552,
-     0.5271,
-     1.0
-    ],
-    "metallicFactor": 0.9,
-    "roughnessFactor": 0.36
-   }
-  },
-  {
-   "doubleSided": true,
-   "name": "black",
-   "pbrMetallicRoughness": {
-    "baseColorFactor": [
-     0.0212,
-     0.0212,
-     0.0232,
+     0.6172,
+     0.6172,
+     0.5906,
      1.0
     ],
     "metallicFactor": 1.0,
-    "roughnessFactor": 0.85,
+    "roughnessFactor": 0.86,
     "baseColorTexture": {
      "index": 5
     },
@@ -168,12 +154,64 @@
   },
   {
    "doubleSided": true,
+   "name": "black",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.0212,
+     0.0212,
+     0.0232,
+     1.0
+    ],
+    "metallicFactor": 1.0,
+    "roughnessFactor": 0.85,
+    "baseColorTexture": {
+     "index": 8
+    },
+    "metallicRoughnessTexture": {
+     "index": 10
+    }
+   },
+   "normalTexture": {
+    "index": 9
+   },
+   "occlusionTexture": {
+    "index": 10
+   }
+  },
+  {
+   "doubleSided": true,
    "name": "zinc",
    "pbrMetallicRoughness": {
     "baseColorFactor": [
      0.3712,
      0.3916,
      0.0976,
+     1.0
+    ],
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorTexture": {
+     "index": 8
+    },
+    "metallicRoughnessTexture": {
+     "index": 10
+    }
+   },
+   "normalTexture": {
+    "index": 9
+   },
+   "occlusionTexture": {
+    "index": 10
+   }
+  },
+  {
+   "doubleSided": true,
+   "name": "steel",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.3325,
+     0.3325,
+     0.3419,
      1.0
     ],
     "metallicFactor": 1.0,
@@ -190,20 +228,6 @@
    },
    "occlusionTexture": {
     "index": 7
-   }
-  },
-  {
-   "doubleSided": true,
-   "name": "steel",
-   "pbrMetallicRoughness": {
-    "baseColorFactor": [
-     0.305,
-     0.305,
-     0.314,
-     1.0
-    ],
-    "metallicFactor": 0.9,
-    "roughnessFactor": 0.42
    }
   },
   {
@@ -262,17 +286,17 @@
     "metallicFactor": 1.0,
     "roughnessFactor": 0.8,
     "baseColorTexture": {
-     "index": 5
+     "index": 8
     },
     "metallicRoughnessTexture": {
-     "index": 7
+     "index": 10
     }
    },
    "normalTexture": {
-    "index": 6
+    "index": 9
    },
    "occlusionTexture": {
-    "index": 7
+    "index": 10
    }
   },
   {
@@ -287,6 +311,32 @@
     ],
     "metallicFactor": 1.0,
     "roughnessFactor": 0.8,
+    "baseColorTexture": {
+     "index": 8
+    },
+    "metallicRoughnessTexture": {
+     "index": 10
+    }
+   },
+   "normalTexture": {
+    "index": 9
+   },
+   "occlusionTexture": {
+    "index": 10
+   }
+  },
+  {
+   "doubleSided": true,
+   "name": "brass",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.7305,
+     0.4342,
+     0.117,
+     1.0
+    ],
+    "metallicFactor": 1.0,
+    "roughnessFactor": 0.78,
     "baseColorTexture": {
      "index": 5
     },
@@ -303,30 +353,28 @@
   },
   {
    "doubleSided": true,
-   "name": "brass",
-   "pbrMetallicRoughness": {
-    "baseColorFactor": [
-     0.6584,
-     0.3916,
-     0.107,
-     1.0
-    ],
-    "metallicFactor": 0.95,
-    "roughnessFactor": 0.32
-   }
-  },
-  {
-   "doubleSided": true,
    "name": "copper",
    "pbrMetallicRoughness": {
     "baseColorFactor": [
-     0.552,
-     0.1946,
-     0.0887,
+     0.6172,
+     0.2159,
+     0.0976,
      1.0
     ],
-    "metallicFactor": 0.95,
-    "roughnessFactor": 0.34
+    "metallicFactor": 1.0,
+    "roughnessFactor": 0.82,
+    "baseColorTexture": {
+     "index": 5
+    },
+    "metallicRoughnessTexture": {
+     "index": 7
+    }
+   },
+   "normalTexture": {
+    "index": 6
+   },
+   "occlusionTexture": {
+    "index": 7
    }
   }
  ],
@@ -2481,6 +2529,15 @@
    "uri": "../textures/jacket_n.png"
   },
   {
+   "uri": "../textures/metal.jpg"
+  },
+  {
+   "uri": "../textures/metal_n.jpg"
+  },
+  {
+   "uri": "../textures/metal_orm.jpg"
+  },
+  {
    "uri": "../textures/paint.jpg"
   },
   {
@@ -2521,6 +2578,18 @@
   },
   {
    "source": 7,
+   "sampler": 0
+  },
+  {
+   "source": 8,
+   "sampler": 0
+  },
+  {
+   "source": 9,
+   "sampler": 0
+  },
+  {
+   "source": 10,
    "sampler": 0
   }
  ],

@@ -56,7 +56,7 @@ func host() -> void:
 	g.leave_station()
 	var pid := OS.create_process(OS.get_executable_path(), ["--headless", "--path",
 		ProjectSettings.globalize_path("res://"), "-s", "res://tools/landing_crew_check.gd", "--", "--guest"] + (["foul"] if foul else []))
-	if not await until(func(): return not OS.is_process_running(pid), 230.0 if foul else 170.0):
+	if not await until(func(): return not OS.is_process_running(pid), 230.0):
 		OS.kill(pid)
 		check(false, "guest did not finish")
 	elif OS.get_process_exit_code(pid) != 0:
@@ -116,7 +116,7 @@ func guest() -> void:
 	var lever := 0.5
 	var ready := false
 	var was: float = b.speed
-	var stop := Time.get_ticks_msec() + (210000 if foul else 150000)   # a gale on the nose makes a slow approach
+	var stop := Time.get_ticks_msec() + 210000   # a gale makes a slow approach, and a bounce a long roll
 	var i := 0
 	while Time.get_ticks_msec() < stop and not g.dead:
 		i += 1

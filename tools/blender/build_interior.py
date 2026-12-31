@@ -13,6 +13,9 @@
 #   Bomb_0 .. Bomb_7         the bomb load, in drop order (the game hides them as bombs go)
 #   Col_L/R, Wheel_L/R       control columns and wheels, origins on their pivots
 #   Throttle                 the four throttle levers, origin on their pivot
+#   Turret_top_frame, _sight what turns with the top turret, and what its guns carry with them
+#   Item_<kind>_<place>      things the crew could pick up, listed by scripts/items.gd
+#   Door_5, Door_6           the radio room's doors, origins on their hinges. Turned 0 they are shut
 #   Solid_<name>             empties whose unit cube, as transformed, is a collision box
 #   Chute_<id>_p0, _d, _x, _v0..   where an ammunition chute leaves its box: position, a point
 #                            the way it heads, a point the way the bullets point, and points
@@ -23,18 +26,22 @@
 import json
 import math
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 import airframe
 import cabin
+import items
 import props
+import shade
+import turret
 from hull import Hull
 from kit import CAP, FLANGE, FRAME_FLANGE, ROOT, WEB, Kit
 
@@ -89,18 +96,20 @@ class Site:
 
 S = Site()
 props.K, props.H, props.S = K, H, S
+items.start(K)
 
 # --- structure ------------------------------------------------------------------------------
 # From the flight deck's rear bulkhead aft the G was bare metal, so its frames (every 0.5 m
 # here) and stringers (every 10 degrees) all show. The nose has its own in the model.
-RUNS = [(-5.76, -4.30), (-4.215, -0.86), (-0.78, 7.59), (7.63, 10.70)]
+S4, S5 = cabin.STATION_4, cabin.STATION_5
+RUNS = [(S4[1] + 0.02, S5[0] - 0.02), (S5[1] + 0.015, -0.86), (-0.78, 7.59), (7.63, 10.70)]
 CUPOLA = 9.42                           # the tail gunner's head goes up into the fin aft of this
 FRAME_Z = [CUPOLA - 0.012 if z == 9.5 else z for z in frange(-5.5, 10.5, 0.5)]      # one frame edges the cupola
 
 
 def lowest(z):
     """Structure below this is out of sight under a floor."""
-    if z < -4.26:
+    if z < S5[0] + 0.02:
         return -1.30
     if z < -0.82:
         return cabin.RADIO_FLOOR
@@ -447,11 +456,11 @@ def floors():
             return tuple(min(limit(z), min(H.wall(z, y - 0.03, s), H.wall(z, y, s)) - gap) for s in (-1, 1))
         return half
     # Radio room: plywood under pyramid-tread rubber matting, wall to wall
-    zs = frange(-4.222, -0.848, 0.21)
+    zs = frange(S5[1] + 0.008, -0.848, 0.21)
     floor_strip("radio_floor", zs, edges(lambda z: 2.0), lambda z: cabin.RADIO_FLOOR - 0.006, 0.02, "ply_floor")
     floor_strip("radio_mat", zs, edges(lambda z: 2.0, gap=0.020), lambda z: cabin.RADIO_FLOOR, 0.006, "mat")
     # Flight deck: a mat round the turret, up to the steps
-    floor_strip("deck_mat", frange(-6.60, -5.83, 0.2), lambda z: (0.60, 0.60), lambda z: -0.31 + 0.005, 0.005, "mat")
+    floor_strip("deck_mat", frange(-6.60, S4[0] - 0.02, 0.2), lambda z: (0.60, 0.60), lambda z: -0.31 + 0.005, 0.005, "mat")
     # Waist: a plywood walkway, wide where the gunners stand, with the skin showing either side
     plank = [(3.55, 0.60), (4.05, 0.35), (5.02, 0.35), (5.24, 0.17), (6.62, 0.17), (6.84, 0.35)]      # narrow over the tail wheel
 
@@ -501,7 +510,7 @@ def stiffeners():
     """Vertical hat sections on the bulkheads you see from the bare compartments."""
     hat = [(-0.016, 0.0), (-0.009, 0.015), (0.009, 0.015), (0.016, 0.0)]
     n = 0
-    for z, f, y_lo in ((-5.7758, 1, -1.30), (-4.2781, -1, -1.30), (-4.234, 1, cabin.RADIO_FLOOR), (-0.8444, -1, cabin.RADIO_FLOOR), (-0.8035, 1, -1.10), (7.6108, -1, -0.17)):
+    for z, f, y_lo in ((S4[1] + 0.0042, 1, -1.30), (S5[0] + 0.0019, -1, -1.30), (S5[1] - 0.004, 1, cabin.RADIO_FLOOR), (-0.8444, -1, cabin.RADIO_FLOOR), (-0.8035, 1, -1.10), (7.6108, -1, -0.17)):
         door = next(d for d in cabin.DOORS.values() if any(abs(q - z) < 0.02 for q in d["z"]))
         for k in range(-6, 7):
             x = k / 6.0
@@ -523,7 +532,7 @@ def runs_along():
     """Pipes and cables that run the length of the cabin."""
     # oxygen line and a wiring bundle on the left, a conduit on the right
     for y, r, m, s in ((-0.265, 0.0075, "copper", -1), (-0.300, 0.0075, "copper", -1), (-0.345, 0.013, "rubber", -1), (-0.30, 0.012, "bare", 1)):
-        for z0, z1 in ((-4.20, -0.87), (-0.77, 7.55 if s < 0 else 4.35)):      # the right one stops short of the door
+        for z0, z1 in ((S5[1] + 0.03, -0.87), (-0.77, 7.55 if s < 0 else 4.35)):      # the right one stops short of the door
             pts = []
             for z in frange(z0, z1, 0.45):
                 yy = y + max(0.0, z - 3.6) * 0.075
@@ -584,7 +593,7 @@ def beyond_wall(g):
     """How far a point is outside the cabin wall, or 0."""
     far = 9.0
     for z in (g.z, g.z - 0.025, g.z + 0.025):
-        for y in [cabin.axis_y(z)] + ([0.55] if -8.45 < z < -5.8 else []):
+        for y in [cabin.axis_y(z)] + ([0.55] if -8.45 < z < S4[0] else []):
             o, d = Vector((0.0, y, z)), Vector((g.x, g.y - y, 0.0))
             h = H.ray(o, d, d.length, shell=True) if d.length > 0.05 else None
             if h is None:
@@ -696,8 +705,54 @@ while held and loose:
 for s in loose:
     problems.append(f"{s.name} at {tuple(round(c, 2) for c in K.G((s.lo + s.hi) / 2))} isn't attached to anything")
 
+# 6. Everything a crew member could pick up can be seen from somewhere on the way through where it is
+#    also near enough to take. A thing hidden behind a radio would be no use to a player who needs it.
+REACH = float(re.search(r"const REACH := ([\d.]+)", open(os.path.join(ROOT, "scripts", "items.gd")).read()).group(1))
+for ob in [o for o in K.coll.objects if o.name.startswith("Item_")]:
+    ps = [K.G(ob.matrix_world @ v.co) for v in ob.data.vertices][::max(1, len(ob.data.vertices) // 60)]
+    mid = K.G(ob.matrix_world.translation)
+    best = 0.0
+    for z in frange(max(H.lane[0][0], mid.z - REACH), min(H.lane[-1][0], mid.z + REACH), 0.08):
+        f = H.floor_at(z)
+        eye = Vector((H.lane_x(z), min(f + 1.55, max(H.ceiling_at(z) - 0.2, f + 0.35)), z))
+        if (mid - eye).length > REACH:
+            continue
+        clear = 0
+        for p in ps:
+            d = p - eye
+            loc, _, idx, _ = ptree.ray_cast(K.B(eye), K.B(d).normalized(), d.length - 0.01)
+            clear += (loc is None or names[idx] == ob.name) and H.ray(eye, d, d.length - 0.02) is None
+        best = max(best, clear / len(ps))
+    if best < 0.25:
+        problems.append(f"{ob.name} at {tuple(round(c, 2) for c in mid)}: " + ("out of reach of the way through" if best == 0 else f"only {best:.0%} of it can be seen from the way through"))
+report["items"] = {}
+
+# 7. The top turret can turn all the way round, down to its platform, without hitting anything.
+frame = next(o for o in K.coll.objects if o.name == "Turret_top_frame")
+moving = {"Turret_top_frame", "Turret_top_sight"}
+near = [Shape(o) for o in K.coll.objects if o.type == "MESH" and o.name not in moving]
+near = [s for s in near if s.lo.x < turret.Z + 0.6 and s.hi.x > turret.Z - 0.6]
+axis, mw = K.B((0, 0, turret.Z)), frame.matrix_world
+polys = [tuple(p.vertices) for p in frame.data.polygons]
+hits = {}
+for deg in range(0, 360, 6):
+    R = Matrix.Translation(axis) @ Matrix.Rotation(math.radians(deg), 4, "Z") @ Matrix.Translation(-axis)
+    vs = [R @ (mw @ v.co) for v in frame.data.vertices]
+    tree = BVHTree.FromPolygons(vs, polys)
+    for other, tr in [(s.name, s.tree) for s in near] + [("the model", H.tree)]:
+        pairs = tree.overlap(tr)
+        if tr is H.tree:                                # its own dome is part of the model, and turns with it
+            own = lambda j: all(math.hypot(p.x, p.z - turret.Z) < 0.475 and p.y > 1.13 for p in (K.G(H.points[i]) for i in H.faces[j]))
+            pairs = [q for q in pairs if not own(q[1])]
+        for i, j in pairs[:1]:
+            hits.setdefault(other + ("'s " + H.mats[j] if tr is H.tree else ""), []).append((deg, tuple(round(c, 3) for c in K.G(vs[polys[i][0]]))))
+for other, at in hits.items():
+    problems.append(f"the top turret hits {other} at {len(at)} of 60 headings, first {at[0][0]} degrees at {at[0][1]}")
+for kind, _, _ in items.PLACED:
+    report["items"][kind] = report["items"].get(kind, 0) + 1
+
 # --- export -----------------------------------------------------------------------------------------
-ZONES = [("nose", -8.47), ("deck", -5.80), ("bay", -4.26), ("radio", -0.82), ("waist", 7.61)]      # and where each ends
+ZONES = [("nose", -8.47), ("deck", S4[0] + 0.01), ("bay", S5[0] + 0.02), ("radio", -0.82), ("waist", 7.61)]      # and where each ends
 report["triangles_static"] = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in K.parts)
 heavy = {}
 for o in K.parts:
@@ -705,6 +760,7 @@ for o in K.parts:
     heavy[k] = heavy.get(k, 0) + sum(len(p.vertices) - 2 for p in o.data.polygons)
 report["heaviest"] = dict(sorted(heavy.items(), key=lambda t: -t[1])[:12])
 K.merge("Interior_", lambda g: next((n for n, end in ZONES if g.z < end), "tail"))
+report["shaded"] = shade.apply(K.coll.objects, H.points, H.faces)
 report["triangles"] = K.triangles()
 report["groups"] = sum(o.name.startswith("Interior_") for o in K.coll.objects)
 print("INTERIOR " + json.dumps(report))

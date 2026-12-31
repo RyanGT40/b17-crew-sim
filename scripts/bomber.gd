@@ -239,13 +239,16 @@ func aim_turret(id: String, aim_local: Vector3, dt: float) -> void:
 
 func idle_turret(id: String, dt: float) -> void:
 	var tr = parts.turrets[id]
-	_slew(tr, tr.y0, 0.0, dt * 0.4)
+	_slew(tr, tr.y0, Model.HATCH_REST if id == "radio" else 0.0, dt * 0.4)
 
 
 func _slew(tr: Dictionary, yaw: float, pitch: float, dt: float) -> void:
 	var k = minf(1.0, dt * 7.0)
 	tr.yaw += wrapf(yaw - tr.yaw, -PI, PI) * k
 	tr.pitch += (pitch - tr.pitch) * k
+	if tr == parts.turrets.radio:
+		Model.pose_hatch(tr, tr.yaw, tr.pitch)
+		return
 	tr.node.rotation.y = tr.yaw
 	tr.pivot.rotation.x = tr.pitch
 

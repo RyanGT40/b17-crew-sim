@@ -52,7 +52,7 @@ def mount(name, lo, hi, facing, m="bare"):
         to_wall(name + "_bracket", p, facing, 0.007, (hi[1] - lo[1]) * 0.36, m)
 
 
-def unit(name, region, c, facing, depth, m="crinkle", w=None, h=None, sheet="equip", bevel=0.004, fix=False):
+def unit(name, region, c, facing, depth, m="crinkle", w=None, h=None, sheet="equip", bevel=0.004, fix=False, keep=None, uv_rect=None):
     """A box of equipment with a picture from the atlas on its front. c: centre of the front.
     fix brackets it to the wall behind."""
     n, r = FACING[facing]
@@ -67,7 +67,8 @@ def unit(name, region, c, facing, depth, m="crinkle", w=None, h=None, sheet="equ
     lo, hi = sorted((c[k], c[k] - n[k] * depth))
     a[k], b[k] = lo, hi
     K.box(name, a, b, m, bevel=bevel)
-    K.face(name + "_face", region, c, r, (0, 1, 0), width=w - 0.004, height=h - 0.004, sheet=sheet, lift=0.0012)
+    K.face(name + "_face", region, c, r, (0, 1, 0), width=w - 0.004, height=h - 0.004, sheet=sheet, lift=0.0012,
+           keep=keep, uv_rect=uv_rect)
     if fix:
         mount(name, a, b, facing, "black" if m == "crinkle" else m)
     return a, b
@@ -639,13 +640,17 @@ def radio_room():
     # liaison receiver, its key and the log
     rw = H.wall_min(z5 + 0.02, -3.94, top + 0.02, top + 0.285, -1)
     xc = -min(rw - 0.245, 0.62)
-    unit("bc348", "bc348", (xc, top + 0.142, -3.945), "+z", 0.26)
+    # One 1024 x 416 viewport: 716 pixels of receiver, the rest for the logbook.
+    faces = []
+    unit("bc348", "bc348", (xc, top + 0.142, -3.945), "+z", 0.26, keep=faces, uv_rect=(0, 0, 716 / 1024, 1))
     for s in (-1, 1):
         K.box("bc348_foot", (xc + s * 0.19 - 0.02, top, -4.19), (xc + s * 0.19 + 0.02, top + 0.010, -3.96), "rubber", bevel=0)
     K.box("key_base", (-0.47, top, -3.76), (-0.39, top + 0.012, -3.63), "black", bevel=0.003)
     lever("key_arm", (-0.43, top + 0.022, -3.74), (-0.43, top + 0.030, -3.635), 0.012, r=0.0035)
     K.lathe("key_post", [(0, 0.010), (0.026, 0.008), (0.026, 0.0)], (-0.43, top + 0.010, -3.70), "y", "brass", seg=10)
-    K.face("radio_log", "log", (-0.63, top, -3.68), (0.99, 0, 0.12), (0.12, 0, -0.99), width=0.13, lift=0.002)
+    K.face("radio_log", "log", (-0.63, top, -3.68), (0.99, 0, 0.12), (0.12, 0, -0.99), width=0.13, lift=0.002,
+           keep=faces, uv_rect=(716 / 1024, 0, 1, 1))
+    K.join("Radio_faces", faces)
     K.tube("radio_pencil", [(-0.57, top + 0.006, -3.62), (-0.52, top + 0.006, -3.74)], 0.0035, "band_yellow", seg=6)
     K.tube("headset", [(-0.80 + 0.075 * math.cos(a), top + 0.014, -3.72 + 0.075 * math.sin(a)) for a in (math.pi * (0.1 + 1.0 * i / 12) for i in range(13))], 0.005, "black", seg=6)
     for q in (0.1, 1.1):
@@ -735,19 +740,23 @@ def hatch_gun():
         for q in (-0.0175, 0.0175):
             K.lathe("ring_bolt", [(0.005, 0.0045), (0.009, 0.0045), (0.010, 0.0)], tuple(foot + t * q), tuple(n), "steel", seg=6)
 
+    # A short chord near the aft rim leaves the breech and the gunner's head
+    # inside the ring as the gun elevates. See hatch_mount in b17_model.gd.
+    offset = 0.24
+    half = math.sqrt(r * r - offset * offset)
+    hub = c + aft * offset
+    carriage = []
+
     def tilted(name, lo, hi, m, bevel=0.003):
-        K.box(name, tuple(c + Vector(lo)), tuple(c + Vector(hi)), m, bevel=bevel, turn=("x", lean, tuple(c)))
-    tilted("ring_beam", (-r + 0.02, -0.016, -0.019), (r - 0.02, 0.014, 0.019), "black")
+        K.box(name, tuple(hub + Vector(lo)), tuple(hub + Vector(hi)), m, bevel=bevel, turn=("x", lean, tuple(hub)), keep=carriage)
+    tilted("ring_beam", (-half + 0.02, -0.016, -0.019), (half - 0.02, 0.014, 0.019), "black")
     for q in (-1, 1):
-        tilted("beam_truck", (q * r - 0.026, -0.024, -0.034), (q * r + 0.022, 0.022, 0.034), "black")
+        tilted("beam_truck", (q * half - 0.026, -0.024, -0.034), (q * half + 0.022, 0.022, 0.034), "black")
     tilted("gun_carriage", (-0.062, 0.010, -0.046), (0.062, 0.022, 0.046), "steel")
-    K.lathe("carriage_socket", [(-0.040, 0.022), (-0.036, 0.030), (0.026, 0.030), (0.030, 0.0195)], tuple(c), tuple(up), "steel", seg=18)
-    K.tube("carriage_lock", [tuple(c + aft * 0.040 + up * 0.014), tuple(c + aft * 0.075 - up * 0.004), tuple(c + aft * 0.085 - up * 0.060)], 0.005, "steel", seg=6)
-    # the gun: its trunnions 168 mm above the ring, by the sizes in build_guns.py
-    el = math.radians(25)
-    f, u = Vector((0, math.sin(el), math.cos(el))), Vector((0, math.cos(el), -math.sin(el)))
-    at = c + up * 0.168 + u * 0.052 + f * 0.10
-    S.gun_at("radio", tuple(at), tuple(at + f), tuple(at + up))
+    K.lathe("carriage_socket", [(-0.040, 0.022), (-0.036, 0.030), (0.026, 0.030), (0.030, 0.0195)], tuple(hub), tuple(up), "steel", seg=18, keep=carriage)
+    K.tube("carriage_lock", [tuple(hub - aft * 0.040 + up * 0.014), tuple(hub - aft * 0.075 - up * 0.004), tuple(hub - aft * 0.085 - up * 0.060)], 0.005, "steel", seg=6, keep=carriage)
+    # Runtime pivot: trunnions 168 mm above the ring, along its normal.
+    K.join("Radio_carriage", carriage, origin=tuple(hub + up * 0.168))
 
     # Its plywood box hung from the roof on aluminium plates, cut to the slope of the hull. The
     # belt left the inboard end, passed under the gun, and rose into the gun's right side.

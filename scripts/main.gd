@@ -20,6 +20,9 @@ const Cockpit = preload("res://scripts/cockpit.gd")
 const Norden = preload("res://scripts/norden.gd")
 const Navigation = preload("res://scripts/navigation.gd")
 const Desk = preload("res://scripts/nav_desk.gd")
+const Tutorial = preload("res://scripts/nav_tutorial.gd")
+const Radio = preload("res://scripts/radio.gd")
+const RadioDesk = preload("res://scripts/radio_desk.gd")
 const CrewScript = preload("res://scripts/crew.gd")
 const CombatScript = preload("res://scripts/combat.gd")
 const FxScript = preload("res://scripts/fx.gd")
@@ -43,11 +46,15 @@ var STATIONS = [
 	{"name": "Right waist gunner", "x": 0.45, "z": 2.68, "exit": Vector2(0.3, 2.68), "cam": Vector3(0.92, 0.17, 2.68), "eye": Vector3(0, 0.15, 0.6), "yaw": -PI / 2, "yaw_r": 1.1, "pmin": -1.0, "pmax": 0.9},
 	{"name": "Tail gunner", "x": 0.0, "z": 9.9, "exit": Vector2(0.0, 9.35), "cam": Vector3(0, 0.26, 11.4), "yaw": PI, "yaw_r": 0.5, "pmin": -0.5, "pmax": 0.5, "cone": 0.5},
 	{"name": "Navigator's table", "x": -0.32, "z": -9.02, "exit": Vector2(0.0, -9.06), "cam": Vector3(-0.46, 0.12, -9.18)},
+	{"name": "Radio operator", "x": -0.56, "z": -3.12, "exit": Vector2(0.0, -3.12), "cam": Vector3(-0.59, 0.49, -3.17)},
+	{"name": "Radio hatch gun", "x": 0.0, "z": -1.96, "exit": Vector2(0.0, -1.96), "cam": Model.HATCH_AT, "eye": Vector3(0, 0.202, 0.32), "yaw": PI, "yaw_r": Model.HATCH_SWING, "pmin": Model.HATCH_LOW, "pmax": Model.HATCH_HIGH},
 ]
 const NAV := 7
+const RADIO := 8
+const HATCH := 9
 
 ## Which station fires each gun mount. On the B-17 every gun is manned directly.
-const TURRET_ORDER := {"chin": [1], "top": [2], "ball": [3], "waistL": [4], "waistR": [5], "tail": [6]}
+const TURRET_ORDER := {"chin": [1], "top": [2], "ball": [3], "waistL": [4], "waistR": [5], "tail": [6], "radio": [HATCH]}
 
 ## Walkable cabin, nose to tail: [z0, z1, floor at z0, floor at z1, half width, ceiling at z0,
 ## ceiling at z1]. Measured from the model's cabin; the waist deck and radio room floor come
@@ -96,7 +103,7 @@ var cloud_size = []
 
 var started := false
 var dead := false
-var mode := "walk"      # pilot | walk | gun | nav
+var mode := "walk"      # pilot | walk | gun | nav | radio
 var nav_window := false
 var view := "chase"     # chase | cockpit (pilot only)
 var cur := 0            # this player's station when not walking
@@ -121,6 +128,9 @@ var cockpit = Cockpit.new()
 var norden = Norden.new()
 var nav = Navigation.new()
 var desk
+var lesson = Tutorial.new()
+var radio = Radio.new()
+var radio_desk = RadioDesk.new()
 var optics := false  # local view, never another station
 var orb_yaw := 0.0
 var orb_pitch := 0.12
@@ -139,6 +149,7 @@ var intro: Control
 var status: Label
 var ip_edit: LineEdit
 var practice: CheckBox
+var radio_practice: CheckBox
 var over: Control
 var over_text: Label
 var over_btn: Button
@@ -173,6 +184,9 @@ func _per_station(initial) -> Array:
 func _load_guns() -> void:
 	for i in STATIONS.size():
 		ammo[i] = 1500 if STATIONS[i].has("yaw") else 0
+	ammo[HATCH] = 300
+	st_aim[HATCH] = Vector2(Model.HATCH_REST, PI)
+	st_fire[HATCH] = false
 
 
 func _ready() -> void:
@@ -213,6 +227,10 @@ func _ready() -> void:
 	desk = Desk.new()
 	desk.g = self
 	hud.add_child(desk)
+	radio_desk.g = self
+	hud.add_child(radio_desk)
+	lesson.g = self
+	hud.add_child(lesson)
 	_build_menus(layer)
 	_audio_setup()
 	if tour != "":
@@ -474,14 +492,25 @@ func _build_menus(layer: CanvasLayer) -> void:
 
 	var r = make_card.call("B-17 Crew Sim")
 	intro = r[0]
+	intro.get_child(0).position.y = 48
 	var vb: VBoxContainer = r[1]
-	vb.add_child(label.call("Fly the B-17, plot a course at the navigator's table or man a gun. Up to six players share one bomber. Leave your seat and walk to the next station.", 17))
+	vb.add_child(label.call("Fly the B-17, plot a course, keep radio watch or man a gun. Up to six players share one bomber. Leave your seat and walk to the next station.", 17))
+	var tutorial: Button = button.call("Navigator tutorial  ·  Solo", false, _start_lesson)
+	tutorial.name = "NavigatorTutorial"
+	vb.add_child(tutorial)
 	practice = CheckBox.new()
 	practice.text = "Navigation practice (solo or host) · no fighters"
-	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
-		practice.add_theme_color_override(state, ink)
-	practice.focus_mode = Control.FOCUS_NONE
-	vb.add_child(practice)
+	radio_practice = CheckBox.new()
+	radio_practice.text = "Radio practice (solo or host) · one fighter"
+	for choice in [practice, radio_practice]:
+		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+			choice.add_theme_color_override(state, ink)
+		choice.focus_mode = Control.FOCUS_NONE
+		vb.add_child(choice)
+	practice.toggled.connect(func(on):
+		if on: radio_practice.set_pressed_no_signal(false))
+	radio_practice.toggled.connect(func(on):
+		if on: practice.set_pressed_no_signal(false))
 	var row = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	row.add_child(button.call("Fly solo", true, func(): start_game()))
@@ -535,7 +564,7 @@ func _departure() -> void:
 	oz = 0.0
 	ocean_mat.set_shader_parameter("origin_offset", Vector2.ZERO)
 	bomber.reset()
-	combat.spawn_t = INF if practice.button_pressed else 30.0
+	combat.spawn_t = INF if practice.button_pressed or radio.exercise or lesson.visible else 30.0
 
 
 func nav_time() -> int:
@@ -547,6 +576,16 @@ func heading() -> int:
 	return Navigation.bearing(Vector2(-bomber.basis.z.x, -bomber.basis.z.z))
 
 
+func _start_lesson() -> void:
+	if net.online():
+		status.text = "The tutorial is solo only. Wait for the connection to finish."
+		return
+	lesson.show()
+	start_game()
+	enter_station(0)
+	msg_t = 0.0
+
+
 ## Solo or host: start in the pilot seat.
 func start_game() -> void:
 	started = true
@@ -555,14 +594,19 @@ func start_game() -> void:
 	hud.visible = true
 	orb_yaw = 0.0
 	orb_pitch = 0.12
+	radio.reset(radio_practice.button_pressed and not lesson.visible)
 	_departure()
 	nav.reset(net.tick)
+	_load_guns()
 	owners.fill(0)
 	owners[0] = net.me()
 	cur = 0
 	mode = "pilot"
 	view = "chase"
-	msg("In cruise · V for cockpit", 2.5)
+	if radio.exercise:
+		msg("Radio watch · X to leave the seat", 4.0)
+	else:
+		msg("In cruise · V for cockpit", 2.5)
 
 
 func on_connected() -> void:
@@ -583,7 +627,17 @@ func join_game(is_dead: bool) -> void:
 
 
 func on_net_lost(text: String) -> void:
+	_return_to_title()
+	status.text = text
+
+
+func _return_to_title() -> void:
+	lesson.hide()
+	desk.hide()
+	nav_window = false
 	nav.reset(0)
+	radio.reset()
+	radio_desk.hide()
 	_reset_sight()
 	cockpit.grabbing = false
 	net.leave()
@@ -600,7 +654,6 @@ func on_net_lost(text: String) -> void:
 	hud.visible = false
 	over.visible = false
 	intro.visible = true
-	status.text = text
 
 
 func restart(epoch := -1) -> void:
@@ -609,6 +662,7 @@ func restart(epoch := -1) -> void:
 	if net.is_host():
 		_departure()
 	nav.reset(net.tick if epoch < 0 else epoch)
+	radio.reset(radio.exercise)
 	if mode == "nav":
 		_set_window(false)
 	_load_guns()
@@ -620,6 +674,7 @@ func restart(epoch := -1) -> void:
 
 func show_lost(text: String, kills: int) -> void:
 	dead = true
+	radio_desk.hide()
 	_reset_sight()
 	cockpit.grabbing = false
 	firing = false
@@ -679,15 +734,22 @@ func enter_station(i: int) -> void:
 		desk.cancel()
 		_set_window(false)
 		msg_t = 0.0
+	elif i == RADIO:
+		mode = "radio"
+		radio_desk.open()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		msg_t = 0.0
 	else:
 		mode = "gun"
 		aim_yaw = s.yaw
-		aim_pitch = clampf(0.08, s.pmin, s.pmax)
+		aim_pitch = Model.HATCH_REST if i == HATCH else clampf(0.08, s.pmin, s.pmax)
 		st_aim[i] = Vector2(aim_pitch, aim_yaw)
 		msg(s.name)
 
 
 func _set_window(open: bool) -> void:
+	if open and (desk.down.is_finite() or desk.pan.is_finite()):
+		desk.cancel()   # the table won't get the button release at the window
 	nav_window = open
 	desk.refresh()
 	cl_pitch = -0.36
@@ -711,13 +773,15 @@ func leave_station() -> void:
 		nav_window = false
 		desk.cancel()
 		desk.hide()
+	if mode in ["nav", "radio"]:
+		radio_desk.hide()
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	firing = false
 	zoom = false
 	dragging = false
 	mode = "walk"
 	net.release_station()
-	_place_at(STATIONS[cur].exit, PI if cur <= 2 or cur == NAV else 0.0)
+	_place_at(STATIONS[cur].exit, PI if cur <= 2 or cur in [NAV, RADIO] else 0.0)
 
 
 func turret_station(id: String) -> int:
@@ -763,6 +827,13 @@ func update_avatar(id: int, s: Array) -> void:
 			a.tpos = Vector3(-0.37, fl, -9.44)
 			a.tyaw = PI / 2
 			a.thead = Basis(Vector3.UP, a.tyaw).inverse() * (c - a.tpos)
+		elif st == RADIO:
+			a.tpos = Vector3(-0.60, fl + 0.43, -3.12)
+			a.thead = c - a.tpos
+		elif st == HATCH:
+			a.tyaw = PI
+			a.tpos = Vector3(0, fl, -2.13)
+			a.thead = Basis(Vector3.UP, PI) * (c - a.tpos)
 		else:
 			a.tpos = Vector3(S.x, fl, S.z)
 			a.thead = Vector3((c.x - S.x) * 0.5, maxf(c.y - fl, 1.0), (c.z - S.z) * 0.4)
@@ -865,6 +936,10 @@ func _set_optics(enabled: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if mode == "radio" and event is InputEventMouse:
+		if started and not dead and radio_desk.visible:
+			radio_desk.mouse(event)
+		return
 	if mode == "nav" and not nav_window and event is InputEventMouse:
 		if started and not dead:
 			desk.mouse(event)
@@ -910,8 +985,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				cockpit.grabbing = false
 				dragging = false
 				firing = false
-	elif event is InputEventKey and event.pressed and not event.echo:
-		_key(event.physical_keycode)
+	elif event is InputEventKey and event.pressed:
+		var repeat: bool = mode == "radio" and event.physical_keycode in [KEY_LEFT, KEY_RIGHT, KEY_COMMA, KEY_PERIOD]
+		if not event.echo or repeat:
+			_key(event.physical_keycode)
 
 
 func _key(k: Key) -> void:
@@ -923,10 +1000,18 @@ func _key(k: Key) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if not started or dead:
 		return
+	if lesson.visible and k == KEY_F10:
+		_return_to_title()
+		return
 	if k == KEY_E and mode == "walk" and near >= 0:
-		take_station(near)
+		if not lesson.visible or near == lesson.destination():
+			take_station(near)
 	elif k == KEY_X and mode != "walk":
 		leave_station()
+	elif k == KEY_J and mode in ["pilot", "nav"] and radio.call_id:
+		net.request_radio("pilot" if mode == "pilot" else "navigator", radio.call_id)
+	elif mode == "radio":
+		radio_desk.key(k)
 	elif k == KEY_V and mode == "nav":
 		_set_window(not nav_window)
 	elif mode == "nav" and (not nav_window or k == KEY_SPACE):
@@ -985,9 +1070,23 @@ func look(rel: Vector2) -> void:
 
 # --- frame -----------------------------------------------------------------------
 
-## One fixed simulation tick (60 a second).
+## Only the offline lesson can hold the flight. Walking and queued seat and
+## pencil requests still run at the usual rate while the flight clock is stopped.
 func _physics_process(dt: float) -> void:
 	net.drain()
+	if not lesson.visible:
+		_tick(dt)
+	elif lesson.flying():
+		for i in lesson.RATE:
+			_tick(dt)
+	else:
+		if mode == "walk":
+			_walk(dt)
+		bomber.animate(dt)
+
+
+## One fixed simulation tick (60 a second).
+func _tick(dt: float) -> void:
 	_shift_origin()
 	if tour != "":
 		_tour(dt)
@@ -1017,6 +1116,8 @@ func _physics_process(dt: float) -> void:
 		if mode == "walk":
 			_walk(dt)
 		if host:
+			if owners[RADIO] != 0:
+				net.publish_radio(radio.listen(net.tick - nav.epoch))
 			combat.update_fighters(dt)
 	if started and not host:
 		combat.client_tick(dt)
@@ -1042,6 +1143,10 @@ func _process(delta: float) -> void:
 	msg_t -= dt
 	if hud.visible:
 		desk.refresh()
+		if radio_desk.visible:
+			radio_desk.queue_redraw()
+		if lesson.visible:
+			lesson.queue_redraw()
 		hud.queue_redraw()
 	_audio_fill()
 
@@ -1072,7 +1177,11 @@ func sight(s: int, aim: Vector2) -> Vector3:
 	var st = STATIONS[s]
 	if not st.has("eye"):
 		return st.cam
-	var p: Vector3 = st.cam + Basis.from_euler(Vector3(aim.x, aim.y, 0)) * st.eye
+	var facing := Basis.from_euler(Vector3(aim.x, aim.y, 0))
+	if s == HATCH:
+		# The ring and bead roll with the gun on its inclined track.
+		return Model.hatch_mount(-facing.z).origin + Basis.looking_at(-facing.z, Model.HATCH_UP) * st.eye
+	var p: Vector3 = st.cam + facing * st.eye
 	if not st.get("inside", false):
 		p.y = minf(p.y, ceiling_at(p.z) - 0.1)   # aiming steeply down lifts the head to the roof
 	return p
@@ -1081,6 +1190,18 @@ func sight(s: int, aim: Vector2) -> Vector3:
 func _aim_local(s: int) -> Vector3:
 	var a: Vector2 = st_aim[s]
 	return sight(s, a) + Basis.from_euler(Vector3(a.x, a.y, 0)) * Vector3.FORWARD * 520.0
+
+
+## Low shots can hit the fin or the aerials running out to either side.
+## Check the actual mount as well as the pointer while it catches up.
+func hatch_masked() -> bool:
+	var tr = bomber.parts.turrets.radio
+	var a: Vector2 = st_aim[HATCH]
+	return _in_tail_arc(a.x, a.y) or _in_tail_arc(tr.pitch, tr.yaw)
+
+
+func _in_tail_arc(pitch: float, yaw: float) -> bool:
+	return pitch < deg_to_rad(23) and absf(wrapf(yaw - PI, -PI, PI)) < deg_to_rad(6)
 
 
 func _guns(dt: float) -> void:
@@ -1107,6 +1228,8 @@ func _guns(dt: float) -> void:
 		_fire_t[s] -= dt
 		if dead or owners[s] == 0 or not st_fire[s] or _fire_t[s] > 0.0:
 			continue
+		if s == HATCH and (ammo[s] <= 0 or hatch_masked()):
+			continue
 		_fire_t[s] = 0.075
 		var aw = bomber.to_global(_aim_local(s))
 		var lag = net.st_lag[s] if net.is_host() else 0
@@ -1114,12 +1237,14 @@ func _guns(dt: float) -> void:
 		var remote = net.is_host() and owners[s] != net.me()
 		for id in turrets_of(s):
 			var m = bomber.muzzle(id)
+			if s == HATCH:
+				aw = m - bomber.parts.turrets.radio.pivot.global_basis.z * 520.0
 			combat.fire(m, aw, bomber.vel, lag, mine, remote)
 			if remote:
 				net.remote_shots += 1
 			fx.puff(m, bomber.vel, Color(1.0, 0.77, 0.42), 0.9, 0.0, 0.05, true)
-			if s == cur and mode == "gun":
-				ammo[cur] -= 1
+			if (s == HATCH and net.is_host()) or (s != HATCH and mine):
+				ammo[s] -= 1
 		any = true
 	if any and _gun:
 		_gun.play()
@@ -1167,6 +1292,10 @@ func _camera(dt: float) -> void:
 	elif optics:
 		norden.camera(self, bt)
 		return
+	elif mode == "gun" and cur == HATCH:
+		var pivot: Node3D = bomber.parts.turrets.radio.pivot
+		cam.global_transform = pivot.get_global_transform_interpolated().translated_local(STATIONS[HATCH].eye)
+		fov = 30.0 if zoom else 68.0
 	else:
 		bomber.instruments(bt)
 		bomber.parts.instruments.set_shader_parameter("direction", norden.direction)
@@ -1195,6 +1324,10 @@ func _camera(dt: float) -> void:
 			lp = STATIONS[NAV].cam
 			e = Vector3(cl_pitch, cl_yaw, 0) if nav_window else Vector3(-1.02, 2.4, 0)
 			fov = 31.0 if zoom else 57.0
+		elif mode == "radio":
+			lp = STATIONS[RADIO].cam
+			e = Vector3(-0.46, 0, 0)
+			fov = 53.0
 		else:
 			lp = sight(cur, Vector2(aim_pitch, aim_yaw))
 			e = Vector3(aim_pitch, aim_yaw, 0)
@@ -1275,6 +1408,8 @@ func zone_text() -> String:
 
 
 func hints_text() -> String:
+	if radio.exercise and not radio.call_id and mode in ["pilot", "walk"]:
+		return "X leave seat · walk aft through the bomb bay · E at Radio operator · copy Red Crown and pass it to the crew"
 	if mode == "pilot":
 		var panel = "hold right-click for switches" if view == "cockpit" else "G gear · [ ] flaps · P hold"
 		return "W/S pitch · A/D bank · Q/E rudder · R/F power · V view · " + panel + " · X leave seat"
@@ -1340,13 +1475,18 @@ func _audio_fill() -> void:
 		return
 	var base = 54.0 * (0.75 + bomber.throttle * 0.45) * (0.6 + bomber.engines_alive() / 4.0 * 0.4)
 	var frames = _eng_pb.get_frames_available()
+	var phones := PackedFloat32Array()
+	if started and not dead and radio.power and (mode == "radio" or mode == "gun" and cur == HATCH):
+		var tick := int(net.tick if net.is_host() else net.est)
+		phones = radio.audio(maxi(0, tick - nav.epoch), frames)
 	for i in frames:
 		var s = 0.0
 		for k in 4:
 			_phase[k] = fmod(_phase[k] + base * ENG_MULT[k] / 22050.0, 1.0)
 			s += _phase[k] * 2.0 - 1.0
 		_lp += (s * 0.25 - _lp) * 0.09
-		_eng_pb.push_frame(Vector2(_lp, _lp))
+		var sound: float = _lp if phones.is_empty() else _lp * 0.36 + phones[i]
+		_eng_pb.push_frame(Vector2(sound, sound))
 
 
 # --- scripted tours (for checking the build) -------------------------------------

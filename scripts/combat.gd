@@ -113,7 +113,18 @@ func spawn(dist_min := 2300.0, dist_max := 2900.0) -> void:
 ## Host only: fighter AI and enemy fire.
 func update_fighters(dt: float) -> void:
 	var B = g.bomber
-	if alive_count() < mini(2 + kills / 3, 5):
+	if g.radio.exercise:
+		if not _warned and g.nav_time() >= g.Radio.ATTACK:
+			_warned = true
+			var high := _make_fighter(_next_id, B.to_global(Vector3(100, 520, 1030)))
+			_next_id += 1
+			high.st = "high"
+			high.spd = 155.0
+			high.node.basis = B.basis
+			high.node.reset_physics_interpolation()
+			fighters.append(high)
+			g.net.msg_all("Fighter high astern")
+	elif alive_count() < mini(2 + kills / 3, 5):
 		spawn_t -= dt
 		if spawn_t <= 0.0:
 			spawn()
@@ -134,7 +145,12 @@ func update_fighters(dt: float) -> void:
 		var to_b = B.position - n.position
 		var dist = to_b.length()
 		var tgt: Vector3
-		if f.st == "atk":
+		if f.st == "high":
+			# Close from above and behind before diving into a normal firing pass.
+			tgt = n.position + B.vel + to_b.normalized() * 55.0
+			if dist < 550.0:
+				f.st = "atk"
+		elif f.st == "atk":
 			tgt = B.position + B.vel * (dist / 900.0) + f.off
 			if dist < 170.0:
 				f.st = "brk"
@@ -142,6 +158,10 @@ func update_fighters(dt: float) -> void:
 		else:
 			tgt = n.position + f.brk * 1000.0
 			if dist > 1500.0:
+				if g.radio.exercise:
+					n.queue_free()
+					fighters.remove_at(i)
+					continue
 				f.st = "atk"
 		var des = (tgt - n.position).normalized()
 		if absf(des.y) < 0.97:

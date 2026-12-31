@@ -31,7 +31,7 @@ func _initialize() -> void:
 	# Keep the walking body in its physics space while stepping the game by hand.
 	g.set_physics_process(false)
 	g.set_process(false)
-	check(g.STATIONS.size() == 8, "navigator missing from the nose")
+	check(g.NAV == 7 and g.STATIONS[g.NAV].name == "Navigator's table", "navigator missing from the nose")
 	check(g.bomber.find_child("Nav_papers", true, false) != null, "chart and log need their own surface, not the painted atlas")
 	if failures == 0:
 		await station()

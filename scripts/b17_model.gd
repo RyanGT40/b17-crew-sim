@@ -45,6 +45,16 @@ const ENG_POS := [Vector3(-6.5, -0.2, -6.9), Vector3(-3.02, -0.6, -7.5), Vector3
 const HUBS := [Vector3(-6.505, -0.225, -7.84), Vector3(-3.02, -0.625, -8.42), Vector3(3.015, -0.625, -8.42), Vector3(6.505, -0.225, -7.84)]
 
 ## Gun mounts. at: the point the mount turns about. y0: heading when nobody mans it.
+## The trunnions ride 168 mm above the inclined hatch track on a sliding
+## beam (props.hatch_gun). The track slopes 16.3° down towards the tail, so
+## at 34° above level the cradle already touches the bottom of the fork.
+const HATCH_UP := Vector3(0, 0.9598053, 0.2806667)
+const HATCH_AT := Vector3(0, 1.0025, -1.46) + HATCH_UP * 0.168
+const HATCH_REST := deg_to_rad(25.0)
+const HATCH_LOW := deg_to_rad(20.0)
+const HATCH_HIGH := deg_to_rad(32.0)
+const HATCH_SWING := deg_to_rad(42.0)
+
 ## parked: the heading the model's housing was built at. guns: where each gun's origin (its
 ## barrel axis at the receiver's front face) sits when the mount points straight ahead.
 ## flex: a hand-held gun on a yoke, rather than one in a turret.
@@ -57,6 +67,7 @@ const GUNS := {
 		"guns": [Vector3(-0.30, 0, -0.38), Vector3(0.30, 0, -0.38)]},
 	"waistL": {"at": Vector3(-0.92, 0.118, 2.68), "y0": PI / 2, "pmin": -1.0, "pmax": 0.9, "flex": true, "guns": [Vector3(0, 0.052, -0.10)]},
 	"waistR": {"at": Vector3(0.92, 0.118, 2.68), "y0": -PI / 2, "pmin": -1.0, "pmax": 0.9, "flex": true, "guns": [Vector3(0, 0.052, -0.10)]},
+	"radio": {"at": HATCH_AT, "y0": PI, "pmin": HATCH_LOW, "pmax": HATCH_HIGH, "flex": true, "guns": [Vector3(0, 0.052, -0.10)]},
 	"tail": {"at": Vector3(0, 0.03, 10.98), "y0": PI, "pmin": -0.5, "pmax": 0.5,
 		"guns": [Vector3(-0.145, 0, 0), Vector3(0.145, 0, 0)]},
 }
@@ -73,7 +84,7 @@ const CHUTES := {
 	"tailR": {"gun": "tail", "n": 0, "side": -1},
 	"cheekL": {"fixed": "cheekL", "side": 1},
 	"cheekR": {"fixed": "cheekR", "side": -1},
-	"radio": {"fixed": "radio", "side": 1},
+	"radio": {"gun": "radio", "n": 0, "side": 1},
 }
 const LINK := 0.025            # length of chute one link covers
 ## Cabin parts and chutes are drawn only this near to their middle. That covers the
@@ -162,6 +173,10 @@ static func build(b: Node3D) -> Dictionary:
 	for switch in scene.find_children("Panel_switch_*", "MeshInstance3D", true, false):
 		parts.switches[switch.name.trim_prefix("Panel_switch_")] = _rig(scene, to_b, switch.name)
 	parts["boot"] = _boot(scene, to_b)
+	var hatch: Dictionary = parts.turrets.radio
+	pose_hatch(hatch, PI, HATCH_REST)
+	var beam: Node3D = inner.find_child("Radio_carriage", true, false)
+	beam.reparent(hatch.node)
 	parts["chutes"] = _chutes(b, inner, to_b, parts.turrets, _fixed_guns(b, inner, to_b, arms), arms)
 	arms.free()
 	var inside = inner.find_children("*", "MeshInstance3D", true, false)
@@ -554,22 +569,30 @@ static func _mark(inner: Node, to_b: Transform3D, name: String) -> Variant:
 	return null if n == null else to_b * n.global_position
 
 
-## The cheek guns and the radio room's hatch gun. Returns their transforms by name.
+## The beam rides round the ring, not across its diameter. The socket moves
+## with it, so the breech and sight clear the track even at full elevation.
+static func hatch_mount(dir: Vector3) -> Transform3D:
+	var track := Basis.looking_at(dir.slide(HATCH_UP), HATCH_UP)
+	return Transform3D(track, HATCH_AT - track.z * 0.24)
+
+
+static func pose_hatch(tr: Dictionary, yaw: float, pitch: float) -> void:
+	var dir := Basis.from_euler(Vector3(pitch, yaw, 0)) * Vector3.FORWARD
+	tr.node.transform = hatch_mount(dir)
+	tr.pivot.rotation.x = asin(clampf(dir.dot(HATCH_UP), -1, 1))
+	tr.yaw = yaw
+	tr.pitch = pitch
+
+
+## Only the cheek guns remain fixed in their window sockets.
 static func _fixed_guns(b: Node3D, inner: Node, to_b: Transform3D, arms: Node) -> Dictionary:
 	var out = {}
-	for id in ["cheekL", "cheekR", "radio"]:
+	for id in ["cheekL", "cheekR"]:
 		var at: Vector3 = _mark(inner, to_b, "Gun_%s_at" % id)
 		var to: Vector3 = _mark(inner, to_b, "Gun_%s_to" % id)
 		var gun = _gun(arms, true, b)
 		gun.transform = Transform3D(Basis.looking_at(to - at), at)
 		out[id] = gun.transform
-		# The hatch gun rides in a yoke; the cheek guns swing in their windows' sockets.
-		var up = _mark(inner, to_b, "Gun_%s_up" % id)
-		if up != null:
-			var turn = Basis.looking_at(to - at, up - at)
-			var level = Basis.looking_at((to - at).slide((up - at).normalized()), up - at)
-			var trunnion: Vector3 = -GUNS.waistL.guns[0]
-			_piece(arms, "Yoke", b).transform = Transform3D(level, at + turn * trunnion - level * trunnion)
 	return out
 
 
@@ -646,7 +669,7 @@ static func follow(parts: Dictionary) -> void:
 			if (c.at as Vector2).is_finite() and now.distance_to(c.at) < 0.002:
 				continue
 			var g: Dictionary = GUNS[c.gun]
-			gun = Transform3D(Basis(Vector3.UP, now.y), g.at) * Transform3D(Basis(Vector3.RIGHT, now.x), Vector3.ZERO) * Transform3D(Basis(), g.guns[c.n])
+			gun = c.mount.node.transform * c.mount.pivot.transform * Transform3D(Basis(), g.guns[c.n])
 		elif (c.at as Vector2).is_finite():
 			continue
 		else:

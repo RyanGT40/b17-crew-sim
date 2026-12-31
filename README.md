@@ -1,7 +1,7 @@
 # B-17 Crew Sim
 
 A co-op bomber crew game built in Godot 4.8. Fly a B-17 Flying Fortress, plot a course
-from the navigator's table, or walk back through the aircraft in flight to man a gun.
+from the navigator's table, keep radio watch or walk aft in flight to man a gun.
 Play solo, or share one bomber with up to six players.
 
 ![The B-17 in flight, seen from the chase camera](docs/chase.png)
@@ -91,6 +91,10 @@ see [Testing](#testing).
   the sea below. There is no aircraft marker. Plot a course, call the pilot with a turn
   time, then look out of the port window to check where you are. Whoever takes over gets
   your chart and log, mistakes included.
+- **Radio operator and gunner.** Tune the receiver, log what you hear and pass it to the
+  pilot and navigator. A step aft, the single .50 in the roof hatch covers the tail.
+  You can still hear the set there, but unless someone takes your place at the desk,
+  nobody's copying the next message.
 - **Floating origin.** The world shifts every 2 km to keep the bomber near the origin, so
   positions stay precise on long flights. Positions cross the network as absolute
   coordinates, because each player's origin moves on its own schedule.
@@ -125,6 +129,14 @@ or **Host a crew**. That keeps the fighters away. Leave the pilot's seat with **
 forward through the crawlway under the pilots and press **E** at the table on the left,
 just short of the bombardier. [Fly the two-leg exercise to Fish Hook](docs/navigator.md).
 
+New to the table? **Navigator tutorial · Solo** on the title screen teaches it one step at a
+time, using the real controls. **F10** returns to the menu.
+
+For [radio practice](docs/radio.md), tick **Radio practice** instead. Walk aft across the
+bomb bay catwalk and press **E** at **Radio operator**. Tune Red Crown on band 3, **5350 kc**.
+The call starts at 08:00:20 and repeats every minute. One fighter comes in high astern at
+08:00:55, whether you've passed the message or not.
+
 ## Controls
 
 | Where | Keys |
@@ -133,6 +145,8 @@ just short of the bombardier. [Fly the two-leg exercise to Fish Hook](docs/navig
 | In the cockpit | Hold right-click to lean in to the panel · click a switch · drag the throttles · K acknowledge the navigator's call |
 | On foot | WASD walk · mouse look (click to capture, Esc releases) · E take the station beside you |
 | Navigator | P pencil · D dividers · F visual fix · R dead reckoning · E eraser · C call selected leg · V window/chart · Space mark time · X leave |
+| Radio operator | P power · B band · drag tuning or use ←/→ · wheel or , . fine-tune · L log · ↑/↓ choose entry · C pass to crew · V cabin/desk · X leave |
+| Pilot or navigator | J acknowledge the radio operator's message |
 | Gunner | Mouse aim · click or Space fire · right-click zoom · arrows fine-aim · X leave · B drop bomb (bombardier) |
 | Norden sight | N opens it from the nose · mouse moves the telescope · click or Space marks the target · A arms the release · C picks a new target · right-click magnifies |
 | Anywhere | M sound |
@@ -140,8 +154,9 @@ just short of the bombardier. [Fly the two-leg exercise to Fish Hook](docs/navig
 There is no key for changing stations: leave your seat and walk. The map in the corner shows
 which ones are free.
 
-The eight stations are the pilot, the navigator, the bombardier (chin turret and bombs), the
-top turret, the ball turret, the left and right waist guns, and the tail guns.
+The ten stations are the pilot, the navigator, the bombardier (chin turret and bombs), the
+top turret, the radio desk, the radio hatch gun, the ball turret, the left and right waist
+guns, and the tail guns. One player can cover both radio room jobs or two can split them.
 
 ## Testing
 
@@ -165,8 +180,18 @@ godot --headless --path . --fixed-fps 60 -s res://tools/sim_check.gd
 # Plot and fly two legs, record sightings and pass the chart on. Omit --headless for pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/navigator_check.gd
 
-# Navigator, pilot and bombardier with 100 ms delay each way. Run without another host.
+# Take the whole navigator tutorial with real mouse and key input.
+godot --headless --path . --fixed-fps 60 -s res://tools/nav_tutorial_check.gd
+
+# Receive a diversion, pass it to the crew and defend the tail. Omit --headless for pictures.
+godot --headless --path . --fixed-fps 60 -s res://tools/radio_check.gd
+
+# Run multiplayer checks one at a time, without --fixed-fps or another host.
+# Navigator, pilot and bombardier with 100 ms delay each way.
 godot --headless --path . -s res://tools/nav_crew_check.gd
+
+# Radio watch, late navigator, relief operator, remote hatch gun and restart.
+godot --headless --path . -s res://tools/radio_crew_check.gd
 
 # Solo: visit the stations and save screenshots to _shots/
 godot --path . -- --tour
@@ -220,10 +245,13 @@ are the middle of three runs per build, alternating builds. The integrated GPU r
 | `scripts/norden.gd` | The bombsight: marking, steering and release |
 | `scripts/navigation.gd` | The crew's watch, flight log, course calls and acknowledgements |
 | `scripts/nav_desk.gd`, `scripts/nav_chart.gd` | Plotting tools, instruments and the sheets on the table |
+| `scripts/nav_tutorial.gd` | The navigator tutorial's steps and prompts |
+| `scripts/radio.gd` | Timed Morse traffic, receiver audio, watch log and interphone calls |
+| `scripts/radio_desk.gd`, `scripts/radio_face.gd` | Receiver controls, listening schedule and log, including the set and paper in the cabin |
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
 | `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, ocean, islands and tracers |
-| `tools/` | Walk, flight, navigation, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check |
+| `tools/` | Walk, flight, navigation, radio, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check |
 | `tools/blender/` | Builds the aircraft from the original model, and its guns, cabin and textures |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
@@ -240,6 +268,8 @@ are the middle of three runs per build, alternating builds. The integrated GPU r
 - Flights start in cruise. There is no runway, take-off or landing yet.
 - [Navigation](docs/navigator.md) is in still air, by true heading. Wind and drift, radio
   bearings and star sights are later stages.
+- The [radio](docs/radio.md) receives scheduled traffic. The operator can speak to the crew
+  over the interphone but can't transmit to a ground station yet.
 - A packaged build, so people can play without installing Godot.
 
 ## Credits

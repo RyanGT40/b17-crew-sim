@@ -32,12 +32,18 @@ Working:
 - The Norden sight (`norden.gd`): the bombardier marks a point, and the sight steers through the
   autopilot or, if the pilot is flying by hand, moves the direction indicator on the panel. Once
   armed, it releases one bomb by itself
-- Eight stations: pilot, navigator, bombardier with chin turret, top turret, ball turret,
-  left waist, right waist and tail. Players walk between them. The host refuses a station
-  that's out of reach. The navigator and bombardier can work in the nose at the same time
+- Ten stations: pilot, navigator, bombardier with chin turret, top turret, radio desk, radio
+  hatch gun, ball turret, left waist, right waist and tail. Players walk between them. The host
+  refuses a station that's out of reach. The navigator and bombardier can work in the nose at
+  the same time, and so can two people in the radio room
 - [Navigator's table](docs/navigator.md), stage 1: plot a course, keep a flight log, estimate
   position by dead reckoning and check it against the coast through the port window. The
   navigator calls a timed turn with `C`. The pilot acknowledges with `K` and flies the turn
+- Navigator tutorial (`nav_tutorial.gd`), solo, from the title screen. It uses the real controls,
+  holds the flight while the player reads, and ends with the pilot acknowledging the second leg
+- [Radio room](docs/radio.md), stage 1: tune the receiver, copy timed Morse, log it with `L` and
+  pass it on with `C`. The pilot and navigator answer with `J`. The hatch gun is a separate
+  station a step aft. In **Radio practice** a fighter attacks while the operator is busy
 - Walking the full length of the fuselage: nose, crawlway under the pilots, flight deck, bomb
   bay catwalk, radio room, waist and tail. You duck through the doorways
 - Co-op multiplayer over ENet, with prediction, interpolation and lag compensation
@@ -58,6 +64,8 @@ Not done, or weak:
 
 - **No runway, take-off or landing.** Below 40 m the aircraft counts as lost in the sea
 - **Navigation is in still air, by true heading.** No wind correction, radio or celestial fixes
+- **The radio only receives.** The traffic is a fixed schedule of made-up stations, and nothing
+  in the flight changes it
 - **Nothing to bomb** but sea and islands
 - **No joystick support.** Flight input is keys, either fully on or off
 - **Drawing cost on weak graphics.** At 1280x720 a Radeon RX 9070 XT needs less than 0.8 ms of
@@ -65,7 +73,7 @@ Not done, or weak:
   23 ms inside the aircraft, against 12 to 14 for `b87ecd2`, so it can't hold 60 frames a second
   there. The README has the table
 - No packaged build or GitHub release
-- No CI. Seven scripted checks report a pass or failure. Someone has to look at the tour pictures
+- No CI. Ten scripted checks report a pass or failure. Someone has to look at the tour pictures
 - The outer markings are low resolution: they are the original model's own sheet
 - No crew figures at unmanned stations
 - No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle
@@ -104,6 +112,7 @@ Not done, or weak:
     walking as the only way to change station, the Norden sight, and the navigator's plan
 14. Navigator stage 1 (`2b62ba4`): a working chart, watch and log at the port table. The
     crew can practise the two legs across Mercer Strait without fighters
+15. Navigator tutorial, and radio operator stage 1: the receiver, the log and the hatch gun
 
 ## Next steps
 
@@ -124,6 +133,8 @@ Suggested order. Ask Ryan before starting something large.
 8. **Crew figures at unmanned stations.**
 9. **Internet play without port forwarding**, through a relay or Steam networking.
 10. **Sound, fighter AI and a deeper damage model** (fires, control surfaces, repairs).
+11. **Radio stage 2:** transmitting, position reports and radio silence. See the
+    [later stages](docs/radio.md#later-stages).
 
 Open decision for Ryan: whether to buy a better aircraft model. Two were shortlisted on
 CGTrader: [a detailed exterior](https://www.cgtrader.com/3d-models/aircraft/historic-aircraft/boeing-b-17-flying-fortress-ww2)
@@ -178,8 +189,17 @@ godot --headless --path . --fixed-fps 60 -s res://tools/sim_check.gd
 godot --headless --path . --fixed-fps 60 -s res://tools/navigator_check.gd
 
 # Navigator, bombardier and late-joining pilot, then a handoff and a restart. No display.
-# Run the two co-op checks one at a time, with no other host and without --fixed-fps.
+# Run the three co-op checks one at a time, with no other host and without --fixed-fps.
 godot --headless --path . -s res://tools/nav_crew_check.gd
+
+# The whole navigator tutorial, with real mouse and key input. No display
+godot --headless --path . --fixed-fps 60 -s res://tools/nav_tutorial_check.gd
+
+# Copy, log and pass a message, then shoot down the fighter. Omit --headless for pictures
+godot --headless --path . --fixed-fps 60 -s res://tools/radio_check.gd
+
+# Radio operator, late navigator, relief operator, remote hatch gun and a restart. No display
+godot --headless --path . -s res://tools/radio_crew_check.gd
 
 # Co-op: starts its own second player, who bombs and then flies with 100 ms of lag each way.
 # No display. Takes about a minute, and nothing else may be hosting
@@ -204,7 +224,7 @@ godot --headless --path . -s res://tools/probe.gd
 godot --path . -s res://tools/parts_check.gd
 ```
 
-**Look for each check's verdict**, including `NAV failures=0` and `NAV CREW failures=0`.
+**Look for each check's verdict**, such as `NAV failures=0` or `RADIO CREW failures=0`.
 Require exit 0 and no `ERROR` or `SCRIPT ERROR`. Set a timeout outside Godot. A script error
 can leave the game running or, with `--quit-after`, return 0 without a verdict.
 
@@ -308,8 +328,9 @@ without a GPU.
 After any change, run the solo tour and look at the screenshots, because most mistakes here
 are visual. The README's pictures are its stops `11_side`, `02_cockpit`, `07_top` and
 `08_left_waist_gun`. The navigator guide uses `nav_plotter` and `nav_landfall` from
-`navigator_check.gd` at 1280x720. After touching `net.gd`, `combat.gd` or the stations,
-run both co-op checks and the lag test too. Tours skip screenshots headless. With a display,
+`navigator_check.gd` at 1280x720, and the radio guide uses `radio_desk` and `radio_hatch` from
+`radio_check.gd`. After touching `net.gd`, `combat.gd` or the stations, run all three co-op
+checks and the lag test too. Tours skip screenshots headless. With a display,
 `main.gd` hands PNG compression to a worker so it doesn't hold up the remote pilot's inputs.
 
 Lag test results on the B-17 so far:
@@ -323,6 +344,7 @@ Lag test results on the B-17 so far:
   from 258 to 363 shots. `9715189`, run three times in between on the same machine, gave 25 to
   31 kills, and 125 to 155 hits from 308 to 379 shots. One run with `--norewind` gave 4 kills,
   and 22 hits from 377 shots
+- With the radio room, two runs: 24 and 25 kills, 122 hits from 305 shots and 128 from 311
 
 Single runs vary a lot, so compare several, and compare hit rates (37 to 42% in all of these with
 lag compensation on, 6% without) before kills.
@@ -335,6 +357,7 @@ host repeated the last one and flew a step the pilot never had. `late_inputs()` 
 
 The two ObjectDB instances seen in the shutdown warning were an `AudioStreamGenerator`
 and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
+`radio_check.gd` has reported five at exit. The other three haven't been traced.
 
 ## Things that will trip you up
 
@@ -385,6 +408,14 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
   changes, check the labels in `nav_chart.gd` and the practice route. `nav_desk.gd` redraws
   the `Nav_papers` mesh's sheet with `SubViewport.UPDATE_ONCE` when the log changes and
   when the textures finish loading. Without the latter the first print can be blank.
+- **The hatch gun's mount is described twice.** `hatch_gun` in `props.py` and `hatch_mount()` in
+  `b17_model.gd` both put the gun 0.24 m aft on a track that slopes 16.3° down towards the tail.
+  Change them together. Its 20° to 32° of elevation is what clears the roof, the mount and the
+  view past the ammunition chute. `hatch_masked()` in `main.gd` holds fire near the fin and
+  aerials.
+- **Log requests name the copy the operator saw.** `copy_id` in `radio.gd` and the last eight
+  slips keep a delayed `L` from saving letters that arrived later. Like the flight log, the radio
+  log is sent as numbered edits and stays out of the snapshots.
 - **`hull.py` reads `SEGS`, `LINTELS`, `LANE`, `DUCK` and `STATIONS` out of `main.gd`.** After
   you change any of them, rebuild the interior so the floors and checks follow. It also repeats
   the sums in `ceiling_at()` (`main.gd`) and the eye height in `crew.gd`, so change those

@@ -59,6 +59,8 @@ var remote_shots := 0
 var _queue = []
 var _nav_seq := 0
 var _nav_seen := {}
+var _radio_seq := 0
+var _radio_seen := {}
 
 
 func _ready() -> void:
@@ -114,6 +116,7 @@ func leave() -> void:
 	est = -1.0
 	_queue.clear()
 	_nav_seen.clear()
+	_radio_seen.clear()
 
 
 func _sender() -> int:
@@ -146,11 +149,12 @@ func drain() -> void:
 
 func _on_peer_connected(id: int) -> void:
 	if is_host():
-		_welcome.rpc_id(id, g.owners, g.dead, g.combat.kills, g.combat.bombs_left, g.nav.pack())
+		_welcome.rpc_id(id, g.owners, g.dead, g.combat.kills, g.combat.bombs_left, g.nav.pack(), g.radio.pack())
 
 
 func _on_peer_disconnected(id: int) -> void:
 	_nav_seen.erase(id)
+	_radio_seen.erase(id)
 	g.remove_avatar(id)
 	if is_host():
 		for i in g.owners.size():
@@ -160,12 +164,13 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array) -> void:
-	_in(func(): _on_welcome(owners, dead, kills, bombs, notebook))
+func _welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array, watch: Array) -> void:
+	_in(func(): _on_welcome(owners, dead, kills, bombs, notebook, watch))
 
 
-func _on_welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array) -> void:
+func _on_welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array, watch: Array) -> void:
 	g.nav.unpack(notebook)
+	g.radio.unpack(watch)
 	g.owners = owners
 	g.combat.kills = kills
 	g.combat.bombs_left = bombs
@@ -178,7 +183,7 @@ func snapshot() -> Array:
 	var b = g.bomber
 	return [tick, b.pack_state(g.ox, g.oz), g.combat.pack(), pilot_ack,
 		b.hp, b.eng, g.combat.kills, g.combat.bombs_left,
-		g.norden.mark, g.norden.armed, g.norden.released]
+		g.norden.mark, g.norden.armed, g.norden.released, g.ammo[g.HATCH]]
 
 
 func send() -> void:
@@ -214,6 +219,7 @@ func _on_snap(s: Array) -> void:
 	g.norden.mark = s[8]
 	g.norden.armed = s[9]
 	g.norden.released = s[10]
+	g.ammo[g.HATCH] = s[11]
 	if est < 0.0:
 		est = t
 		b.unpack_state(s[1], g.ox, g.oz)
@@ -445,6 +451,9 @@ func _release(i: int) -> void:
 		g.bomber.autopilot = false   # empty-seat hold is independent of the pilot's switch
 	elif i == 1:
 		g.norden.clear()
+	elif i == g.RADIO:
+		# The set stays tuned and the log stays aboard. Loose copy does not.
+		publish_radio([g.radio.revision + 1, "clear", 0])
 	_set_owner(i, 0)
 
 
@@ -452,6 +461,8 @@ func _set_owner(i: int, who: int) -> void:
 	g.owners[i] = who
 	st_lag[i] = 0
 	g.st_fire[i] = false
+	if i == g.HATCH:
+		g.st_aim[i] = Vector2(g.Model.HATCH_REST, PI)
 	if i == 0:
 		pilot_inputs.clear()
 		pilot_ack = -1
@@ -490,6 +501,11 @@ func _aim(i: int, pitch: float, yaw: float, fire: bool, view: int) -> void:
 func _on_aim(who: int, i: int, pitch: float, yaw: float, fire: bool, view: int) -> void:
 	if i < 0 or i >= g.STATIONS.size() or not g.STATIONS[i].has("yaw") or g.owners[i] != who:
 		return
+	if i == g.HATCH:
+		var st: Dictionary = g.STATIONS[i]
+		if not is_finite(pitch) or not is_finite(yaw) or pitch < st.pmin - 0.00001 or pitch > st.pmax + 0.00001 or absf(yaw - st.yaw) > st.yaw_r + 0.00001:
+			g.st_fire[i] = false
+			return
 	g.st_aim[i] = Vector2(pitch, yaw)
 	g.st_fire[i] = fire
 	if is_host():
@@ -528,6 +544,44 @@ func _ink(epoch: int, e: Array) -> void:
 	_in(func():
 		if g.nav.epoch == epoch:
 			g.nav.apply(e))
+
+
+## Only the operator may work the set. The other two positions can confirm
+## hearing the current interphone call, independently of the navigator's K.
+func request_radio(op: String, value := 0) -> void:
+	_radio_seq += 1
+	_req_radio.rpc_id(1, g.nav.epoch, _radio_seq, op, value)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _req_radio(epoch: int, serial: int, op: String, value: int) -> void:
+	var who = _sender()
+	_in(func(): _on_radio(who, epoch, serial, op, value))
+
+
+func _on_radio(who: int, epoch: int, serial: int, op: String, value: int) -> void:
+	if not is_host() or not g.started or g.dead or who == 0 or epoch != g.nav.epoch:
+		return
+	var seat: int = 0 if op == "pilot" else g.NAV if op == "navigator" else g.RADIO
+	if who != g.owners[seat] or serial <= _radio_seen.get(who, 0):
+		return
+	_radio_seen[who] = serial
+	publish_radio(g.radio.edit(op, value))
+
+
+func publish_radio(e: Array) -> void:
+	if e.is_empty():
+		return
+	g.radio.apply(e)
+	if online():
+		_watch.rpc(g.nav.epoch, e)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _watch(epoch: int, e: Array) -> void:
+	_in(func():
+		if epoch == g.nav.epoch:
+			g.radio.apply(e))
 
 
 func request_control(action: String) -> void:

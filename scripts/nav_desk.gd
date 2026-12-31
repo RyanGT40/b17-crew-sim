@@ -51,6 +51,7 @@ func _ready() -> void:
 	add_child(chart)
 	chart.setup(nav, g.ocean_mat)
 	get_viewport().size_changed.connect(_fit)
+	g.lesson.visibility_changed.connect(_fit)
 	_fit()
 	hide()
 	if DisplayServer.get_name() != "headless":
@@ -60,8 +61,12 @@ func _ready() -> void:
 
 func _fit() -> void:
 	var vs := get_viewport_rect().size
-	scale = Vector2.ONE * minf(vs.x / BOARD.x, vs.y / BOARD.y)
-	position = (vs - BOARD * scale) / 2
+	var board := BOARD
+	if g.lesson.is_visible_in_tree():
+		vs.y = maxf(1.0, vs.y - g.lesson.HEIGHT)
+		board.y = 683   # the instructor replaces the usual hints
+	scale = Vector2.ONE * minf(vs.x / board.x, vs.y / board.y)
+	position = (vs - board * scale) / 2
 
 
 ## A single idle viewport supplies the actual sheets seen by crew walking past.
@@ -352,7 +357,13 @@ func _draw() -> void:
 		_button(_tab(i), "[%s] %s" % [OS.get_keycode_string(k), TOOLS[k]], tool == k)
 	_instruments(now)
 	_log(now)
+	if g.lesson.visible:
+		return
 	draw_rect(Rect2(0, 683, 1280, 37), Color("242a26"))
+	var note: String = g.radio.notice(g.Radio.NAVIGATOR)
+	if not note.is_empty():
+		_text(18, 707, note, 17, IVORY)
+		return
 	_text(18, 707, g.msg_text if g.msg_t > 0 else _hint(), 15, IVORY)
 	_text(723, 707, "Wheel zoom · RMB pan/cancel · Home · V window · X leave", 15, IVORY)
 
@@ -443,7 +454,13 @@ func _log(t: int) -> void:
 		_text(columns[i], 237, titles[i], 14, INK, chart.type, columns[i + 1] - columns[i])
 	for i in 7:
 		draw_line(Vector2(846, 244 + 27 * i), Vector2(1246, 244 + 27 * i), Chart.GRID)
-	if nav.rows.is_empty():
+	if nav.rows.is_empty() and g.radio.exercise:
+		_text(858, 274, "Radio watch     /     Diversion", 18, RED, serif)
+		_text(858, 302, "Listen for a call from the radio room.", 16, LEAD, hand)
+		_text(858, 329, "Check your position at the time of the call.", 16, LEAD, hand)
+		_text(858, 356, "Plot the new leg from there.", 16, LEAD, hand)
+		_text(858, 389, "Give the pilot a heading and a turn time.", 16, LEAD, hand)
+	elif nav.rows.is_empty():
 		_text(858, 274, "Exercise 1     /     Outward leg", 18, RED, serif)
 		_text(858, 302, "Plot from D.P. to Gate Island.", 17, LEAD, hand)
 		_text(858, 329, "Turn for Fish Hook. Call both courses.", 16, LEAD, hand)

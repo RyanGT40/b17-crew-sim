@@ -16,7 +16,7 @@ const AMBER := Color(1.0, 0.7, 0.28)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_font = SystemFont.new()
 	_font.font_names = PackedStringArray(["Bahnschrift", "Segoe UI", "Arial"])
 	_bold = SystemFont.new()
@@ -33,8 +33,22 @@ func _text(pos: Vector2, s: String, size := 15, col := WHITE, bold := false, ali
 
 func _draw() -> void:
 	var vs = get_viewport_rect().size
+	if g.lesson.visible:
+		if g.mode == "walk":
+			_draw_crew_panel()
+		elif g.mode == "pilot" and g.nav.order:
+			_draw_call(Vector2(vs.x / 2, vs.y - g.lesson.HEIGHT - 36))
+		return
 	if g.shake > 0.05:
 		draw_rect(Rect2(Vector2.ZERO, vs), Color(0.8, 0.1, 0.08, g.shake * 0.16))
+	if g.mode == "radio" and not g.dead:
+		if not g.radio_desk.visible:
+			_pill(Vector2(vs.x / 2, vs.y - 30), "V receiver  ·  X leave desk", 15)
+		return
+	if not g.dead and (g.mode == "pilot" or g.mode == "nav" and g.nav_window):
+		var note: String = g.radio.notice(g.Radio.PILOT if g.mode == "pilot" else g.Radio.NAVIGATOR)
+		if note != "":
+			_pill(Vector2(vs.x / 2, vs.y * 0.43 if g.mode == "pilot" else vs.y - 78), note, 16)
 	if g.mode == "nav" and not g.dead:
 		if g.nav_window:
 			var watch := "%s  ·  [Space] Mark %s" % [g.nav.clock(g.nav_time()), g.nav.clock(g.nav.hack)]
@@ -52,10 +66,7 @@ func _draw() -> void:
 		if g.norden.tracking() and not g.norden.released and g.panel_focus <= 0.1:
 			_pill(Vector2(vs.x / 2, 96), "Bomb run  ·  " + _run_text(), 16)
 		if g.nav.order and g.panel_focus <= 0.1:
-			var row: Dictionary = g.nav.find_row(g.nav.order)
-			var status := "Roger" if g.nav.roger else "[K] Roger"
-			var note := "Navigator   %s    %s" % [g.nav.instruction(row, g.nav_time()), status]
-			_pill(Vector2(vs.x / 2, vs.y - 113), note, 16)
+			_draw_call(Vector2(vs.x / 2, vs.y - 113))
 	if g.panel_focus > 0.1 and not g.dead:
 		_pill(Vector2(vs.x / 2, vs.y - 26), g.Cockpit.settings(g.bomber), 15)
 		return
@@ -66,6 +77,12 @@ func _draw() -> void:
 		_draw_crew_panel()
 	_draw_instruments(vs)
 	_draw_center(vs)
+
+
+func _draw_call(pos: Vector2) -> void:
+	var row: Dictionary = g.nav.find_row(g.nav.order)
+	var status := "Roger" if g.nav.roger else "[K] Roger"
+	_pill(pos, "Navigator   %s    %s" % [g.nav.instruction(row, g.nav_time()), status], 16)
 
 
 func _draw_crew_panel() -> void:
@@ -194,7 +211,11 @@ func _draw_instruments(vs: Vector2) -> void:
 
 func _draw_center(vs: Vector2) -> void:
 	var c = vs / 2
-	if g.mode == "gun" and not g.optics:
+	if g.mode == "gun" and g.cur == g.HATCH:
+		# Use the actual ring and bead. Do not draw a second, floating sight.
+		if g.ammo[g.cur] <= 0 or g.hatch_masked():
+			_pill(c + Vector2(0, 103), "Box empty" if g.ammo[g.cur] <= 0 else "Tail or aerial in line of fire · raise the gun", 16)
+	elif g.mode == "gun" and not g.optics:
 		var col = AMBER
 		draw_arc(c, 44, 0, TAU, 48, col, 2.0)
 		draw_circle(c, 2.5, col)

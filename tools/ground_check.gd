@@ -127,6 +127,7 @@ func _initialize() -> void:
 		return
 	charts()
 	mistakes()
+	settle()
 	weather()
 	engines()
 	replay()
@@ -247,6 +248,32 @@ func mistakes() -> void:
 		tick(b, hold(b, aim(b, -0.015), -1.0))
 	print("GROUND ditching: ", b.wreck)
 	check(b.wreck.begins_with("Ditched"), "a slow, level ditching saves the crew")
+
+
+## However hard the stick is pulled, the wheels leave the ground once or skip a little. They
+## used to let go and grip again on every tick, which shook the whole picture.
+func settle() -> void:
+	for pull in [0.2, 0.35, 0.5, 0.75, 1.0]:
+		var b = on_runway()
+		b.flaps = 0.25
+		b.flap_target = 0.25
+		var was := true
+		var at := []
+		var up := 0.0
+		for i in 60 * 60:
+			tick(b, Vector4(pull if b.speed > 38.0 else 0.0, 0, 0, 1))
+			if b.down != was:
+				was = b.down
+				at.append(i)
+			up = maxf(up, b.clearance())
+			if b.clearance() > 20.0:
+				break
+		var busiest := 0
+		for i in at.size():
+			busiest = maxi(busiest, at.filter(func(t): return t >= at[i] and t < at[i] + 60).size())
+		print("GROUND stick %.2f back: wheels leave or touch %d times, at most %d in a second, reaches %.0f m" % [pull, at.size(), busiest, up])
+		check(busiest <= 3, "wheels don't chatter with the stick %.2f back" % pull)
+		check(up > 20.0 and b.wreck == "", "and it gets away")
 
 
 func weather() -> void:

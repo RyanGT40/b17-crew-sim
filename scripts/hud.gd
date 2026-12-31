@@ -6,6 +6,8 @@ var g   # main.gd
 var _font: SystemFont
 var _bold: SystemFont
 var _panel: StyleBoxFlat
+var _lift := 0.0
+var sheet := Control.new()   # the report. main.gd puts it in front of the desks, so that everyone aboard can read it
 
 const MAP_W := 300.0
 const WHITE := Color(1, 1, 1)
@@ -25,6 +27,14 @@ func _ready() -> void:
 	_panel = StyleBoxFlat.new()
 	_panel.bg_color = Color(0.055, 0.07, 0.086, 0.66)
 	_panel.set_corner_radius_all(8)
+	sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sheet.draw.connect(_draw_report)
+
+
+func _process(_dt: float) -> void:
+	sheet.visible = g.report_t > 0.0 and not g.dead
+	if sheet.visible:
+		sheet.queue_redraw()
 
 
 func _text(pos: Vector2, s: String, size := 15, col := WHITE, bold := false, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
@@ -33,42 +43,45 @@ func _text(pos: Vector2, s: String, size := 15, col := WHITE, bold := false, ali
 
 func _draw() -> void:
 	var vs = get_viewport_rect().size
+	_lift = (_lines(g.hints_text(), 15).size() - 1) * 25.0   # a long hint takes two lines
 	if g.lesson.visible:
 		if g.mode == "walk":
 			_draw_crew_panel()
 		elif g.mode == "pilot" and g.nav.order:
 			_draw_call(Vector2(vs.x / 2, vs.y - g.lesson.HEIGHT - 36))
 		return
-	if g.shake > 0.05:
-		draw_rect(Rect2(Vector2.ZERO, vs), Color(0.8, 0.1, 0.08, g.shake * 0.16))
+	if g.hurt > 0.05:
+		draw_rect(Rect2(Vector2.ZERO, vs), Color(0.8, 0.1, 0.08, g.hurt * 0.16))
 	if g.mode == "radio" and not g.dead:
 		if not g.radio_desk.visible:
-			_pill(Vector2(vs.x / 2, vs.y - 30), "V receiver  ·  X leave desk", 15)
+			_pill(Vector2(vs.x / 2, vs.y - 30), "{cabin} receiver  ·  {leave} leave desk", 15)
 		return
 	if not g.dead and (g.mode == "pilot" or g.mode == "nav" and g.nav_window):
 		var note: String = g.radio.notice(g.Radio.PILOT if g.mode == "pilot" else g.Radio.NAVIGATOR)
-		if note != "":
+		if note != "" and g.report_t <= 0.0:
 			_pill(Vector2(vs.x / 2, vs.y * 0.43 if g.mode == "pilot" else vs.y - 78), note, 16)
 	if g.mode == "nav" and not g.dead:
 		if g.nav_window:
-			var watch := "%s  ·  [Space] Mark %s" % [g.nav.clock(g.nav_time()), g.nav.clock(g.nav.hack)]
+			var watch := "%s  ·  {mark_time} Mark %s" % [g.nav.clock(g.nav_time()), g.nav.clock(g.nav.hack)]
 			_pill(Vector2(vs.x / 2, vs.y - 30), watch + "  ·  " + g.hints_text(), 15)
 			if g.msg_t > 0.0:
 				_pill(Vector2(vs.x / 2, 50), g.msg_text, 16)
 		return
 	if g.mode == "pilot" and not g.dead:
-		var action = "throttle" if g.cockpit.grabbing else g.cockpit_pick(get_local_mouse_position())
+		# With a gamepad in use the pointer is hidden, and isn't on anything.
+		var action = "throttle" if g.cockpit.grabbing else "" if g.sticks.on_pad else g.cockpit_pick(get_local_mouse_position())
 		if action != "":
 			_pill(Vector2(vs.x / 2, vs.y - 113), g.Cockpit.LABELS[action], 16)
 		if g.flight().get("coach", false) and g.report_t <= 0.0:
-			_pill(Vector2(vs.x / 2, vs.y - 72), g.landing.coach(), 17)
+			_pill(Vector2(vs.x / 2, vs.y - 74 - _lift), g.landing.coach(), 17)
 		if g.bomber.stalled():
 			_pill(Vector2(vs.x / 2, vs.y * 0.27), "STALL  ·  LOWER NOSE", 22)
 		# Leaning in to the panel, the direction indicator says the same without covering the gauges.
 		if g.norden.tracking() and not g.norden.released and g.panel_focus <= 0.1:
 			_pill(Vector2(vs.x / 2, 96), "Bomb run  ·  " + _run_text(), 16)
-		if g.nav.order and g.panel_focus <= 0.1:
-			_draw_call(Vector2(vs.x / 2, vs.y - 113))
+		# Once it's been answered and flown, it is only in the way.
+		if g.nav.order and g.panel_focus <= 0.1 and not (g.nav.roger and g.nav_time() > g.nav.find_row(g.nav.order).eta + 60):
+			_draw_call(Vector2(vs.x / 2, vs.y - 113 - _lift))
 	if g.panel_focus > 0.1 and not g.dead:
 		_pill(Vector2(vs.x / 2, vs.y - 26), g.Cockpit.settings(g.bomber), 15)
 		return
@@ -79,23 +92,25 @@ func _draw() -> void:
 		_draw_crew_panel()
 	_draw_instruments(vs)
 	_draw_center(vs)
-	if g.report_t > 0.0 and not g.dead:
-		_draw_report(vs)
 
 
-func _draw_report(vs: Vector2) -> void:
-	var box := Rect2(vs.x / 2 - 270, 84, 540, 62 + 27 * g.report.size())
-	draw_style_box(_panel, box)
-	_text(box.position + Vector2(20, 36), "Landing report", 24, WHITE, true)
+func _draw_report() -> void:
+	var mission: bool = g.flight().has("orders")
+	var wide := 640.0 if mission else 540.0
+	var at := Vector2((get_viewport_rect().size.x - wide) / 2, 84)
+	var solid: StyleBoxFlat = _panel.duplicate()
+	solid.bg_color.a = 0.94 if g.mode in ["nav", "radio"] else 0.66   # the paper on a desk would show through
+	sheet.draw_style_box(solid, Rect2(at, Vector2(wide, 62 + 27 * g.report.size())))
+	sheet.draw_string(_bold, at + Vector2(20, 36), "Mission report" if mission else "Landing report", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, WHITE)
 	for i in g.report.size():
 		var part: PackedStringArray = g.report[i].split("\t")
-		_text(box.position + Vector2(20, 66 + i * 27), part[0], 16, DIM)
-		_text(box.position + Vector2(130, 66 + i * 27), part[1], 17)
+		sheet.draw_string(_font, at + Vector2(20, 66 + i * 27), part[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, DIM)
+		sheet.draw_string(_font, at + Vector2(130, 66 + i * 27), part[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, WHITE)
 
 
 func _draw_call(pos: Vector2) -> void:
 	var row: Dictionary = g.nav.find_row(g.nav.order)
-	var status := "Roger" if g.nav.roger else "[K] Roger"
+	var status := "Roger" if g.nav.roger else "{answer} Roger"
 	_pill(pos, "Navigator   %s    %s" % [g.nav.instruction(row, g.nav_time()), status], 16)
 
 
@@ -240,21 +255,58 @@ func _draw_center(vs: Vector2) -> void:
 			draw_line(c + d * 52, c + d * 70, col, 2.0)
 	elif g.mode == "walk":
 		draw_circle(c, 2.5, WHITE)
-	if (g.mode == "walk" or g.mode == "gun") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and g.tour == "":
+	if (g.mode == "walk" or g.mode == "gun") and not g.dead and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and g.tour == "" and not g.sticks.on_pad:
 		_pill(Vector2(c.x, vs.y * 0.66), "Click to capture the mouse · Esc releases it", 13)
 	if g.mode == "walk" and g.near >= 0:
-		_pill(Vector2(c.x, vs.y - 110), "[E]  " + g.STATIONS[g.near].name, 16)
+		_pill(Vector2(c.x, vs.y - 110 - _lift), "{take}  " + g.STATIONS[g.near].name, 17)
 	if g.msg_t > 0.0:
 		var a = clampf(g.msg_t * 2.0, 0, 1)
-		_text(Vector2(2, 52), g.msg_text, 28, Color(0, 0, 0, 0.5 * a), true, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
-		_text(Vector2(0, 50), g.msg_text, 28, Color(1, 1, 1, a), true, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
-	_pill(Vector2(c.x, vs.y - 30), g.hints_text(), 14)
+		var room := vs.x - 740.0   # between the panels
+		var px := 28 if g.glyphs.width(_bold, g.msg_text, 28) <= room else 21
+		var lines := _wrap(g.msg_text, px, room)
+		for i in lines.size():
+			var y := 50.0 + i * (px + 8)
+			g.glyphs.draw(self, _bold, Vector2(c.x + 2, y + 2), lines[i], px, Color(0, 0, 0, 0.5 * a), true)
+			g.glyphs.draw(self, _bold, Vector2(c.x, y), lines[i], px, Color(1, 1, 1, a), true)
+	_pill(Vector2(c.x, vs.y - 30), g.hints_text(), 15)
 
 
+func _wrap(s: String, px: int, room: float) -> Array:
+	var out := [""]
+	for word in s.split(" "):
+		var longer: String = word if out.back() == "" else out.back() + " " + word
+		if out.back() != "" and g.glyphs.width(_bold, longer, px) > room:
+			out.append(word)
+		else:
+			out[-1] = longer
+	return out
+
+
+## Broken at a dot, about half way, if it won't fit across the window.
+func _lines(s: String, size: int) -> Array:
+	var room := get_viewport_rect().size.x - 60.0
+	var whole: float = g.glyphs.width(_font, s, size)
+	if whole <= room:
+		return [s]
+	var parts := s.split("  ·  ")
+	var first := parts[0]
+	var n := 1
+	while n < parts.size() - 1 and g.glyphs.width(_font, first, size) < whole * 0.46:
+		first += "  ·  " + parts[n]
+		n += 1
+	return [first, "  ·  ".join(parts.slice(n))] if n < parts.size() else [s]
+
+
+## A line of text on a dark strip. A second line, if it needs one, goes above.
 func _pill(center: Vector2, s: String, size: int) -> void:
-	var tw = _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	draw_style_box(_panel, Rect2(center.x - tw / 2 - 14, center.y - size - 6, tw + 28, size + 18))
-	_text(Vector2(center.x - tw / 2, center.y + 2), s, size)
+	var lines := _lines(s, size)
+	var tw := 0.0
+	for l in lines:
+		tw = maxf(tw, g.glyphs.width(_font, l, size))
+	var tall := (lines.size() - 1) * (size + 10.0)
+	draw_style_box(_panel, Rect2(center.x - tw / 2 - 14, center.y - size - 6 - tall, tw + 28, size + 18 + tall))
+	for i in lines.size():
+		g.glyphs.draw(self, _font, Vector2(center.x, center.y + 2 - tall + i * (size + 10.0)), lines[i], size, WHITE, true)
 
 
 func _draw_markers(vs: Vector2) -> void:

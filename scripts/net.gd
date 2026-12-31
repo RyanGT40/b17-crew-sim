@@ -149,7 +149,7 @@ func drain() -> void:
 
 func _on_peer_connected(id: int) -> void:
 	if is_host():
-		_welcome.rpc_id(id, g.owners, g.dead, g.combat.kills, g.combat.bombs_left, g.nav.pack(), g.radio.pack(), g.flying)
+		_welcome.rpc_id(id, g.owners, g.dead, g.combat.kills, g.combat.bombs_left, g.nav.pack(), g.radio.pack(), g.flying, g.dinghy.lit)
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -164,11 +164,11 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array, watch: Array, flight: String) -> void:
-	_in(func(): _on_welcome(owners, dead, kills, bombs, notebook, watch, flight))
+func _welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array, watch: Array, flight: String, flare: float) -> void:
+	_in(func(): _on_welcome(owners, dead, kills, bombs, notebook, watch, flight, flare))
 
 
-func _on_welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array, watch: Array, flight: String) -> void:
+func _on_welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array, watch: Array, flight: String, flare: float) -> void:
 	g.flying = flight
 	g.nav.unpack(notebook)
 	g.radio.unpack(watch)
@@ -176,6 +176,7 @@ func _on_welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Ar
 	g.combat.kills = kills
 	g.combat.bombs_left = bombs
 	g.join_game(dead)
+	g.dinghy.fire(flare)
 
 
 # --- sending, once per tick --------------------------------------------------------------
@@ -291,6 +292,7 @@ func _place_bomber(a: Dictionary, b, k: float, extra: float) -> void:
 		B.position = pos
 		B.basis = bs
 	B.speed = spd
+	B.meet_air()
 
 
 # --- client pilot: prediction and reconciliation ------------------------------------------
@@ -455,6 +457,7 @@ func _release(i: int) -> void:
 	elif i == 1:
 		g.norden.clear()
 	elif i == g.RADIO:
+		publish_radio(g.radio.edit("key", 0))
 		# The set stays tuned and the log stays aboard. Loose copy does not.
 		publish_radio([g.radio.revision + 1, "clear", 0])
 	_set_owner(i, 0)
@@ -569,7 +572,10 @@ func _on_radio(who: int, epoch: int, serial: int, op: String, value: int) -> voi
 	if who != g.owners[seat] or serial <= _radio_seen.get(who, 0):
 		return
 	_radio_seen[who] = serial
-	publish_radio(g.radio.edit(op, value))
+	var kc: int = g.radio.kc
+	publish_radio(g.radio.edit(op, value, g.air_tick()))
+	if g.radio.kc != kc and g.radio.key_at >= 0:   # whoever was listening has lost it, so the dash begins again
+		publish_radio([g.radio.revision + 1, "key", g.air_tick()])
 
 
 func publish_radio(e: Array) -> void:
@@ -613,6 +619,19 @@ func _tower() -> void:
 	_in(func():
 		if is_host() and g.started and not g.dead and g.owners[0] == who:
 			msg_all(g.landing.tower()))
+
+
+## The men in the dinghy have fired one of their flares.
+func flare() -> void:
+	if online():
+		_flare.rpc()
+	else:
+		g.dinghy.fire()
+
+
+@rpc("authority", "call_local", "reliable")
+func _flare() -> void:
+	_in(func(): g.dinghy.fire())
 
 
 func report(lines: PackedStringArray) -> void:

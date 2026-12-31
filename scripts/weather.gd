@@ -1,0 +1,161 @@
+extends RefCounted
+## The weather over the strait, worked out from a place and the flight's own clock. Nothing here
+## is stored or random, so every machine feels the same gust at the same moment, and feels it
+## again each time a remote pilot's prediction is replayed. storm.gd draws it.
+##
+## A front lies across the strait and moves over it. depth() says how far a place is into it,
+## from 0 in the fine air ahead to 1 in the storm, and the rest follows from that. The figures
+## are tuned for the game: bad, but with room under the cloud for an approach.
+const FINE := 45000.0      # how far you can see ahead of it, metres
+const MURK := 2700.0       # and in the storm
+const CLOUD := 90.0        # and inside a cloud
+const CEILING := 1500.0    # height of the first cloud over the leading edge
+const SCUD := 230.0        # and of the storm's
+const SLOT := 2.6          # seconds. Each may hold one flash of lightning
+
+var front := {}            # from the flight's entry in flights.gd. Empty in steady weather
+var calm := Vector2.ZERO
+var _way := Vector2.ZERO
+
+
+func set_up(flight: Dictionary) -> void:
+	front = flight.get("front", {})
+	calm = flight.get("wind", Vector2.ZERO)
+	if not front.is_empty():
+		_way = Vector2(sin(deg_to_rad(front.way)), -cos(deg_to_rad(front.way)))
+
+
+## Metres behind the leading edge, negative ahead of it.
+func behind(at: Vector2, t: float) -> float:
+	return -INF if front.is_empty() else front.reach + front.pace * t - at.dot(_way)
+
+
+func depth(at: Vector2, t: float) -> float:
+	return 0.0 if front.is_empty() else smoothstep(0.0, front.width, behind(at, t))
+
+
+## The heaviest rain and lowest cloud come round every few minutes. It can pay to wait.
+func squall(at: Vector2, t: float) -> float:
+	return 0.5 + 0.5 * sin(t / 27.0 + at.x / 2500.0)
+
+
+# --- the air -------------------------------------------------------------------------------
+
+## The wind without its gusts: x east, y up, z south, the way the air is going. It blows harder
+## away from the ground.
+func steady(at: Vector2, height: float, t: float) -> Vector3:
+	if front.is_empty():
+		return Vector3(calm.x, 0, calm.y)
+	var v: Vector2 = front.ahead.lerp(front.astern, depth(at, t)) * (1.0 + 0.35 * smoothstep(0.0, 300.0, height))
+	return Vector3(v.x, 0, v.y)
+
+
+## Waves in the air from 350 metres to two kilometres long, also drifting by with time. So an
+## aircraft meets them faster than the tower does.
+func air(at: Vector2, height: float, t: float) -> Vector3:
+	var out := steady(at, height, t)
+	var d := depth(at, t)
+	if d <= 0.0:
+		return out
+	var x := at.x * TAU
+	var y := at.y * TAU
+	var gust := 0.5 * sin(x / 2200 + y / 3100 + t * 0.21) + 0.3 * sin(y / 900 - x / 1300 + t * 0.47) + 0.2 * sin(x / 380 + y / 420 + t * 1.15)
+	var veer := 0.6 * sin(y / 1900 - x / 2600 + t * 0.17 + 2.0) + 0.4 * sin(x / 760 + y / 830 + t * 0.58 + 1.0)
+	var rise := 0.6 * sin(x / 640 + y / 560 + t * 0.7) + 0.4 * sin(y / 330 - x / 390 + t * 1.3 + 4.0)
+	var along := Vector3(out.x, 0, out.z)
+	return out + d * (along * 0.34 * gust + along.cross(Vector3.UP) * 0.2 * veer + Vector3.UP * 2.6 * rise * smoothstep(0.0, 150.0, height))
+
+
+## How the rough air tips the aircraft about: pitching, yawing and rolling, radians a second.
+func rough(at: Vector2, height: float, t: float) -> Vector3:
+	var d := depth(at, t) * lerpf(0.45, 1.0, smoothstep(0.0, 150.0, height))
+	if d <= 0.0:
+		return Vector3.ZERO
+	var x := at.x * TAU
+	var y := at.y * TAU
+	return d * Vector3(0.010 * sin(x / 300 + y / 270 + t * 1.7), 0.0,
+		0.055 * sin(y / 430 - x / 520 + t * 0.9 + 1.5) + 0.035 * sin(x / 230 + y / 250 + t * 1.9))
+
+
+# --- what you can see ----------------------------------------------------------------------
+
+## The underside of the cloud, in metres.
+func base(at: Vector2, t: float) -> float:
+	var d := depth(at, t)
+	return INF if front.is_empty() else lerpf(CEILING, SCUD, pow(d, 0.7)) - 45.0 * d * squall(at, t)
+
+
+## 0 below the cloud, 1 inside it.
+func inside(at: Vector2, height: float, t: float) -> float:
+	if front.is_empty():
+		return 0.0
+	var under := base(at, t)
+	return smoothstep(0.15, 0.4, depth(at, t)) * smoothstep(under - 35.0, under + 45.0, height)
+
+
+func sight(at: Vector2, height: float, t: float) -> float:
+	var d := depth(at, t)
+	var murk := FINE * pow(MURK * (1.0 - 0.32 * squall(at, t)) / FINE, d)
+	return murk * pow(CLOUD / murk, inside(at, height, t))
+
+
+func rain(at: Vector2, t: float) -> float:
+	return smoothstep(0.45, 0.9, depth(at, t)) * (0.6 + 0.4 * squall(at, t))
+
+
+# --- lightning -----------------------------------------------------------------------------
+
+static func _dice(n: int, k: int) -> float:
+	return fposmod(sin(n * 12.9898 + k * 78.233) * 43758.5453, 1.0)
+
+
+## The flash in slot n, as [when, where, how bright], or nothing.
+func flash(n: int) -> Array:
+	if front.is_empty() or n < 0 or _dice(n, 0) > 0.75:
+		return []
+	var when := (n + 0.8 * _dice(n, 1)) * SLOT
+	# Behind the leading edge at first, then anywhere over the strait.
+	var middle := Vector2(0, -5000)
+	var edge := behind(middle, when)
+	var along := lerpf(minf(edge - 8900.0, -8000.0), minf(edge - 900.0, 8000.0), _dice(n, 2))
+	var side := lerpf(-9000.0, 9000.0, _dice(n, 3))
+	return [when, middle + _way * along + _way.orthogonal() * side, 0.5 + 0.5 * _dice(n, 4)]
+
+
+## How brightly the flashes of the last moment still light the cloud, as seen from here.
+func glow(at: Vector2, t: float) -> float:
+	var out := 0.0
+	var n := floori(t / SLOT)
+	for f in [flash(n), flash(n - 1)]:
+		if not f.is_empty() and t >= f[0]:
+			var since: float = t - f[0]
+			var flicker := exp(-since * 14.0) + (0.7 * exp(-(since - 0.13) * 9.0) if since > 0.13 else 0.0)
+			out += f[2] * flicker * clampf(1.3 - at.distance_to(f[1]) / 14000.0, 0.15, 1.0)
+	return minf(out, 1.5)
+
+
+## Sound takes three seconds to cover a kilometre, so counting from the flash to the thunder says
+## how far off it was.
+func thunder(at: Vector2, t: float) -> float:
+	var out := 0.0
+	var n := floori(t / SLOT)
+	for i in 11:
+		var f := flash(n - i)
+		if f.is_empty():
+			continue
+		var away := at.distance_to(f[1])
+		var since: float = t - f[0] - away / 340.0
+		if since > 0.0:
+			out += f[2] * clampf(1.0 - away / 9000.0, 0.0, 1.0) * exp(-since * 0.9)
+	return minf(out, 1.0)
+
+
+## How much of a weak signal the static hides, 0 to 1. Each flash is a crash in the headphones,
+## and rain driving past the aerials adds a steady hiss.
+func interference(at: Vector2, t: float) -> float:
+	var out := 0.16 * depth(at, t)
+	var n := floori(t / SLOT)
+	for f in [flash(n), flash(n - 1)]:
+		if not f.is_empty() and t >= f[0]:
+			out += f[2] * exp(-(t - f[0]) * 3.5) * clampf(1.25 - at.distance_to(f[1]) / 11000.0, 0.1, 1.0)
+	return clampf(out, 0.0, 1.0)

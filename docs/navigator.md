@@ -82,6 +82,9 @@ of aircraft 42-97385. The watch starts synchronised. The plotter reads angles an
 and the log does the speed and time arithmetic. Neither knows where you are. The islands
 are fictional. The sea pattern repeats every 24 km; only the first sheet has names.
 
+The [storm mission](storm.md) does have wind. The table can't measure it yet, so expect your
+estimates to drift. The courses home come by radio.
+
 ## Later stages
 
 | Stage | What the teammate gets | Playable check |

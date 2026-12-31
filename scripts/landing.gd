@@ -28,7 +28,7 @@ func reset(failure := false) -> void:
 
 
 func _here() -> Vector2:
-	return Vector2(g.ox + g.bomber.position.x, g.oz + g.bomber.position.z)
+	return g.here()
 
 
 ## Host, each tick after the bomber has moved.
@@ -44,7 +44,7 @@ func tick() -> void:
 			_start = _here()
 			if not _touched.is_empty() and not _done:
 				_done = true
-				g.net.report(_report())
+				g.net.report(g.mission.report() + _report())
 		if _flying and b.touches > 0:
 			_flying = false
 			_done = false
@@ -61,9 +61,14 @@ func tick() -> void:
 	var p := Field.local(_here())
 	if b.clearance() > 120.0:
 		_warned = false
-	elif not _warned and b.gear > 0.0 and b.vel.y < -0.5 and absf(p.x) < 3500.0 and absf(p.y) < 300.0:
+	elif not _warned and b.gear > 0.0 and b.vel.y < -0.5 and absf(p.x) < 3500.0 and absf(p.y) < 300.0 and _lined_up():
 		_warned = true
 		g.net.msg_all("Sable tower: your wheels are up. Go around.")
+
+
+## Pointing along the runway, one way or the other. Anyone else that low is only passing.
+func _lined_up() -> bool:
+	return absf(Field.ahead().dot(Vector2(g.bomber.vel.x, g.bomber.vel.z).normalized())) > 0.9
 
 
 static func _thousands(n: float) -> String:
@@ -110,13 +115,24 @@ func tower() -> String:
 	var away := p.length()
 	if away > 40000.0:
 		return "No answer from Sable tower. Too far out."
-	var from := posmod(roundi(rad_to_deg(atan2(-b.wind.x, b.wind.y)) / 10.0) * 10, 360)
-	var air := "wind calm" if b.wind.length() < 1.0 else "wind %03d° at %d" % [from if from else 360, roundi(b.wind.length() / MPH)]
+	# The wind at the field, not at the aircraft.
+	var there: Vector3 = g.weather.steady(Field.CENTRE, 10.0, b._t)
+	var wind := Vector2(there.x, there.z)
+	var from := posmod(roundi(rad_to_deg(atan2(-wind.x, wind.y)) / 10.0) * 10, 360)
+	var air := "wind calm" if wind.length() < 1.0 else "wind %03d° at %d" % [from if from else 360, roundi(wind.length() / MPH)]
+	var t: float = b._t
+	var d: float = g.weather.depth(Field.CENTRE, t)
+	if d > 0.05:
+		var miles: float = g.weather.sight(Field.CENTRE, 10.0, t) / 1609.0
+		air += ", cloud %s ft, visibility %s" % [_thousands(roundi(g.weather.base(Field.CENTRE, t) / FT / 100.0) * 100.0),
+			"good" if miles > 6.0 else "%d miles" % roundi(miles) if miles > 2.75 else "%s miles" % ("%.1f" % snappedf(miles, 0.5)).trim_suffix(".0") if miles > 1.25 else "1 mile"]
+		if g.field.lit():
+			air += ". The lights are on"
 	if b.down:
 		if absf(p.y) < 40.0:
 			return "Sable tower: clear to take off, %s." % air
 		return "Sable tower: taxi to the south-east end, %s." % air
-	if away < 2500.0 and b.gear > 0.0 and b.position.y < 200.0:
+	if away < 2500.0 and b.gear > 0.0 and b.position.y < 200.0 and absf(p.y) < 300.0 and _lined_up():
 		return "Sable tower: your wheels are up. Go around."
 	return "Sable tower: land heading 310°, %s. Field at sea level." % air
 
@@ -133,37 +149,37 @@ func coach() -> String:
 			for i in 4:
 				if not b.turning(i):
 					if b.starter[i] <= 0.0:
-						return "%d winds up number %d's starter" % [i + 1, i + 1]
-					return "Winding…" if b.starter[i] < 0.8 else "Press %d again to mesh it" % (i + 1)
+						return "{start%d} winds up number %d's starter" % [i + 1, i + 1]
+					return "Winding…" if b.starter[i] < 0.8 else "{start%d} again to mesh it" % (i + 1)
 		var p := Field.local(_here())
 		if absf(p.y) > 40.0 and b.touches == 0:
-			return "H parking brake · L unlocks the tail wheel · taxi ahead to the end, then right and right again. Space with Q or E brakes one wheel"
+			return "{park} parking brake  ·  {tail_lock} unlocks the tail wheel  ·  taxi ahead to the end, then right and right again  ·  {brakes} with {rudder_left} or {rudder_right} brakes one wheel"
 		if b.touches > 0:
 			return "Stick back · keep straight with rudder · brake gently" if b._gs > 8.0 else "Down. Wait for the report, or go again"
 		if not b.tail_lock:
-			return "Line up with the runway, then lock the tail wheel (L)"
+			return "Line up with the runway, then lock the tail wheel  {tail_lock}"
 		if b.flap_target == 0.0 and b._gs < 5.0:
-			return "Lower a quarter flap ( ] )"
+			return "Lower a quarter flap  {flaps_down}"
 		if b.parked:
-			return "Release the parking brake (H), then open the throttles steadily (R)"
+			return "Release the parking brake {park}, then open the throttles steadily {power_up}"
 		if b.engines_alive() < 4:
 			return "Engine out: close the throttles and brake, or keep straight and go" if mph < 100 else "Keep straight. Lift off at 110 mph and stay low until 125"
-		return "Keep straight with Q and E · tail slightly low" if mph < 105 else "Ease the stick back"
+		return "Keep straight with {rudder_left} {rudder_right}  ·  tail slightly low" if mph < 105 else "Ease the stick back"
 	var h: float = b.clearance()
 	if b.touches > 0 or h < 12.0 and b.gear == 0.0 and b.vel.y < 0.3 and b.flaps > 0.5:
 		return "Throttles closed · hold it off, nose a little up, and let it settle"
 	if b.vel.y > 1.0 and not b.gear_up and b.flaps < 0.6:
-		return "Gear up (G)" if h > 10.0 else "Hold it steady and let the speed build"
+		return "Gear up  {gear}" if h > 10.0 else "Hold it steady and let the speed build"
 	if b.vel.y > 1.0 and b.flap_target > 0.0 and b.gear_up:
-		return "Flaps up above 140 mph" if mph < 140 else "Flaps up ( [ )"
+		return "Flaps up above 140 mph" if mph < 140 else "Flaps up  {flaps_up}"
 	var q := Field.local(_here())
 	var inbound: bool = Field.ahead().dot(Vector2(b.vel.x, b.vel.z).normalized()) > 0.85 and q.x < 0.0
 	if inbound and q.x > -9000.0 and absf(q.y) < 1500.0:
 		if b.gear_up:
-			return "Gear down (G), below 180 mph" if mph < 180 else "Slow to 180 mph for the gear"
+			return "Gear down {gear}, below 180 mph" if mph < 180 else "Slow to 180 mph for the gear"
 		if b.flap_target < 1.0:
-			return "Flaps down in stages ( ] ), below 147 mph" if mph < 147 else "Slow to 147 mph for the flaps"
-		var slope := h / maxf(1.0, -q.x - Field.LENGTH / 2 + 250.0)
+			return "Flaps down in stages {flaps_down}, below 147 mph" if mph < 147 else "Slow to 147 mph for the flaps"
+		var slope := h / maxf(1.0, -q.x - Field.LENGTH / 2 + Field.AIM)
 		var where := "on the glide" if absf(slope - 0.056) < 0.014 else "high: less power" if slope > 0.056 else "low: more power"
 		return "%d mph, aim for 120 · %s" % [roundi(mph), where]
 	return "Climb to 1,000 ft, turn left and fly back past the field, then turn left twice to land on 310°"

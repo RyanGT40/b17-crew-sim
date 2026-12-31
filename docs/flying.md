@@ -16,6 +16,8 @@ Flights take off and land on **310°**, which points out over Mercer Strait.
 | Crosswind landing | The same, with 17 mph across the runway from the left |
 | Engine failure on take-off | One engine stops between 65 and 118 mph. Stop, or carry on |
 | Cold start and taxi | From the apron with the engines off |
+| Landing in the storm | The approach again, in low cloud, rain and gusts |
+| Mission: Storm over Mercer Strait | A rescue, and home through the weather. It has [its own guide](storm.md) |
 
 Navigation and radio practice start in cruise. After a landing, the host presses **Enter** to fly
 it again. **F10** twice returns to the menu.
@@ -51,23 +53,41 @@ runway, or the aircraft will try to swap ends.
 
 ## Joysticks and gamepads
 
-They work without setup, and the keyboard still works alongside. **Joystick / gamepad** on the
-title screen reassigns the main controls by moving them. A throttle lever does nothing until you
-move it.
+They work without setup, and the keyboard and mouse still work alongside.
 
-| Gamepad | In the pilot's seat | Elsewhere |
-|---|---|---|
-| Left stick | Pitch and bank | Walk |
-| Right stick | Look | Look and aim |
-| Triggers | Rudder | Right fires |
-| D-pad | Up/down throttle, left/right flaps | |
-| A / B | Brakes / leave the seat | Take a station / leave it |
-| X / Y | Gear / change view | |
-| Shoulders | Trim | Right drops a bomb |
-| Start / Back | Parking brake / tower | |
-| Stick clicks | Left: tail wheel. Right: acknowledge the navigator | |
+![The controller picture, with every button labelled for the pilot's seat](gamepad.png)
 
-The chart and radio desks still need a mouse and keyboard.
+The first time you use a gamepad, this picture opens by itself and labels every button for the seat
+you're in. If you're already flying it stays out of the way: press **Menu** and pick the first line.
+After that:
+
+- Prompts on screen name the buttons of the pad in your hands, as Xbox, PlayStation or Nintendo
+  print them. Use the keyboard or mouse and they turn back into keys.
+- **Menu** opens a list of actions to pick from, including those with no button. What you hold or
+  steer with, such as the throttles, is only in the picture. The first line of the list brings that
+  back. On a keyboard, **F1** lists every control.
+- At the chart and the radio, the left stick moves a pointer and **A** clicks.
+
+| | Pilot | Navigator's table | Radio desk | Guns |
+|---|---|---|---|---|
+| Left stick | Pitch and bank | Pointer | Pointer | Aim slowly |
+| Right stick | Look | Move the chart | | Aim |
+| LT / RT | Rudder | Zoom out / in | Pass to crew / log | Look closer / fire |
+| LB / RB | Trim | Call the leg / mark the time | Tune 1 kc | RB drops a bomb |
+| D-pad | Throttles, flaps | Pencil, dividers, fix, estimate | Tune 25 kc, choose a log line | |
+| A | Answer the crew. On the ground, brakes | Click | Click, turn a knob | |
+| B | Leave (hold) | Leave | Leave | Leave |
+| X | Landing gear (hold) | Cancel the line | Turn a knob back | |
+| Y | Cockpit or outside | Window | Look round | Norden sight |
+| Left stick press | Altitude hold. On the ground, tail wheel lock | Ink the line | Power | |
+| Right stick press | Lean in to the panel | Centre the chart | Transmit, while held | |
+| View | Tower. On the ground, parking brake | Answer the radio room | Next band | |
+
+On foot, the sticks walk and look and **A** takes the station beside you.
+
+**Joystick / gamepad** on the title screen lists what is plugged in and reassigns the main controls
+by moving them. A throttle lever does nothing until you move it. Neither does a wheel or a set of
+pedals, until you assign it.
 
 ## How close it is
 
@@ -93,5 +113,5 @@ tyres, struts and brakes have no temperature or pressure, and one throttle moves
 ## Adding flights and missions
 
 Each flight is one entry in `scripts/flights.gd`: where it starts, wind, weight, fighters and
-failures. Planned for missions: their own maps, targets, fog and cloud, storms that change during
-the flight, and radio reception that suffers with them.
+failures. A mission adds weather that moves, its own radio stations and written orders.
+[Storm over Mercer Strait](storm.md) is the first. Planned: other maps and targets.

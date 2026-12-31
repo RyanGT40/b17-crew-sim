@@ -4,6 +4,7 @@ extends Node3D
 ## (airfield.gdshaderinc), and surface() tells the wheels what they are rolling on.
 const Geo = preload("res://scripts/geo.gd")
 const Bomber = preload("res://scripts/bomber.gd")
+const Lamps = preload("res://scripts/lamps.gd")
 
 const CENTRE := Vector2(4800, 1200)      # metres east and south of the departure point
 const HEADING := 310.0                   # the way flights take off
@@ -14,6 +15,8 @@ const TAXI_WIDTH := 23.0
 const APRON := Rect2(-230, 170, 460, 150) # along, across
 const MOWN := Vector2(1120, 400)         # half the length and width of the cleared ground
 const WALL := 4
+const RING := LENGTH / 2 + 1900.0        # the outer circle of lights
+const AIM := 250.0                       # along the runway from its near end, where approaches are aimed
 ## [along, across, half length, half width] of everything solid enough to hit.
 const BUILDINGS := [[-120, 372, 37, 18], [40, 372, 37, 18], [150, 352, 6, 6], [230, 380, 14, 5], [230, 400, 14, 5],
 	[270, 380, 14, 5], [270, 400, 14, 5]]
@@ -21,6 +24,7 @@ const BUILDINGS := [[-120, 372, 37, 18], [40, 372, 37, 18], [150, 352, 6, 6], [2
 var _islands: Image
 var _detail: Image
 var _sock: Node3D
+var _lamps: MultiMeshInstance3D
 
 
 static func ahead() -> Vector2:
@@ -88,6 +92,7 @@ func setup(ocean: ShaderMaterial) -> void:
 	rotation.y = -deg_to_rad(HEADING)
 	_buildings()
 	_markers()
+	_lighting()
 	for key in ["islands", "detail"]:
 		var tex: NoiseTexture2D = ocean.get_shader_parameter(key)
 		if tex.get_image() == null:
@@ -178,11 +183,60 @@ func _markers() -> void:
 	var board := BoxMesh.new()
 	board.size = Vector3(1.6, 0.5, 0.5)
 	board.material = Geo.mat(Color("eceadf"), 0.0, 0.8)
-	var at := []
-	for i in 37:
-		for side in [-1.0, 1.0]:
-			at.append(Transform3D(Basis(), _at(-LENGTH / 2 + i * LENGTH / 36, side * (WIDTH / 2 + 3), 0.25)))
-	_scatter(board, at, 5000.0)
+	for part in 6:   # in short lengths: further off they are only paint, which doesn't flicker
+		var at := []
+		for i in range(part * 6, part * 6 + (7 if part == 5 else 6)):
+			for side in [-1.0, 1.0]:
+				at.append(Transform3D(Basis(), _at(-LENGTH / 2 + i * LENGTH / 36, side * (WIDTH / 2 + 3), 0.25)))
+		_scatter(board, at, 700.0)
+
+
+## Airfield Lighting Mark II, as far as landing on 310° needs it. The ring, the lead-in, the funnels,
+## the lamps along the runway and the bar 800 yards from its far end follow a wartime RAF note of
+## its measurements (docs/storm.md). Most of the ring stands in the sea here, so its lamps are on
+## floats. The angle of approach lights are moved to where this game's approaches are aimed.
+func _lighting() -> void:
+	const YARD := 0.9144
+	var white := Color(2.6, 2.4, 2.0)
+	var out := []
+	var put := func(along: float, across: float, y: float, size := 1.0, guide := false) -> void:
+		out.append([_at(along, across, y), size, Color.WHITE if guide else white, guide])
+	var end := -LENGTH / 2
+	for i in 45:
+		var a := TAU * i / 45
+		put.call(cos(a) * RING, sin(a) * RING, 3.0)
+	# Off the ring on the left-hand side of the approach, two lamps together to mark the place.
+	var from := Vector2(-cos(0.49), -sin(0.49)) * RING
+	var to := Vector2(end - 1600 * YARD, -100 * YARD)
+	put.call(from.x + 9.0, from.y + 9.0, 6.0)
+	for i in 6:
+		var p := from.lerp(to, i / 6.0)
+		put.call(p.x, p.y, 6.0)
+	for side in [-1.0, 1.0]:
+		for i in 3:
+			put.call(end - (1500 + 71 * i) * YARD, side * (100 + 71 * i) * YARD, 6.0)
+		for i in 2:
+			put.call(end - (1000 + 152 * i) * YARD, side * (55 + 88 * i) * YARD, 5.0)
+		put.call(end - 500 * YARD, side * 38 * YARD, 3.0)
+		for i in 21:
+			put.call(end + i * LENGTH / 20, side * (WIDTH / 2 + 1.5), 0.5, 0.6)
+		for y in [1.5, 2.4, 3.3]:   # totem poles at both ends
+			for x in [-1.0, 1.0]:
+				put.call(x * LENGTH / 2, side * (WIDTH / 2 + 50 * YARD), y, 0.5)
+		put.call(end + AIM, side * (WIDTH / 2 + 16 * YARD), 1.0, 1.6, true)
+	for i in 5:
+		put.call(LENGTH / 2 - 800 * YARD, (i - 2) * 8.0, 0.2, 0.6)
+	_lamps = Lamps.make(out)
+	add_child(_lamps)
+	_lamps.hide()
+
+
+func show_lights(on: bool) -> void:
+	_lamps.visible = on
+
+
+func lit() -> bool:
+	return _lamps.visible
 
 
 func _trees() -> void:

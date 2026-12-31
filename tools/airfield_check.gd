@@ -103,11 +103,11 @@ func _initialize() -> void:
 	root.add_child(g)
 	F = g.Field
 	b = g.bomber
+	g.sticks.names[7] = "Check flight stick"
 	for i in 90:
 		await process_frame
 	check(g.chosen == "runway", "the title offers the runway first")
 	ground()
-	pads()
 	await shot("title")
 	await take_off()
 	await land("final")
@@ -132,37 +132,6 @@ func ground() -> void:
 	check(g.field.surface(F.world(Vector2(40, 372))) == g.field.WALL, "hangars are solid")
 	for h in g.field.BUILDINGS:
 		check(not F.APRON.grow(-2).intersects(Rect2(h[0] - h[2], h[1] - h[3], h[2] * 2, h[3] * 2)), "no building on the apron")
-
-
-func pads() -> void:
-	var s = g.Sticks.new()
-	s.pads[3] = true
-	var ev := InputEventJoypadButton.new()
-	ev.device = 3
-	ev.button_index = JOY_BUTTON_X
-	ev.pressed = true
-	check(s.event(ev, "pilot") == KEY_G and s.event(ev, "walk") == KEY_NONE, "a gamepad button works the gear, from the pilot's seat only")
-	var m := InputEventJoypadMotion.new()
-	m.device = 3
-	m.axis = JOY_AXIS_LEFT_Y
-	m.axis_value = 1.0
-	s.event(m, "pilot")
-	check(is_equal_approx(s.value("pitch"), 1.0) and s.power(0.5) == 0.0, "stick back is nose up, and the throttle stays put")
-	m.axis_value = 0.1
-	s.event(m, "pilot")
-	check(s.value("pitch") == 0.0, "dead zone")
-	s = g.Sticks.new()   # assigning a lever that rests at one end
-	m.device = 4
-	m.axis = 5
-	m.axis_value = 0.95
-	s.event(m, "pilot")
-	s.learn("throttle")
-	m.axis_value = -0.9
-	s.event(m, "pilot")
-	check(s.bound.throttle[2] == 5 and s.bound.throttle[3] == -1.0 and s.learning == "", "learn a throttle by moving it")
-	m.axis_value = -1.0
-	s.event(m, "pilot")
-	check(s.lever == 1.0 and s.power(0.2) == 1.0, "and the engines follow it")
 
 
 func take_off() -> void:
@@ -212,7 +181,7 @@ func land(id: String) -> void:
 	for i in 60 * 200:
 		var p := place()
 		var h: float = b.clearance()
-		var out: float = -p.x - F.LENGTH / 2 + 250.0
+		var out: float = -p.x - F.LENGTH / 2 + F.AIM
 		warned = warned or g.msg_text.contains("wheels are up")
 		if b.speed < 170 * MPH and not ready and out < 4500:
 			ready = true

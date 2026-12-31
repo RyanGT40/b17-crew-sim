@@ -1,7 +1,8 @@
 extends SceneTree
 ## A guest with 100 ms of delay each way joins a landing, takes the pilot's seat on the
-## approach, lands, brakes, calls the tower and sees the report. Runs in real time: about a
-## minute and a half, with nothing else hosting. Don't use --fixed-fps.
+## approach, lands, brakes, calls the tower and sees the report. Runs in real time: two and a
+## half to three minutes, with nothing else hosting. Don't use --fixed-fps. It lands in a steady
+## crosswind, or in the storm with "-- foul" at the end of the command.
 const REPORT := "user://landing_guest.txt"
 const MPH := 0.44704
 var g
@@ -9,6 +10,7 @@ var b
 var F
 var failures := 0
 var notes := PackedStringArray()
+var foul := false
 
 
 func check(ok: bool, what: String) -> void:
@@ -31,6 +33,8 @@ func _initialize() -> void:
 	g.net.lag_ms = 100
 	b = g.bomber
 	F = g.Field
+	g.sticks.names[7] = "Check flight stick"
+	foul = "foul" in OS.get_cmdline_user_args()
 	if "--guest" in OS.get_cmdline_user_args():
 		await guest()
 		g.net.leave()
@@ -44,22 +48,24 @@ func _initialize() -> void:
 
 func host() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(REPORT))
-	g.choose("crosswind")
+	g.choose("foul" if foul else "crosswind")
 	g._on_host()
 	if not g.started:
 		check(false, g.status.text)
 		return
 	g.leave_station()
 	var pid := OS.create_process(OS.get_executable_path(), ["--headless", "--path",
-		ProjectSettings.globalize_path("res://"), "-s", "res://tools/landing_crew_check.gd", "--", "--guest"])
-	if not await until(func(): return not OS.is_process_running(pid), 170.0):
+		ProjectSettings.globalize_path("res://"), "-s", "res://tools/landing_crew_check.gd", "--", "--guest"] + (["foul"] if foul else []))
+	if not await until(func(): return not OS.is_process_running(pid), 230.0 if foul else 170.0):
 		OS.kill(pid)
 		check(false, "guest did not finish")
 	elif OS.get_process_exit_code(pid) != 0:
 		failures += 1
 	if FileAccess.file_exists(REPORT):
 		notes.append(FileAccess.get_file_as_string(REPORT))
-	check(b.down and b._gs < 0.5 and b.wreck == "" and b.harm == 0, "the host's aircraft is parked undamaged")
+	# With the lag, the host's aircraft comes to rest a little after the guest has seen it stop, and left.
+	await until(func(): return b._gs == 0.0, 2.0)
+	check(b.down and b._gs == 0.0 and b.wreck == "" and b.harm == 0, "the host's aircraft is parked undamaged: %.2f m/s, harm %d %s" % [b._gs, b.harm, b.wreck])
 	check(g.report.size() >= 3, "the host has the same report")
 	notes.append("host: " + " | ".join(g.report).replace("\t", " "))
 	await until(func(): return g.owners[0] == 0, 3.0)
@@ -96,7 +102,7 @@ func guest() -> void:
 	if not await until(func(): return g.started and g.net.est >= 0, 15.0):
 		check(false, "guest could not join")
 		return
-	check(g.flying == "crosswind" and b.wind.length() > 7.0 and is_equal_approx(b.load, 0.909), "the guest gets the flight's wind and load")
+	check(g.flying == ("foul" if foul else "crosswind") and b.wind.length() > 7.0 and is_equal_approx(b.load, 0.909), "the guest gets the flight's wind and load")
 	g._place_at(Vector2(0, -6.78), 0.0)
 	await create_timer(0.5).timeout
 	g.take_station(0)
@@ -107,17 +113,16 @@ func guest() -> void:
 	check(await until(func(): return g.msg_text.begins_with("Sable tower"), 2.0), "the tower answers a guest")
 	notes.append(g.msg_text)
 	var line := -deg_to_rad(F.HEADING)
-	var cross: float = b.wind.dot(Vector2(-F.ahead().y, F.ahead().x))
 	var lever := 0.5
 	var ready := false
 	var was: float = b.speed
-	var stop := Time.get_ticks_msec() + 150000
+	var stop := Time.get_ticks_msec() + (210000 if foul else 150000)   # a gale on the nose makes a slow approach
 	var i := 0
 	while Time.get_ticks_msec() < stop and not g.dead:
 		i += 1
 		var p: Vector2 = F.local(Vector2(g.ox + b.position.x, g.oz + b.position.z))
 		var h: float = b.clearance()
-		var out: float = -p.x - F.LENGTH / 2 + 250.0
+		var out: float = -p.x - F.LENGTH / 2 + F.AIM
 		if not ready and out < 5000 and b.speed < 170 * MPH:
 			ready = true
 			g._key(KEY_G)
@@ -128,6 +133,7 @@ func guest() -> void:
 		was = b.speed
 		var a: Vector3 = b.basis.get_euler()
 		var bank: float = atan2(b.basis.x.y, b.basis.y.y)
+		var cross: float = b.wind.dot(Vector2(-F.ahead().y, F.ahead().x))
 		var crab := asin(clampf(cross / maxf(b.speed, 30.0), -0.3, 0.3))
 		var stick := Vector3.ZERO
 		if b.down:

@@ -26,7 +26,15 @@ const RadioDesk = preload("res://scripts/radio_desk.gd")
 const Flights = preload("res://scripts/flights.gd")
 const Field = preload("res://scripts/field.gd")
 const Landing = preload("res://scripts/landing.gd")
+const Weather = preload("res://scripts/weather.gd")
+const Storm = preload("res://scripts/storm.gd")
+const Mission = preload("res://scripts/mission.gd")
+const Dinghy = preload("res://scripts/dinghy.gd")
+const Orders = preload("res://scripts/orders.gd")
 const Sticks = preload("res://scripts/sticks.gd")
+const Seats = preload("res://scripts/seats.gd")
+const Glyphs = preload("res://scripts/glyphs.gd")
+const Guide = preload("res://scripts/guide.gd")
 const CrewScript = preload("res://scripts/crew.gd")
 const CombatScript = preload("res://scripts/combat.gd")
 const FxScript = preload("res://scripts/fx.gd")
@@ -56,6 +64,8 @@ var STATIONS = [
 const NAV := 7
 const RADIO := 8
 const HATCH := 9
+const POINTER := 77      # the device number on clicks made with the gamepad
+const POINTED := ["title", "lost", "chart", "radio"]   # seats worked with a pointer
 
 ## Which station fires each gun mount. On the B-17 every gun is manned directly.
 const TURRET_ORDER := {"chin": [1], "top": [2], "ball": [3], "waistL": [4], "waistR": [5], "tail": [6], "radio": [HATCH]}
@@ -143,6 +153,7 @@ var dragging := false
 var firing := false
 var zoom := false
 var shake := 0.0
+var hurt := 0.0         # the red flash when the bomber is hit
 var ammo = _per_station(0)
 var msg_text := ""
 var msg_t := 0.0
@@ -160,11 +171,27 @@ var flying := "cruise"      # the flight in progress, a key of Flights.LIST
 var chosen := "cruise"      # the one picked on the title screen
 var field = Field.new()
 var landing = Landing.new()
+var weather = Weather.new()
+var storm = Storm.new()
+var mission = Mission.new()
+var dinghy = Dinghy.new()
+var orders = Orders.new()
 var sticks = Sticks.new()
+var glyphs = Glyphs.new()
+var guide = Guide.new()
+var pointer := Vector2.INF
+var devices: Label
+var _pad_zoom := false
+var real_mouse := true     # the checks turn it off, so a hand on the desk can't disturb them
+var _warped := 0           # when the gamepad last moved the pointer
+var _nudge := 0.0          # how far the mouse itself has just been moved
+var _clicked := {}         # the gamepad controls that are holding a mouse button down
+var _wheel_t := 0.0
 var report := PackedStringArray()
 var report_t := 0.0
 var _pull := 0.0
 var _was_down := false
+var _sink := 0.0
 var _quit_t := 0.0
 var _rumble := 0.0
 var over: Control
@@ -175,6 +202,7 @@ var _eng_pb: AudioStreamGeneratorPlayback
 var _gun: AudioStreamPlayer
 var _phase = [0.0, 0.0, 0.0, 0.0]
 var _lp := 0.0
+var _boom := 0.0
 
 var tour := ""
 var _tour_t := 0.0
@@ -226,6 +254,9 @@ func _ready() -> void:
 	add_child(field)
 	field.setup(ocean_mat)
 	landing.g = self
+	mission.g = self
+	dinghy.g = self
+	add_child(dinghy)
 	_move_origin()
 	fx = FxScript.new()
 	add_child(fx)
@@ -240,6 +271,8 @@ func _ready() -> void:
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF   # placed every frame
 	add_child(cam)
 	cam.make_current()
+	glyphs.g = self
+	guide.g = self
 	var layer = CanvasLayer.new()
 	add_child(layer)
 	hud = HudScript.new()
@@ -251,9 +284,13 @@ func _ready() -> void:
 	hud.add_child(desk)
 	radio_desk.g = self
 	hud.add_child(radio_desk)
+	hud.add_child(hud.sheet)
 	lesson.g = self
 	hud.add_child(lesson)
+	orders.g = self
+	hud.add_child(orders)
 	_build_menus(layer)
+	layer.add_child(guide)
 	_audio_setup()
 	if tour != "":
 		intro.get_child(0).position.y = 110
@@ -298,10 +335,8 @@ func _build_world() -> void:
 	sun.directional_shadow_split_3 = 0.4
 	add_child(sun)
 
-	var pm = PlaneMesh.new()
-	pm.size = Vector2(90000, 90000)
 	ocean = MeshInstance3D.new()
-	ocean.mesh = pm
+	ocean.mesh = _sheet()
 	ocean_mat = ShaderMaterial.new()
 	ocean_mat.shader = load("res://shaders/ocean.gdshader")
 	ocean_mat.set_shader_parameter("islands", _noise(1024, 0.004, 5, 11, false))
@@ -311,6 +346,9 @@ func _build_world() -> void:
 	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ocean.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(ocean)
+	storm.g = self
+	add_child(storm)
+	storm.setup(env, sun)
 
 	clouds = MultiMesh.new()
 	clouds.transform_format = MultiMesh.TRANSFORM_3D
@@ -337,6 +375,28 @@ func _build_world() -> void:
 	cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	cmi.custom_aabb = AABB(Vector3(-1e5, -1e5, -1e5), Vector3(2e5, 2e5, 2e5))
 	add_child(cmi)
+
+
+## Flat rings, fine under the bomber and wider further out. One huge square would leave the
+## graphics card too little precision for depth near the camera. The shader finds its own positions.
+func _sheet() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	st.add_vertex(Vector3.ZERO)
+	var rings := [10.0, 25.0, 60.0, 150.0, 400.0, 1000.0, 2500.0, 7000.0, 20000.0, 60000.0]
+	for r in rings:
+		for i in 32:
+			st.add_vertex(Vector3(cos(TAU * i / 32) * r, 0, sin(TAU * i / 32) * r))
+	for i in 32:
+		var j := (i + 1) % 32
+		for k in [0, 1 + i, 1 + j]:
+			st.add_index(k)
+		for n in rings.size() - 1:
+			var a := 1 + 32 * n
+			for k in [a + i, a + 32 + i, a + j, a + j, a + 32 + i, a + 32 + j]:
+				st.add_index(k)
+	return st.commit()
 
 
 func _noise(size: int, freq: float, octaves: int, seed_value: int, normal: bool) -> NoiseTexture2D:
@@ -525,6 +585,11 @@ func _build_menus(layer: CanvasLayer) -> void:
 		picker.add_item(Flights.LIST[id].name)
 		picker.set_item_metadata(picker.item_count - 1, id)
 	picker.item_selected.connect(func(i): choose(picker.get_item_metadata(i)))
+	picker.get_popup().window_input.connect(_in_list)
+	picker.get_popup().about_to_popup.connect(func():
+		if sticks.on_pad:   # begin at the flight already chosen
+			picker.get_popup().set_focused_item.call_deferred(picker.selected))
+	Input.joy_connection_changed.connect(_on_joystick)
 	vb.add_child(picker)
 	about = label.call("", 15)
 	about.custom_minimum_size.y = 40
@@ -566,8 +631,10 @@ func _build_menus(layer: CanvasLayer) -> void:
 	r = make_card.call("Joystick / gamepad")
 	controls = r[0]
 	controls.get_child(0).position.y = 48
-	r[1].add_theme_constant_override("separation", 7)
-	r[1].add_child(label.call("Gamepads and most joysticks work as they are. To change one, press Set and make the movement shown. Several devices can be used together.", 15))
+	r[1].add_theme_constant_override("separation", 5)
+	devices = label.call("", 15)
+	r[1].add_child(devices)
+	r[1].add_child(label.call("A gamepad works as it is: its buttons are named on screen as you play. To change a control, press Set and make the movement shown.", 15))
 	for action in Sticks.LABELS:
 		var line = HBoxContainer.new()
 		var title = label.call(Sticks.LABELS[action], 16)
@@ -596,6 +663,7 @@ func _build_menus(layer: CanvasLayer) -> void:
 
 func _show_controls(open: bool) -> void:
 	sticks.learning = ""
+	devices.text = sticks.connected()
 	controls.visible = open
 	intro.visible = not open
 
@@ -643,6 +711,7 @@ func _departure() -> void:
 	ox = at.x
 	oz = at.y
 	bomber.reset()
+	bomber._t = f.get("clock", 0.0)
 	_conditions()
 	var yaw := -deg_to_rad(Field.HEADING)
 	if f.start == "runway" or f.start == "apron":
@@ -654,35 +723,58 @@ func _departure() -> void:
 		# Crabbed into the wind, so that it tracks towards the runway.
 		var push: float = bomber.wind.dot(Vector2(-Field.ahead().y, Field.ahead().x))
 		bomber.basis = Basis(Vector3.UP, yaw + asin(clampf(push / bomber.speed, -0.5, 0.5)))
+	if not bomber.down:
+		bomber.ap_alt = bomber.position.y
 		bomber.vel = bomber.flight_velocity(bomber.basis, bomber.speed)
 	if f.get("cold", false):
 		bomber.running = 0
 	bomber.reset_physics_interpolation()
+	_was_down = bomber.down   # starting on the ground is not a touchdown
 	combat.spawn_t = f.get("fighters", INF)
+	combat.bombs_left = f.get("bombs", combat.BOMBS)
 	landing.reset(f.get("fail", false))
+	mission.reset()
 
 
 ## What the flight sets for everyone, on every machine.
 func _conditions() -> void:
 	var f := flight()
+	weather.set_up(f)
+	bomber.weather = weather if f.has("front") else null
 	bomber.wind = f.get("wind", Vector2.ZERO)
+	bomber.lift = 0.0
+	bomber.wet = 0.0
 	bomber.load = f.get("load", 1.0)
-	field.show_wind(bomber.wind)
+	storm.begin(f)
+	dinghy.begin(f)
 	report_t = 0.0
 	_was_down = bomber.down
 	_move_origin()
+	bomber.meet_air()
+
+
+## Where the bomber is, in metres east and south of the departure point.
+func here() -> Vector2:
+	return Vector2(ox + bomber.position.x, oz + bomber.position.z)
 
 
 func _move_origin() -> void:
 	bomber.origin = Vector2(ox, oz)
 	field.shift(bomber.origin)
+	dinghy.shift(bomber.origin)
 	ocean_mat.set_shader_parameter("origin_offset", Vector2(fposmod(ox, 24000.0), fposmod(oz, 24000.0)))
+	ocean_mat.set_shader_parameter("fine_offset", Vector2(fposmod(ox, 240.0), fposmod(oz, 240.0)))
 	ocean_mat.set_shader_parameter("field_centre", Field.CENTRE - bomber.origin)
 
 
 func nav_time() -> int:
 	var t = net.tick if net.is_host() else net.est
 	return maxi(0, floori((t - nav.epoch) * net.TICK))
+
+
+## Ticks since 0800, which is how the radio keeps time.
+func air_tick() -> int:
+	return maxi(0, int(net.tick if net.is_host() else net.est) - nav.epoch)
 
 
 func heading() -> int:
@@ -694,22 +786,21 @@ func _start_lesson() -> void:
 		status.text = "The tutorial is solo only. Wait for the connection to finish."
 		return
 	lesson.show()
-	chosen = "nav"
-	start_game()
+	start_game("nav")
 	enter_station(0)
 	msg_t = 0.0
 
 
-## Solo or host: start in the pilot seat.
-func start_game() -> void:
+## Solo or host: start in the pilot seat. id: a flight other than the one on the title screen.
+func start_game(id := "") -> void:
 	started = true
 	dead = false
 	intro.visible = false
 	hud.visible = true
 	orb_yaw = 0.0
 	orb_pitch = 0.12
-	flying = chosen
-	radio.reset(flight().get("radio", false))
+	flying = id if id != "" else chosen
+	radio.reset(flight().get("radio", false), flight().get("nets", Radio.NETS))
 	_departure()
 	nav.reset(net.tick, flight().start != "cruise")
 	_load_guns()
@@ -719,12 +810,14 @@ func start_game() -> void:
 	mode = "pilot"
 	view = "chase"
 	if radio.exercise:
-		msg("Radio watch · X to leave the seat", 4.0)
+		msg("Radio watch · {leave} leaves the seat", 4.0)
 	elif flight().start != "cruise":
 		view = "cockpit"
 		msg({"runway": "Lined up at Sable", "apron": "On the apron at Sable", "final": "On the approach to Sable"}[flight().start], 3.0)
 	else:
-		msg("In cruise · V for cockpit", 2.5)
+		msg("In cruise · {view} for the cockpit", 2.5)
+	if flight().has("orders"):
+		orders.open()
 
 
 func on_connected() -> void:
@@ -741,6 +834,8 @@ func join_game(is_dead: bool) -> void:
 	_conditions()
 	_place_at(STATIONS[0].exit, PI)
 	msg("You've joined the crew", 2.5)
+	if flight().has("orders"):
+		orders.open()
 	if is_dead:
 		show_lost("The aircraft is down.", combat.kills)
 
@@ -765,6 +860,7 @@ func _return_to_title() -> void:
 	started = false
 	dead = false
 	combat.reset()
+	orders.hide()
 	flying = "cruise"
 	bomber.reset()
 	_conditions()
@@ -785,7 +881,7 @@ func restart(epoch := -1) -> void:
 	else:
 		_conditions()
 	nav.reset(net.tick if epoch < 0 else epoch, flight().start != "cruise")
-	radio.reset(radio.exercise)
+	radio.reset(radio.exercise, flight().get("nets", Radio.NETS))
 	if mode == "nav":
 		_set_window(false)
 	_load_guns()
@@ -797,6 +893,8 @@ func restart(epoch := -1) -> void:
 
 func show_lost(text: String, kills: int) -> void:
 	dead = true
+	near = -1     # no seat to take, and no prompt for one
+	msg_t = 0.0
 	radio_desk.hide()
 	_reset_sight()
 	cockpit.grabbing = false
@@ -897,6 +995,7 @@ func leave_station() -> void:
 		desk.cancel()
 		desk.hide()
 	if mode in ["nav", "radio"]:
+		radio_desk.send(false)
 		radio_desk.hide()
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	firing = false
@@ -1076,6 +1175,12 @@ func _set_optics(enabled: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if orders.visible and event is InputEventMouseButton and event.pressed:
+		orders.hide()
+		return
+	if mode == "radio" and event is InputEventKey and event.physical_keycode == KEY_SPACE and not event.echo:
+		radio_desk.send(event.pressed, "space")
+		return
 	if mode == "radio" and event is InputEventMouse:
 		if started and not dead and radio_desk.visible:
 			radio_desk.mouse(event)
@@ -1131,15 +1236,187 @@ func _unhandled_input(event: InputEvent) -> void:
 			_key(event.physical_keycode)
 
 
-## Joysticks are read here so that menus and the desks never see them as clicks.
+## Where the player is, as seats.gd names it.
+func seat() -> String:
+	if not started:
+		return "title"
+	if dead:
+		return "lost"
+	match mode:
+		"pilot": return "ground" if bomber.down else "air"
+		"nav": return "window" if nav_window else "chart"
+		"radio": return "radio" if radio_desk.visible else "cabin"
+		"gun": return "sight" if optics else "nose" if STATIONS[cur].get("bomb", false) else "gun"
+	return "walk"
+
+
+## Joysticks are read here, before any menu can take them for something else.
 func _input(event: InputEvent) -> void:
+	# The system reports a pointer we moved ourselves a little late, so don't take that for the mouse.
+	if event is InputEventMouseMotion and event.device != POINTER and real_mouse and Time.get_ticks_msec() - _warped > 250:
+		pointer = Vector2.INF
+		_nudge += event.relative.length()
+		if _nudge > 40.0:   # in use, and not just knocked
+			sticks.on_pad = false
+	if event is InputEventKey and event.pressed or event is InputEventMouseButton and event.pressed and event.device != POINTER:
+		sticks.on_pad = false
+		if guide.mode == "picture":
+			guide.close()
+	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		get_viewport().set_input_as_handled()
+		_joypad(event)
+
+
+## Whatever is in front has the buttons, and the seat behind it never hears of them. What was already
+## being held down when it came up can still be let go.
+func _joypad(event: InputEvent) -> void:
+	var assigning: bool = sticks.learning != ""
+	var at := seat()
+	var covered: bool = guide.mode != "" or orders.visible or controls.visible and at == "title"
+	var act: String = sticks.event(event, "" if covered else at)
+	_let_go(sticks.released)
+	var control: String = sticks.pressed
+	if assigning:
+		return
+	if guide.mode != "":
+		if control != "":
+			guide.press(control)
+	elif orders.visible:
+		if control != "":
+			orders.hide()
+	elif at == "radio" and control == "rs":   # a key to be held, not a switch
+		radio_desk.send(true, "rs")
+	elif at in POINTED and (control == "a" or control == "x" and at == "radio"):
+		_clicked[control] = true
+		_click(MOUSE_BUTTON_LEFT if control == "a" else MOUSE_BUTTON_RIGHT, true)
+	elif act == "answer" and radio.notice(Radio.PILOT) != "":   # one button for both: whichever call is waiting
+		perform("answer_radio")
+	elif act != "":
+		perform(act)
+
+
+func _let_go(control: String) -> void:
+	if control == "rs":
+		radio_desk.send(false, "rs")
+	elif _clicked.erase(control):
+		_click(MOUSE_BUTTON_LEFT if control == "a" else MOUSE_BUTTON_RIGHT, false)
+
+
+## The system lets go of everything on a gamepad that is unplugged, but by then it doesn't know it for one.
+func _on_joystick(device: int, there: bool) -> void:
+	if not there:
+		for control in sticks.unplug(device):
+			_let_go(control)
+		if device == sticks.pad:
+			radio_desk.send(false, "list")   # only a gamepad can choose it again
+	devices.text = sticks.connected()
+
+
+## The list of flights is a window of its own, so it gets the gamepad instead of _input() while it's open.
+## It moves along with the D-pad by itself, but knows no button to choose with or to leave by.
+func _in_list(event: InputEvent) -> void:
 	if not (event is InputEventJoypadButton or event is InputEventJoypadMotion):
 		return
-	var k: Key = sticks.event(event, mode if started and not dead else "")
-	if controls.visible or started and not dead:
-		get_viewport().set_input_as_handled()
-	if k != KEY_NONE:
-		_key(k)
+	sticks.event(event, "")
+	_let_go(sticks.released)
+	var list := picker.get_popup()
+	if sticks.pressed == "a" and list.get_focused_item() >= 0:
+		choose(picker.get_item_metadata(list.get_focused_item()))
+	if sticks.pressed in ["a", "b", "menu"]:
+		list.hide()
+
+
+## What a gamepad button, or a line in the list of actions, asks for. Names are in seats.gd.
+func perform(name: String) -> void:
+	match name:
+		"menu": guide.open("list")
+		"picture": guide.open("picture")
+		"lean": zoom = not zoom
+		"key": radio_desk.send(not radio_desk.holds("list"), "list")   # chosen from the list, it stays down until chosen again
+		"flight_up", "flight_down":
+			if intro.visible:
+				choose(picker.get_item_metadata(posmod(picker.selected + (1 if name == "flight_down" else -1), picker.item_count)))
+		"fly":
+			if intro.visible and not net.online():
+				start_game()
+		"fly_again":
+			if net.is_host():
+				net.restart()
+		_:
+			var row := Seats.find(seat(), name)
+			if not row.is_empty() and row[2] != KEY_NONE:
+				_key(row[2])
+
+
+func _click(which: MouseButton, on: bool) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.device = POINTER
+	ev.button_index = which
+	ev.pressed = on
+	ev.position = pointer if pointer.is_finite() else get_viewport().get_mouse_position()
+	ev.global_position = ev.position
+	get_viewport().push_input.call_deferred(ev, true)
+
+
+## The gamepad's left stick moves the pointer in the menus and at the desks.
+func _point(dt: float) -> void:
+	var here := seat()
+	var pointing: bool = here in POINTED and guide.mode == ""
+	if sticks.on_pad and not pointing:
+		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	elif Input.mouse_mode == Input.MOUSE_MODE_HIDDEN:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if not pointing or not sticks.on_pad or sticks.learning != "":
+		return
+	var area := get_viewport().get_visible_rect().size
+	if not pointer.is_finite():
+		pointer = get_viewport().get_mouse_position().clamp(Vector2.ZERO, area)
+	var move: Vector2 = Vector2(sticks.value("move_x"), sticks.value("move_y"))
+	if move != Vector2.ZERO:
+		var ev := InputEventMouseMotion.new()
+		ev.device = POINTER
+		ev.position = (pointer + move * area.y * dt).clamp(Vector2.ZERO, area - Vector2.ONE)
+		ev.global_position = ev.position
+		ev.relative = ev.position - pointer
+		pointer = ev.position
+		get_viewport().push_input(ev, true)
+		get_viewport().warp_mouse(pointer)
+		_warped = Time.get_ticks_msec()
+	if here == "chart":
+		var slide: Vector2 = Vector2(sticks.value("look_x"), sticks.value("look_y"))
+		if slide != Vector2.ZERO:
+			desk.chart.pan_to(desk.chart.centre + slide * desk.chart.metres * 420.0 * dt)
+		var closer: float = sticks.value("zoom")
+		_wheel_t -= dt
+		if absf(closer) > 0.4 and _wheel_t <= 0.0:
+			_wheel_t = 0.16
+			_click(MOUSE_BUTTON_WHEEL_UP if closer > 0 else MOUSE_BUTTON_WHEEL_DOWN, true)
+
+
+## Once a frame: the pointer, buttons being held, zoom, and the picture on first use.
+func _pad(dt: float) -> void:
+	var here := seat()
+	sticks.here = here
+	_nudge = maxf(0.0, _nudge - 60.0 * dt)
+	_point(dt)
+	var act: String = sticks.wait(dt)
+	if act != "":
+		perform(act)
+	if here in ["gun", "nose", "sight", "window"]:   # whatever was used last, or letting go of it could be missed
+		var closer: bool = sticks.value("closer") > 0.4
+		if closer != _pad_zoom:
+			zoom = closer
+			_pad_zoom = closer
+	var turn: Vector2 = Vector2(sticks.value("look_x"), sticks.value("look_y"))
+	if mode == "gun":
+		turn += Vector2(sticks.value("move_x"), sticks.value("move_y")) * 0.22
+	if turn != Vector2.ZERO and not here in POINTED:
+		look(turn * Sticks.TURN * dt)
+	# Show the picture once by itself, but never over someone's flying.
+	if sticks.on_pad and not guide.shown and guide.mode == "" and started and not dead and tour == "" and not lesson.visible and (mode != "pilot" or bomber.parked):
+		guide.open("picture")
+	guide.step(dt)
 
 
 func _key(k: Key) -> void:
@@ -1147,6 +1424,9 @@ func _key(k: Key) -> void:
 		AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0))
 		msg("Sound off" if AudioServer.is_bus_mute(0) else "Sound on", 1.5)
 	elif k == KEY_ESCAPE:
+		sticks.learning = ""
+		guide.close()
+		orders.hide()
 		cockpit.grabbing = false
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if started and k == KEY_F10:
@@ -1154,11 +1434,19 @@ func _key(k: Key) -> void:
 			_return_to_title()
 		else:
 			_quit_t = 3.0
-			msg("Press F10 again to end the flight", 3.0)
+			msg("Choose it again to end the flight" if sticks.on_pad else "Press F10 again to end the flight", 3.0)
+		return
+	if started and k == KEY_F1:
+		if guide.mode == "":
+			guide.open("list")
+		else:
+			guide.close()
 		return
 	if not started or dead:
 		return
-	if k == KEY_E and mode == "walk" and near >= 0:
+	if k == KEY_TAB:
+		orders.toggle()
+	elif k == KEY_E and mode == "walk" and near >= 0:
 		if not lesson.visible or near == lesson.destination():
 			take_station(near)
 	elif k == KEY_X and mode != "walk":
@@ -1268,14 +1556,16 @@ func _tick(dt: float) -> void:
 			for i in inps.size():
 				bomber.step(dt, inps[i][0], manual, false, i == 0, inps[i][1])
 			landing.tick()
+			mission.tick()
 			if bomber.wreck != "":
-				net.lost(bomber.wreck)
+				net.lost(bomber.wreck + mission.epilogue())
 	else:
 		if net.predicting():
 			net.pilot_tick(local_pilot_input(), local_brakes())
 		else:
 			bomber.animate(dt)
 		net.client_tick()
+	radio.hiss = weather.interference(here(), bomber._t)
 	if started and not dead:
 		norden.tick(self)
 		if mode == "walk":
@@ -1302,16 +1592,17 @@ func _tick(dt: float) -> void:
 func _process(delta: float) -> void:
 	var dt = minf(delta, 0.05)
 	_camera(dt)
+	storm.draw(dt, cam, outside())
+	dinghy.draw(dt)
 	combat.draw_tracers(cam)
 	fx.update(dt, cam)
 	_world()
 	shake = maxf(0.0, shake - dt * 1.5)
+	hurt = maxf(0.0, hurt - dt * 1.5)
 	msg_t -= dt
 	report_t -= dt
 	_quit_t -= dt
-	var turn: Vector2 = Vector2(sticks.value("look_x"), sticks.value("look_y")) * Sticks.TURN * dt
-	if turn != Vector2.ZERO and started and not dead:
-		look(turn)
+	_pad(dt)
 	if controls.visible:
 		for action in _control_rows:
 			_control_rows[action].text = sticks.describe(action)
@@ -1439,6 +1730,7 @@ func on_bomber_hit(kind: String, lp: Vector3, wp: Vector3) -> void:
 func hit_fx(wp: Vector3) -> void:
 	fx.puff(wp, bomber.vel, Color(1, 0.88, 0.63), 1.6, 4.0, 0.15, true)
 	shake = minf(1.0, shake + 0.25)
+	hurt = minf(1.0, hurt + 0.25)
 
 
 func _engine_fx() -> void:
@@ -1455,12 +1747,13 @@ func _engine_fx() -> void:
 func _wheel_fx(dt: float) -> void:
 	var on: int = field.surface(Vector2(ox + bomber.position.x, oz + bomber.position.z)) if bomber.down else 0
 	if bomber.down and not _was_down and started:
-		shake = minf(1.0, shake + 0.35)
+		shake = minf(1.0, shake + clampf(_sink * 0.15, 0.03, 0.6))
 		for i in 2:
 			for n in 5:
 				fx.puff(bomber.to_global(bomber.WHEELS[i]), Vector3(randf_range(-2, 2), randf_range(0.5, 3), randf_range(-2, 2)) + bomber.vel * 0.3,
 					Color(0.82, 0.82, 0.80) if on == 0 else Color(0.55, 0.47, 0.33), 1.2, 6.0, 1.4, false, 0.5)
 	_was_down = bomber.down
+	_sink = -bomber.vel.y
 	var pace: float = clampf(bomber._gs / 45.0, 0.0, 1.0) if bomber.down else 0.0
 	_rumble = pace * [0.35, 0.8, 1.0, 1.0, 1.0][on]
 	if pace > 0.1 and on > 0 and randf() < pace * 0.5:
@@ -1471,13 +1764,18 @@ func _wheel_fx(dt: float) -> void:
 		shake = maxf(shake, _rumble * 0.045)
 
 
+## Looking at the bomber rather than out of it.
+func outside() -> bool:
+	return not started or dead or _force_chase or (mode == "pilot" and view == "chase")
+
+
 func _camera(dt: float) -> void:
 	var fov = 58.0
 	var bt: Transform3D = bomber.get_global_transform_interpolated()
 	RenderingServer.global_shader_parameter_set("cabin_from_world", Projection(bt.affine_inverse()))
 	if mode != "pilot" or view != "cockpit":
 		panel_focus = 0.0
-	if not started or dead or _force_chase or (mode == "pilot" and view == "chase"):
+	if outside():
 		var oy = orb_yaw if started else Time.get_ticks_msec() * 0.00008 + 0.7
 		var op = orb_pitch if started else 0.1
 		var d = chase_d if started else 40.0
@@ -1536,6 +1834,11 @@ func _camera(dt: float) -> void:
 func _world() -> void:
 	var bp = bomber.get_global_transform_interpolated().origin
 	ocean.position = Vector3(bp.x, 0, bp.z)
+	var t: float = bomber._t
+	var sock: Vector3 = weather.air(Field.CENTRE, 8.0, t)
+	field.show_wind(Vector2(sock.x, sock.z))
+	var stormy: bool = storm.visible
+	field.show_lights(stormy and weather.depth(Field.CENTRE, t) > 0.15)
 	var cb = cam.global_basis
 	for i in cloud_pos.size():
 		var p: Vector3 = cloud_pos[i]
@@ -1553,6 +1856,8 @@ func _world() -> void:
 		# A cloud is a flat sheet turned to the camera, so one close by would hide everything
 		# behind plain white. Fade each one out as it comes near, the bigger ones sooner.
 		var seen = smoothstep(0.5, 1.5, p.distance_to(cam.global_position) / s.x)
+		if stormy:   # the front swallows the fair-weather clouds in its way
+			seen *= 1.0 - smoothstep(-1500.0, 200.0, weather.behind(Vector2(ox + p.x, oz + p.z), t))
 		clouds.set_instance_color(i, Color(1, 1, 1, 0.92 * seen))
 
 
@@ -1602,26 +1907,31 @@ func zone_text() -> String:
 	return t
 
 
+## The line along the bottom. {names} become keys or gamepad buttons; see glyphs.gd.
 func hints_text() -> String:
+	if dead:
+		return ("{fly_again} fly again  ·  " if net.is_host() and sticks.on_pad else "") + "{end} title screen"
+	var all := ("  ·  {orders} orders" if flight().has("orders") else "") + "  ·  {menu} everything else"
 	if radio.exercise and not radio.call_id and mode in ["pilot", "walk"]:
-		return "X leave seat · walk aft through the bomb bay · E at Radio operator · copy Red Crown and pass it to the crew"
-	if mode == "pilot" and bomber.down:
-		if landed():
-			return ("Enter fly it again · " if net.is_host() else "") + "F10 menu · T tower · X leave seat"
-		return "R/F power · Q/E rudder · Space brakes · H parking brake · L tail wheel · [ ] flaps · 1-4 starters · T tower · V view"
-	if mode == "pilot":
-		var panel = "hold right-click for switches" if view == "cockpit" else "G gear · [ ] flaps · P hold"
-		return "W/S pitch · A/D bank · Q/E rudder · R/F power · T tower · V view · " + panel + " · X leave seat"
-	if mode == "walk":
-		return "WASD walk · mouse look · E take nearby station · nose forward, tail aft · M sound"
-	if mode == "nav":
-		return "Mouse look · right-click lean in · V chart · X leave" if nav_window else "V look outside · X leave table"
-	if optics:
-		if norden.tracking():
-			return "A arm release · C new target · B release by hand · right-click magnify · N gun sight · X leave"
-		return "Mouse moves the telescope · click or Space to mark · right-click magnify · N gun sight · X leave"
-	var t = "Mouse aim · hold click or Space to fire · right-click zoom · arrows fine-aim · X leave station"
-	return t + (" · N Norden · B release" if STATIONS[cur].get("bomb", false) else "")
+		return "{leave} leave seat  ·  walk aft through the bomb bay  ·  {take} at Radio operator  ·  copy Red Crown and pass it to the crew"
+	match seat():
+		"ground":
+			if landed():
+				return ("{again} fly it again  ·  " if net.is_host() else "") + "{tower} tower  ·  {leave} leave seat" + all
+			return "{power_up}{power_down} throttles  ·  {rudder_left}{rudder_right} rudder  ·  {brakes} brakes  ·  {park} parking brake  ·  {tail_lock} tail wheel  ·  {flaps_up}{flaps_down} flaps" + all
+		"air":
+			return "{stick} pitch and bank  ·  {rudder_left}{rudder_right} rudder  ·  {power_up}{power_down} power  ·  {gear} gear  ·  {flaps_up}{flaps_down} flaps  ·  {view} view  ·  {lean} panel  ·  {tower} tower" + all
+		"walk":
+			return "{move} walk  ·  {look} look  ·  {take} take the station beside you  ·  nose forward, tail aft" + all
+		"window":
+			return "{look} look  ·  {zoom} lean in  ·  {window} chart  ·  {leave} leave"
+		"chart":
+			return "{window} look outside  ·  {leave} leave table"
+		"sight":
+			if norden.tracking():
+				return "{arm} arm release  ·  {new_mark} new target  ·  {bomb} release by hand  ·  {zoom} magnify  ·  {norden} guns  ·  {leave} leave"
+			return "{aim} moves the telescope  ·  {mark} mark  ·  {zoom} magnify  ·  {norden} guns  ·  {leave} leave"
+	return "{aim} aim  ·  {fire} fire  ·  {zoom} closer  ·  {fine} fine aim" + ("  ·  {norden} Norden  ·  {bomb} release" if seat() == "nose" else "") + "  ·  {leave} leave" + all
 
 
 func map_pos() -> Vector2:
@@ -1675,10 +1985,14 @@ func _audio_fill() -> void:
 	var base = 54.0 * (0.75 + bomber.throttle * 0.45) * (0.6 + bomber.engines_alive() / 4.0 * 0.4)
 	var frames = _eng_pb.get_frames_available()
 	var loud: float = bomber.engines_alive() / 4.0 * 0.6 + (0.4 if bomber.engines_alive() else 0.0)
+	var rain := 0.0
+	var thunder := 0.0
+	if storm.visible:
+		rain = weather.rain(here(), bomber._t) * lerpf(0.012, 0.04, clampf(bomber.speed / 85.0, 0.0, 1.0)) * (0.6 if outside() else 1.0)
+		thunder = weather.thunder(here(), bomber._t) * 0.05
 	var phones := PackedFloat32Array()
 	if started and not dead and radio.power and (mode == "radio" or mode == "gun" and cur == HATCH):
-		var tick := int(net.tick if net.is_host() else net.est)
-		phones = radio.audio(maxi(0, tick - nav.epoch), frames)
+		phones = radio.audio(air_tick(), frames)
 	for i in frames:
 		var s = 0.0
 		for k in 4:
@@ -1687,7 +2001,14 @@ func _audio_fill() -> void:
 		_lp += (s * 0.25 * loud - _lp) * 0.09
 		if _rumble > 0.0:
 			_lp += randf_range(-0.05, 0.05) * _rumble
-		var sound: float = _lp if phones.is_empty() else _lp * 0.36 + phones[i]
+		_boom -= _boom * 0.045
+		if thunder > 0.0:
+			_boom += randf_range(-thunder, thunder)
+		var sound: float = _lp + _boom
+		if rain > 0.0:
+			sound += randf_range(-rain, rain)
+		if not phones.is_empty():
+			sound = sound * 0.36 + phones[i]
 		_eng_pb.push_frame(Vector2(sound, sound))
 
 

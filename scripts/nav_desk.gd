@@ -4,6 +4,7 @@ extends Control
 const Chart = preload("res://scripts/nav_chart.gd")
 const Nav = preload("res://scripts/navigation.gd")
 const Wood = preload("res://models/textures/ply.jpg")
+const Seats = preload("res://scripts/seats.gd")
 const BOARD := Vector2(1280, 720)
 const MAP := Rect2(30, 60, 772, 528)
 const LOG := Rect2(846, 244, 400, 162)
@@ -313,6 +314,9 @@ func _finish(p: Vector2) -> void:
 # --- the printed sheet, plywood board and the navigator's instruments -----------------------
 
 func _text(x: float, y: float, s: String, px := 15, col := INK, font: Font = chart.type, width := -1.0) -> void:
+	if s.contains("{"):
+		g.glyphs.draw(self, font, Vector2(x + maxf(width, 0.0) / 2, y), s, px, col, width > 0)
+		return
 	draw_string(font, Vector2(x, y), s, HORIZONTAL_ALIGNMENT_CENTER if width > 0 else HORIZONTAL_ALIGNMENT_LEFT, width, px, col)
 
 
@@ -349,12 +353,12 @@ func _draw() -> void:
 		var seconds := Nav.duration(d, chart.mph)
 		var read := "%03d° T   %.2f mi   %d:%02d" % [Nav.bearing(d), d.length() / Nav.MILE, seconds / 60, seconds % 60]
 		var at: int = nav.leg_start(base, now, chart.pin)
-		_text(358, 610, read + ("  [Enter] Ink" if locked else "  ETA " + Nav.clock(at + seconds)), 17, RED)
+		_text(358, 610, read + ("  {ink} Ink" if locked else "  ETA " + Nav.clock(at + seconds)), 17, RED)
 	else:
 		_text(370, 610, "One tick: 30 sec at the planned speed", 15)
 	for i in TOOLS.size():
 		var k: int = TOOLS.keys()[i]
-		_button(_tab(i), "[%s] %s" % [OS.get_keycode_string(k), TOOLS[k]], tool == k)
+		_button(_tab(i), "%s %s" % [Seats.tag("chart", k), TOOLS[k]], tool == k)
 	_instruments(now)
 	_log(now)
 	if g.lesson.visible:
@@ -365,7 +369,10 @@ func _draw() -> void:
 		_text(18, 707, note, 17, IVORY)
 		return
 	_text(18, 707, g.msg_text if g.msg_t > 0 else _hint(), 15, IVORY)
-	_text(723, 707, "Wheel zoom · RMB pan/cancel · Home · V window · X leave", 15, IVORY)
+	var keys := "{zoom_in} zoom · {cancel} pan or cancel · {home} · {window} window · {leave} leave"
+	if g.sticks.on_pad:
+		keys = "{click} draw · {cancel} cancel · {pan} move · {zoom_out}{zoom_in} zoom · {window} window · {leave} leave"
+	_text(1262 - g.glyphs.width(chart.type, keys, 15), 707, keys, 15, IVORY)
 
 
 func _hint() -> String:
@@ -374,13 +381,13 @@ func _hint() -> String:
 	if nav.rows.size() >= Nav.MAX_ROWS:
 		return "Log full. Use the eraser to free a line."
 	if tool in [KEY_F, KEY_R] and base == Nav.WATCH:
-		return "Mark your position at %s. [T] changes the time source." % Nav.clock(nav.hack)
+		return "Mark your position at %s. Time source  {base}" % Nav.clock(nav.hack)
 	if tool == KEY_F:
 		return "Circle your observed position. Use the coast you can see."
 	if tool == KEY_R:
 		return "Mark your estimate with a triangle. Count the half-minute ticks."
 	if locked:
-		return "Enter to draw the measured leg, or start another measurement."
+		return "{ink} draws the measured leg. Or start another measurement."
 	if chart.pin.is_finite():
 		return "Place the other point. Read track, miles and time below the chart."
 	return "Set the first point, then the second. Start at D.P. or a prior mark."
@@ -460,6 +467,11 @@ func _log(t: int) -> void:
 		_text(858, 329, "Check your position at the time of the call.", 16, LEAD, hand)
 		_text(858, 356, "Plot the new leg from there.", 16, LEAD, hand)
 		_text(858, 389, "Give the pilot a heading and a turn time.", 16, LEAD, hand)
+	elif nav.rows.is_empty() and g.flight().has("log"):
+		var notes: Array = g.flight().log
+		_text(858, 274, notes[0], 18, RED, serif)
+		for i in range(1, notes.size()):
+			_text(858, 273 + 29 * i, notes[i], 16, LEAD, hand)
 	elif nav.rows.is_empty():
 		_text(858, 274, "Exercise 1     /     Outward leg", 18, RED, serif)
 		_text(858, 302, "Plot from D.P. to Gate Island.", 17, LEAD, hand)
@@ -480,8 +492,8 @@ func _log(t: int) -> void:
 				"%.2f" % (r.a.distance_to(r.b) / Nav.MILE) if leg else "-", Nav.clock(r.eta) if leg else "-"]
 			for j in 6:
 				_text(columns[j], y + 19, cells[j], 15, RED if chosen else LEAD, hand, columns[j + 1] - columns[j])
-	_text(846, 427, "OBS TIME   [T]" if tool in [KEY_F, KEY_R] else "LEG START   [T]", 14)
-	_text(1052, 427, "PLANNED SPEED  [-/+]", 14)
+	_text(846, 427, "OBS TIME   {base}" if tool in [KEY_F, KEY_R] else "LEG START   {base}", 14)
+	_text(1052, 427, "PLANNED SPEED  {slower}{faster}", 14)
 	var source: String = {AUTO: "Join points", 0: "Departure", Nav.NOW: "Now", Nav.WATCH: "Watch mark"}[base]
 	if tool in [KEY_F, KEY_R] and base != Nav.WATCH:
 		source = "Now"
@@ -489,7 +501,7 @@ func _log(t: int) -> void:
 	_button(KEYS[KEY_MINUS], "-")
 	_button(KEYS[KEY_EQUAL], "+")
 	_text(1092, 459, "%d mph" % chart.mph, 18, LEAD, chart.type, 114)
-	_button(KEYS[KEY_SPACE], "[Space] Mark time")
+	_button(KEYS[KEY_SPACE], "{mark_time} Mark time")
 	var elapsed: int = maxi(0, t - nav.hack)
 	_text(1055, 503, "Mark   " + Nav.clock(nav.hack), 16, INK)
 	_text(1055, 526, "Run    %02d:%02d" % [elapsed / 60, elapsed % 60], 16, LEAD)
@@ -502,7 +514,7 @@ func _log(t: int) -> void:
 	else:
 		_text(846, 590, "Select a leg in the log to call it.", 15, LEAD)
 	var leg: Dictionary = nav.find_row(chart.selected)
-	var label := "[C] Call pilot" if leg.is_empty() else "[C] " + Nav.instruction(leg, t)
+	var label := "{call} Call pilot" if leg.is_empty() else "{call} " + Nav.instruction(leg, t)
 	if not fresh.is_empty():
-		label = "[C] Call %03d° T" % Nav.bearing(fresh.b - fresh.a)
+		label = "{call} Call %03d° T" % Nav.bearing(fresh.b - fresh.a)
 	_button(KEYS[KEY_C], label, true, not leg.is_empty() or not fresh.is_empty())

@@ -1,21 +1,30 @@
 shader_type spatial;
 
-// Pacific ocean with islands. Sampled in world space plus a floating-origin offset,
-// so the plane can follow the bomber while the pattern stays fixed to the world.
+// Sea with islands, and the airfield painted on the flat ground.
 #include "res://shaders/coast.gdshaderinc"
 #include "res://shaders/airfield.gdshaderinc"
+#include "res://shaders/storm.gdshaderinc"
 uniform sampler2D waves : hint_normal, filter_linear_mipmap, repeat_enable;
-uniform vec2 origin_offset = vec2(0.0);
+uniform vec2 origin_offset = vec2(0.0);    // the floating origin, wrapped to the island pattern's 24 km
+uniform vec2 fine_offset = vec2(0.0);      // and to 240 m, which every small pattern below divides into
 uniform vec2 field_centre = vec2(1.0e6);   // from the floating origin. There is only one, so this doesn't wrap
-
-varying vec3 wpos;
-
-void vertex() {
-	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
+uniform vec2 dye_at = vec2(1.0e7);         // and where a ditched crew has put dye in the water
 
 void fragment() {
-	vec2 p = wpos.xz + origin_offset;
+	// Where does this pixel's line of sight meet the ground? Asked of the camera, not interpolated
+	// from the corners of the sheet: over tens of kilometres that is wrong by half a metre, by a
+	// different amount whenever the sheet follows the bomber, and the runway shook.
+	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, 0.5, 1.0);
+	vec3 ray = normalize(mat3(INV_VIEW_MATRIX) * (v.xyz / v.w));
+	vec2 from_eye = ray.xz * (CAMERA_POSITION_WORLD.y / max(-ray.y, 1.0e-5));
+	float away = length(vec3(from_eye, CAMERA_POSITION_WORLD.y));
+	vec2 ground = CAMERA_POSITION_WORLD.xz + from_eye;
+	vec2 dx = dFdx(from_eye);
+	vec2 dy = dFdy(from_eye);
+	LIGHT_VERTEX = (VIEW_MATRIX * vec4(ground.x, 0.0, ground.y, 1.0)).xyz;
+
+	vec2 p = ground + origin_offset;
+	vec2 s = ground + fine_offset;
 	float h = island_height(p);
 	float lvl = ISLAND_LEVEL;
 	vec3 deep = vec3(0.02, 0.13, 0.27);
@@ -30,41 +39,67 @@ void fragment() {
 	vec3 lc = mix(sand, grass, smoothstep(lvl + 0.006, lvl + 0.02, h));
 	lc = mix(lc, vec3(0.10, 0.20, 0.07), smoothstep(lvl + 0.07, lvl + 0.14, h) * 0.7);
 	// Close up the land needs something finer than the noise drawn from cruise height.
-	float near = 1.0 - smoothstep(250.0, 1800.0, length(VERTEX));
-	float blades = texture(detail, p / 17.0).r * 0.6 + texture(detail, p / 3.7).r * 0.4;
+	float near = 1.0 - smoothstep(250.0, 1800.0, away);
+	float blades = textureGrad(detail, s / 16.0, dx / 16.0, dy / 16.0).r * 0.6 + textureGrad(detail, s / 4.0, dx / 4.0, dy / 4.0).r * 0.4;
 	lc *= mix(1.0, 0.62 + 0.76 * blades, near);
 
-	vec2 q = field_local(wpos.xz - field_centre);
-	float w = max(0.02, fwidth(q.x) + fwidth(q.y));
+	float deep_in = storm_depth(from_eye);     // the front, over this spot and not over the eye
+	float wet = smoothstep(0.45, 0.9, deep_in);
+	if (deep_in > 0.0) {
+		// White horses, running before the wind. Far off they are only a paler sea.
+		vec2 run = TIME * vec2(0.035, 0.012);
+		float crest = 0.6 * texture(detail, s / 48.0 - run).r + 0.4 * textureGrad(detail, s / 15.0 - 2.0 * run, dx / 15.0, dy / 15.0).r;
+		float caps = smoothstep(0.64, 0.72, crest) * smoothstep(0.35, 0.6, texture(detail, s / 240.0 - 0.2 * run).r);
+		col = mix(col, vec3(dot(col, vec3(0.3, 0.5, 0.2))) * vec3(0.92, 1.03, 1.0), 0.55 * deep_in);
+		col = mix(col, vec3(0.74, 0.78, 0.79), deep_in * mix(caps, 0.07, smoothstep(500.0, 2500.0, away)));
+	}
+
+	vec2 dye = ground - dye_at;
+	if (dot(dye, dye) < 9.0e4) {
+		// A slick two hundred metres long, drawn out down wind of the dinghy.
+		dye = vec2(dot(dye, vec2(0.866, -0.5)), dot(dye, vec2(0.5, 0.866)));
+		float torn = texture(detail, s / 120.0).r - 0.5;
+		float slick = 1.0 - smoothstep(0.45, 1.0, length(vec2((dye.x - 75.0) / 125.0, dye.y / (38.0 + 0.10 * dye.x))) + 0.9 * torn);
+		col = mix(col, vec3(0.26, 0.74, 0.07), 0.9 * slick);
+	}
+
+	vec2 q = field_local(ground - field_centre);
+	vec2 w = max(abs(field_local(dx)) + abs(field_local(dy)), vec2(0.01));
 	float mown = field_box(q, vec2(0.0), vec2(1120.0, 400.0));
-	vec3 lawn = vec3(0.23, 0.36, 0.13) * (0.94 + 0.06 * step(0.5, fract(q.y / 24.0))) * mix(1.0, 0.7 + 0.6 * blades, near);
+	vec3 lawn = vec3(0.23, 0.36, 0.13) * (0.94 + 0.06 * marks(q.y + 6.0, 24.0, 12.0, w.y)) * mix(1.0, 0.7 + 0.6 * blades, near);
 	lc = mix(lawn, lc, smoothstep(-15.0, 15.0, mown));
-	float paving = field_paving(q);
-	if (paving < w) {
-		float strip = field_box(q, vec2(0.0), vec2(RUNWAY_HALF, 23.0));
-		vec3 slab = vec3(0.44, 0.43, 0.40) * (0.86 + 0.28 * texture(detail, p / 60.0).r);
-		slab *= 0.93 + 0.14 * texture(detail, p / 5.0).r;
+	// White boards along both edges, painted where field.gd stands real ones up close by.
+	lc = mix(lc, vec3(0.80, 0.79, 0.74), marks(q.x + RUNWAY_HALF, RUNWAY_HALF / 18.0, 1.6, w.x) * band(abs(q.y) - 26.0, 0.4, w.y) * band(q.x, RUNWAY_HALF + 1.0, w.x));
+	float paving = field_paving(q, w);
+	if (paving > 0.0) {
+		vec3 bay = vec3(0.44, 0.43, 0.40) * (0.86 + 0.28 * textureGrad(detail, s / 60.0, dx / 60.0, dy / 60.0).r);
+		bay *= 0.93 + 0.14 * textureGrad(detail, s / 5.0, dx / 5.0, dy / 5.0).r;
 		// Poured in bays six metres across, with tar in the joints.
-		vec2 bay = abs(fract(q / 6.0) - 0.5) * 6.0;
-		float joint = 1.0 - smoothstep(0.04, 0.10 + w, 3.0 - max(bay.x, bay.y));
-		slab *= 1.0 - 0.45 * joint * (1.0 - smoothstep(0.3, 1.5, w));
-		if (strip < 0.0) {
-			// Rubber where they touch down, and a broken white centreline.
-			float used = exp(-pow((abs(q.x) - 640.0) / 170.0, 2.0)) * exp(-pow(q.y / 7.5, 2.0));
-			slab *= 1.0 - 0.45 * used * (0.55 + 0.45 * texture(detail, vec2(q.x / 90.0, q.y / 3.0)).r);
-			float dash = max(abs(q.y) - 0.45, 15.0 - abs(fract(q.x / 60.0) - 0.5) * 60.0);
-			float bars = max(abs(abs(q.x) - 893.0) - 12.0, max(abs(abs(q.y) - 11.0) - 8.0, 1.0 - abs(fract(q.y / 4.0) - 0.5) * 4.0));
-			slab = mix(slab, vec3(0.80, 0.79, 0.74), 0.85 * (1.0 - smoothstep(-w * 0.5, w * 0.5, min(dash, bars))));
-		}
-		lc = mix(slab, lc, smoothstep(-w, w, paving));
+		bay *= 1.0 - 0.45 * max(marks(q.x + 3.0, 6.0, 0.13, w.x), marks(q.y + 3.0, 6.0, 0.13, w.y));
+		// Rubber where they touch down.
+		float used = exp(-pow((abs(q.x) - 640.0) / 170.0, 2.0)) * exp(-pow(q.y / 7.5, 2.0));
+		bay *= 1.0 - 0.45 * used * (0.55 + 0.45 * texture(detail, vec2(q.x / 90.0, q.y / 3.0)).r);
+		bay = mix(bay, vec3(0.80, 0.79, 0.74), 0.85 * field_paint(q, w));
+		bay *= 1.0 - 0.42 * wet;
+		lc = mix(lc, bay, paving);
 	}
 	land = max(land, 1.0 - smoothstep(-15.0, 15.0, mown));
+	lc = mix(lc, vec3(dot(lc, vec3(0.3, 0.55, 0.15))), 0.35 * deep_in) * (1.0 - 0.3 * deep_in);
 	ALBEDO = mix(col, lc, land);
-	ROUGHNESS = mix(0.06, 0.95, land);
-	SPECULAR = mix(0.5, 0.2, land);
-	vec3 n1 = texture(waves, p / 80.0 + vec2(TIME * 0.010, TIME * 0.006)).rgb;
-	vec3 n2 = texture(waves, p / 40.0 - vec2(TIME * 0.008, -TIME * 0.011)).rgb;
-	vec3 wn = normalize(n1 + n2 - 1.0) * 0.5 + 0.5;
-	NORMAL_MAP = mix(wn, vec3(0.5, 0.5, 1.0), land);
-	NORMAL_MAP_DEPTH = 0.6;
+	// Rain makes the concrete shine, more so where it stands.
+	float sheen = wet * paving;
+	float pool = smoothstep(0.25, 0.85, 0.6 * texture(detail, s / 120.0).r + 0.4 * texture(detail, s / 30.0).r);
+	ROUGHNESS = mix(mix(0.06, 0.22, deep_in), mix(0.95, 0.42 - 0.16 * pool, sheen), land);
+	SPECULAR = mix(0.5, mix(0.2, 0.3 + 0.08 * pool, sheen), land);
+	vec3 n1 = texture(waves, s / 80.0 + vec2(TIME * 0.010, TIME * 0.006)).rgb;
+	vec3 n2 = texture(waves, s / 40.0 - vec2(TIME * 0.008, -TIME * 0.011)).rgb;
+	vec3 swell = normalize(n1 + n2 - 1.0) * (0.6 + 0.9 * deep_in) * (1.0 - land);
+	NORMAL = normalize(mat3(VIEW_MATRIX) * normalize(vec3(swell.x, mix(1.0, swell.z, 0.6), -swell.y)));
+
+	// Under the cloud there is no sun, and beyond the edge of the rain not much shows at all.
+	float shade = smoothstep(-300.0, 1700.0, storm_behind(from_eye)) - smoothstep(-300.0, 1700.0, storm_edge.z);
+	float veil = storm_veil(from_eye, away);
+	ALBEDO *= (1.0 - 0.6 * max(shade, 0.0)) * (1.0 - veil);
+	SPECULAR *= 1.0 - veil;
+	EMISSION = storm_light.rgb * veil;
 }

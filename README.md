@@ -2,13 +2,16 @@
 
 A co-op bomber crew game built in Godot 4.8. Fly a B-17 Flying Fortress, plot a course
 from the navigator's table, keep radio watch or walk aft in flight to man a gun.
-Play solo, or share one bomber with up to six players.
+Play solo, or share one bomber with up to six players. The first mission is a sea rescue
+with a storm on the way home.
 
 ![The B-17 in flight, seen from the chase camera](docs/chase.png)
 
 | Cockpit | Top turret | Waist gun |
 |---|---|---|
 | ![View from the pilot's seat](docs/cockpit.png) | ![Aiming from the top turret](docs/top-turret.png) | ![Firing from the left waist gun](docs/waist-gun.png) |
+
+![Coming in to land at Sable through the storm](docs/storm-approach.png)
 
 **Status:** playable prototype. There is no packaged download yet, so you run it from the
 Godot editor.
@@ -94,6 +97,21 @@ see [Testing](#testing).
   the sea below. There is no aircraft marker. Plot a course, call the pilot with a turn
   time, then look out of the port window to check where you are. Whoever takes over gets
   your chart and log, mistakes included.
+- **A storm nobody has to send.** A front crosses the map on the
+  [first mission](docs/storm.md). Its wind, gusts, cloud, lightning and radio static are
+  worked out from two things: a place, and the flight's clock. Every machine gets the same gust
+  at the same moment without a message, and gets it again when a remote pilot's inputs are
+  replayed. A guest with 100 ms of lag each way can land in it.
+- **A mission that needs three people.** The radio operator copies where a dinghy was seen, the
+  navigator plots it, and the pilot flies there. Over it, the operator holds the transmitting key
+  down so that ground stations can take bearings. On the way home, courses arrive in Morse with
+  letters missing. The game never marks where anyone is.
+- **An airfield lit from a wartime note.** An RAF document gives the spacing of the lights that
+  brought bombers home in bad weather. Laid out to those measurements, they work: leave the outer
+  ring where two lights stand together, hold 20° of bank, and you come out facing the runway.
+- **Labels that can't disagree with the buttons.** One table says what every control does at every
+  seat. The gamepad, the prompts, the labelled picture of the controller and the list of actions all
+  read it. Prompts change between keys and the names printed on your own gamepad.
 - **Radio operator and gunner.** Tune the receiver, log what you hear and pass it to the
   pilot and navigator. A step aft, the single .50 in the roof hatch covers the tail.
   You can still hear the set there, but unless someone takes your place at the desk,
@@ -129,7 +147,11 @@ altitude.
 
 Pick a flight from the list on the title screen. You can start on the runway or in cruise, or
 practise landings, a crosswind, an engine failure and a cold start.
-[How to take off and land](docs/flying.md) covers the rest. Joysticks and gamepads work too.
+[How to take off and land](docs/flying.md) covers the rest. Joysticks and gamepads work too,
+and every button is [labelled on screen](docs/flying.md#joysticks-and-gamepads).
+
+**Mission · Storm over Mercer Strait** opens with written orders. It suits three players, or one who
+doesn't mind running between seats. [The guide](docs/storm.md) goes through it step by step.
 
 For a first trip to the navigator's table, pick **Navigation practice** before **Fly solo**
 or **Host a crew**. That keeps the fighters away. Leave the pilot's seat with **X**, go
@@ -152,9 +174,9 @@ The call starts at 08:00:20 and repeats every minute. One fighter comes in high 
 | In the cockpit | Hold right-click to lean in to the panel · click a switch · drag the throttles · K acknowledge the navigator's call |
 | On foot | WASD walk · mouse look (click to capture, Esc releases) · E take the station beside you |
 | Navigator | P pencil · D dividers · F visual fix · R dead reckoning · E eraser · C call selected leg · V window/chart · Space mark time · X leave |
-| Radio operator | P power · B band · drag tuning or use ←/→ · wheel or , . fine-tune · L log · ↑/↓ choose entry · C pass to crew · V cabin/desk · X leave |
+| Radio operator | P power · B band · drag tuning or use ←/→ · wheel or , . fine-tune · L log · ↑/↓ choose entry · C pass to crew · hold Space to transmit, on a mission · V cabin/desk · X leave |
 | On the ground | Space brakes · H parking brake · L tail wheel lock · 1 to 4 starters · T call the tower (also in the air) · Enter fly again after landing |
-| Any time | F10 twice for the menu |
+| Any time | F1 lists every action at your seat · Tab reads a mission's orders · F10 twice for the menu |
 | Pilot or navigator | J acknowledge the radio operator's message |
 | Gunner | Mouse aim · click or Space fire · right-click zoom · arrows fine-aim · X leave · B drop bomb (bombardier) |
 | Norden sight | N opens it from the nose · mouse moves the telescope · click or Space marks the target · A arms the release · C picks a new target · right-click magnifies |
@@ -192,6 +214,19 @@ godot --headless --path . -s res://tools/ground_check.gd
 # Take off from Sable, land, lose an engine, cold start and taxi. Omit --headless for pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/airfield_check.gd
 
+# Press every gamepad button in every seat, and check that each has a label. Omit --headless
+# for pictures.
+godot --headless --path . --fixed-fps 60 -s res://tools/pad_check.gd
+
+# The storm: wind, gusts, cloud and static, and whether two machines agree. No display.
+godot --headless --path . -s res://tools/storm_check.gd
+
+# Fly the whole storm mission, from the orders to the report. Omit --headless for pictures.
+godot --headless --path . --fixed-fps 60 -s res://tools/mission_check.gd
+
+# Does the runway shimmer? Compares frames as the camera creeps along it. Needs a display.
+godot --path . --resolution 1280x720 -s res://tools/ground_view_check.gd
+
 # Plot and fly two legs, record sightings and pass the chart on. Omit --headless for pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/navigator_check.gd
 
@@ -208,13 +243,20 @@ godot --headless --path . -s res://tools/nav_crew_check.gd
 # A guest with 100 ms delay each way lands in a crosswind. Takes about two and a half minutes.
 godot --headless --path . -s res://tools/landing_crew_check.gd
 
+# The same guest lands in the storm. Takes about three minutes.
+godot --headless --path . -s res://tools/landing_crew_check.gd -- foul
+
+# The storm mission with a guest at the radio and a guest pilot who joins late.
+godot --headless --path . -s res://tools/mission_crew_check.gd
+
 # Radio watch, late navigator, relief operator, remote hatch gun and restart.
 godot --headless --path . -s res://tools/radio_crew_check.gd
 
 # Solo: visit the stations and save screenshots to _shots/
 godot --path . -- --tour
 
-# GPU time and draw calls for five fixed views (needs a display)
+# GPU time and draw calls for five fixed views, then three more in fine weather and in the storm.
+# Needs a display.
 godot --path . --disable-vsync --resolution 1280x720 --audio-driver Dummy -s res://tools/render_check.gd
 
 # Lag test: run these in two terminals, the host first
@@ -249,6 +291,16 @@ and the detailed one (`9715189`), at 1280x720. Lower is better.
 fresh headless imports and ran on Windows 11 with Godot 4.8 Forward+ (Vulkan). The RX figures
 are the middle of three runs per build, alternating builds. The integrated GPU ran each once.
 
+The storm costs little more than fine weather. These are cockpit views from the same three places
+in both, timed by the same script and averaged over two runs. The dedicated card saves on shadows
+once the cloud hides the sun.
+
+| View | Radeon RX 9070 XT, fine → storm | Ryzen 7 9800X3D integrated Radeon, fine → storm |
+|---|---:|---:|
+| The front ahead | 0.70 → 0.73 | 21.2 → 21.8 |
+| Inside it | 0.70 → 0.54 | 21.2 → 23.0 |
+| On the approach | 0.70 → 0.54 | 21.2 → 22.8 |
+
 ## Code
 
 | File | What it does |
@@ -257,8 +309,11 @@ are the middle of three runs per build, alternating builds. The integrated GPU r
 | `scripts/net.gd` | Hosting, joining, prediction, lag compensation and every network message |
 | `scripts/bomber.gd` | Flight model, ground handling, autopilot, turret aiming, damage |
 | `scripts/flights.gd` | Every flight on the title screen: start, wind, weight, fighters and failures |
-| `scripts/field.gd`, `scripts/landing.gd` | Sable airfield; landing report, tower and advice |
-| `scripts/sticks.gd` | Joysticks and gamepads |
+| `scripts/field.gd`, `scripts/landing.gd` | Sable airfield and its lights; landing report, tower and advice |
+| `scripts/weather.gd`, `scripts/storm.gd` | The front, worked out from a place and a time; how it looks |
+| `scripts/mission.gd`, `scripts/orders.gd`, `scripts/dinghy.gd` | The rescue: ground stations, flares and report; the orders sheet; the dinghy |
+| `scripts/seats.gd` | What every control does at every seat |
+| `scripts/sticks.gd`, `scripts/glyphs.gd`, `scripts/guide.gd` | Joysticks and gamepads; key and button labels; controller picture and list of actions |
 | `scripts/b17_model.gd` | Loads the B-17, separates its moving parts, guns and chutes, hit volumes |
 | `scripts/finish.gd` | Gives the aircraft its shaders |
 | `scripts/crew.gd` | Walking inside the aircraft |
@@ -271,8 +326,8 @@ are the middle of three runs per build, alternating builds. The integrated GPU r
 | `scripts/radio_desk.gd`, `scripts/radio_face.gd` | Receiver controls, listening schedule and log, including the set and paper in the cabin |
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
-| `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, ocean, islands and tracers |
-| `tools/` | Walk, flight, airfield, navigation, radio, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check |
+| `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, ocean, islands, storm, rain, lamps and tracers |
+| `tools/` | Walk, flight, airfield, storm, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check |
 | `tools/blender/` | Builds the aircraft from the original model, and its guns, cabin and textures |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
@@ -286,12 +341,12 @@ are the middle of three runs per build, alternating builds. The integrated GPU r
 - The markings on the outside are low resolution.
 - Internet play needs port forwarding. A relay or Steam networking would remove that.
 - Fighter AI and the damage model are basic.
-- One airfield and one map. Weather is a steady wind, with no fog, storms or gusts yet.
+- One airfield, one map and one mission, with the dinghy in the same place every time.
 - One throttle moves all four engines, and the new ground controls have keys but no switches to click.
-- [Navigation](docs/navigator.md) is in still air, by true heading. Wind and drift, radio
-  bearings and star sights are later stages.
-- The [radio](docs/radio.md) receives scheduled traffic. The operator can speak to the crew
-  over the interphone but can't transmit to a ground station yet.
+- The [navigator](docs/navigator.md) works in true headings and has no way to measure the wind yet.
+  Drift, radio bearings on the chart and star sights are later stages.
+- The [radio](docs/radio.md) operator can send one long dash for direction finders on a mission,
+  but can't send words yet.
 - A packaged build, so people can play without installing Godot.
 
 ## Credits

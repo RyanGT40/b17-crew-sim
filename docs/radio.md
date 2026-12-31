@@ -29,9 +29,9 @@ One fighter arrives high astern at **08:00:55**, whether or not you’ve finishe
 
 ## Copying Morse
 
-The game writes the letters down for you, but only the ones you were tuned in for. **…** marks
-traffic you missed and **?** a letter too faint to be sure of. Tune closer or wait for the
-repeat. You can pass on an incomplete message. The crew will see the gaps too.
+The game writes the letters and figures down for you, but only the ones you were tuned in for.
+**…** marks traffic you missed and **?** a letter too faint to be sure of. Tune closer or wait
+for the repeat. You can pass on an incomplete message. The crew will see the gaps too.
 
 | Call sign | Frequency | When |
 |---|---:|---|
@@ -47,10 +47,21 @@ repeat. You can pass on an incomplete message. The crew will see the gaps too.
 | **− / =** | Volume |
 | Antenna trim, beat frequency | Left or right click, or the wheel. Trim is best at 5. Beat frequency changes the pitch of the tone. |
 | **↑ / ↓** or click | Choose a log entry. The log keeps the last 12. |
+| **Space** | The transmitting key, while you hold it down. It only does something on a mission |
 | **V** | Look up from the desk and back |
 
 The set stays tuned and the log stays on the desk when you leave. A message you haven’t logged
 is lost.
+
+## Sending
+
+On a mission, ground stations are listening. Tune to within 2 kc of one, hold the key down for ten
+seconds, and it takes bearings on the bomber. One tells you the course home, another sends a launch
+to where you are. Their answers come back in Morse, a few seconds after you let go. While you're
+sending you hear only your own note. [Storm over Mercer Strait](storm.md) uses both. Once the front
+arrives, lightning drowns part of nearly every answer.
+
+The key only makes one long dash. You can't tap out words yet.
 
 ## The hatch gun
 
@@ -77,9 +88,12 @@ are a game figure too.
 
 ## Later stages
 
+The [storm mission](storm.md) has taken a first piece from three of these: the key, courses from the
+ground, and answers that depend on where the bomber is.
+
 | Stage | What the operator gets |
 |---|---|
-| 2. Transmitting | The BC-375, a Morse key, position reports from the navigator, and orders to keep radio silence |
-| 3. Radio navigation | Station identification and bearings from the ground to help the navigator |
+| 2. Transmitting | The BC-375, sending words by Morse, position reports from the navigator, and orders to keep radio silence |
+| 3. Radio navigation | Station identification, and bearings the navigator can plot |
 | 4. Failures | Damaged aerials and power, and distress calls |
 | 5. Missions | Traffic that follows what is happening in the flight |

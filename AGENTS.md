@@ -4,7 +4,7 @@ Read this first if you are an AI agent, or a person, picking up this project. Th
 [README](README.md) explains the game to visitors. This file covers where the work stands,
 what to watch out for, and what comes next.
 
-**Last updated:** 2026-12-30. Update the status and next steps whenever you finish a piece
+**Last updated:** 2026-12-31. Update the status and next steps whenever you finish a piece
 of work.
 
 ## What this is
@@ -30,9 +30,20 @@ Working:
   collapsed gear, belly landings, ditching, starters and taxiing. Sable airfield (`field.gd`) has
   a tower, and `landing.gd` writes a landing report. Ground handling is tuned by feel
 - Flights are data (`flights.gd`): free flight from the runway or in cruise, circuits, landing,
-  crosswind, engine failure, cold start, navigation practice and radio practice
-- Joysticks and gamepads (`sticks.gd`), reassigned from the title screen. Tested only with
-  simulated input, never a real device
+  crosswind, engine failure, cold start, navigation practice, radio practice, the storm mission
+  and its landing by itself
+- [Storm over Mercer Strait](docs/storm.md), the first mission (`mission.gd`, `orders.gd`,
+  `dinghy.gd`): find a dinghy from a radio message, hold the transmitting key down over it so that
+  ground stations can fix it, then come home on Morse courses with letters lost to static. For a
+  pilot, a navigator and a radio operator, or one player doing all three
+- Weather that moves (`weather.gd`, drawn by `storm.gd`): wind, gusts, cloud, rain, lightning,
+  thunder and static from a front that crosses the strait. Flights without a `front` keep steady
+  air. The two front windscreen panes have wipers, which start by themselves
+- Airfield lights for bad weather (`field.gd`, `lamps.gd`), laid out from a wartime RAF note
+- A label for every control (`seats.gd`). Prompts show keys, or the buttons of the gamepad in use.
+  There is a labelled picture of the gamepad, and a list of the actions at each seat
+- Joysticks and gamepads (`sticks.gd`), reassigned from the title screen. Wheels and pedals do
+  nothing until they are assigned. The checks use simulated input. No flight stick has been tried
 - Engine and airframe damage, enemy fighters, guns, bombs
 - Cockpit controls worked with the mouse (`cockpit.gd`): gear, flaps, trim, altitude hold and
   throttles. The switches have keys as well. The gauges are live
@@ -49,8 +60,9 @@ Working:
 - Navigator tutorial (`nav_tutorial.gd`), solo, from the title screen. It uses the real controls,
   holds the flight while the player reads, and ends with the pilot acknowledging the second leg
 - [Radio room](docs/radio.md), stage 1: tune the receiver, copy timed Morse, log it with `L` and
-  pass it on with `C`. The pilot and navigator answer with `J`. The hatch gun is a separate
-  station a step aft. In **Radio practice** a fighter attacks while the operator is busy
+  pass it on with `C`. The pilot and navigator answer with `J`. On the mission, stations answer
+  the transmitting key. The hatch gun is a separate station a step aft. In **Radio practice** a
+  fighter attacks while the operator is busy
 - Walking the full length of the fuselage: nose, crawlway under the pilots, flight deck, bomb
   bay catwalk, radio room, waist and tail. You duck through the doorways
 - Co-op multiplayer over ENet, with prediction, interpolation and lag compensation
@@ -69,20 +81,23 @@ Working:
 
 Not done, or weak:
 
-- **Nobody has flown the take-offs and landings by hand yet.** A scripted pilot has
-- **No missions.** One map, one airfield, and a steady wind. No fog, storms or gusts
-- **The brakes, tail wheel lock and starters have keys but no cockpit switches.** One throttle
+- **No landing by hand has been reported yet,** in the storm or out of it. A scripted pilot lands,
+  but it knows where the runway and its lights are. Whether a player can find them is untested
+- **One mission, one map and one airfield.** The dinghy is always in the same place, and no
+  fighters attack
+- **The brakes, tail wheel lock, starters and wipers have no cockpit switches.** One throttle
   moves all four engines
-- **Navigation is in still air, by true heading.** No wind correction, radio or celestial fixes
-- **The radio only receives.** The traffic is a fixed schedule of made-up stations, and nothing
-  in the flight changes it
+- **The navigator can't measure the wind,** though the storm has some. True headings only, and no
+  radio or celestial fixes
+- **The radio can send one long dash, not words.** Outside the mission the traffic is a fixed
+  schedule of made-up stations, and nobody answers
 - **Nothing to bomb** but sea and islands
 - **Drawing cost on weak graphics.** At 1280x720 a Radeon RX 9070 XT needs less than 0.8 ms of
   GPU time for each of five test views. The integrated graphics of a Ryzen 7 9800X3D needs 20 to
   23 ms inside the aircraft, against 12 to 14 for `b87ecd2`, so it can't hold 60 frames a second
-  there. The README has the table
+  there. The storm adds 0.6 to 1.8 ms to that. The README has the tables
 - No packaged build or GitHub release
-- No CI. Thirteen scripted checks report a pass or failure. Someone has to look at the tour pictures
+- No CI. Eighteen scripted checks report a pass or failure. Someone has to look at the tour pictures
 - The outer markings are low resolution: they are the original model's own sheet
 - No crew figures at unmanned stations
 - No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle
@@ -124,21 +139,23 @@ Not done, or weak:
 15. Navigator tutorial, and radio operator stage 1: the receiver, the log and the hatch gun
 16. Take-off and landing: ground handling, Sable airfield, practice flights, joystick and gamepad
     support, and thrust and drag refitted to the wartime chart
+17. The runway no longer shakes or shimmers, every control has a label, and the first mission:
+    moving weather, airfield lights, stations that answer, and a dinghy to find
 
 ## Next steps
 
 Suggested order. Ask Ryan before starting something large.
 
-1. **The first mission,** agreed with Ryan: take off from the runway in clear weather, a storm
-   builds on the way, cutting visibility and breaking up the radio, then land back at Sable in
-   poor visibility. It should need the pilot, navigator and radio operator together. Ryan wants
-   several missions on different maps, some starting on the runway and some in cruise.
-2. **Navigation stage 2:** wind, a drift meter, a wind triangle and magnetic variation.
-   Test that a crosswind carries the bomber off course and the navigator can use observations
-   to improve the next leg. [Later stages](docs/navigator.md#later-stages) cover radio and
-   celestial fixes.
-3. **Something to bomb,** with results the crew can see.
-4. **Try a real joystick and gamepad,** and add cockpit switches for the ground controls.
+1. **Fly the storm mission by hand,** alone and then with a crew, and adjust it. So far a scripted
+   pilot's results have set the weather, the search and the static. Can a player find the runway by
+   eye? Is the radio operator busy for long enough?
+2. **Navigation stage 2:** a drift meter, a wind triangle and magnetic variation. The wind is there
+   (`weather.gd`). Test that a crosswind carries the bomber off course and the navigator can use
+   observations to improve the next leg. [Later stages](docs/navigator.md#later-stages) cover
+   radio and celestial fixes.
+3. **More missions.** Ryan wants several on different maps, some starting on the runway and some in
+   cruise. Something to bomb, with results the crew can see.
+4. **Try a real flight stick,** and add cockpit switches for the ground controls and wipers.
 5. **Bring the drawing cost down** for integrated graphics.
 6. **Windows build on the Releases page**, so people can play without installing Godot.
    Needs Godot's export templates.
@@ -202,6 +219,20 @@ godot --headless --path . -s res://tools/ground_check.gd
 # for pictures
 godot --headless --path . --fixed-fps 60 -s res://tools/airfield_check.gd
 
+# Every gamepad button at every seat, a label for each, and buttons held down while a menu opens or
+# the gamepad is unplugged. Omit --headless for pictures
+godot --headless --path . --fixed-fps 60 -s res://tools/pad_check.gd
+
+# The storm: wind, gusts, cloud, static, thunder, and whether two machines agree. No display
+godot --headless --path . -s res://tools/storm_check.gd
+
+# The whole storm mission alone, from the orders to the report. Omit --headless for pictures
+godot --headless --path . --fixed-fps 60 -s res://tools/mission_check.gd
+
+# Does the runway shimmer as the camera creeps along it, and are its boards painted where the solid
+# ones stand? Needs a display
+godot --path . --resolution 1280x720 -s res://tools/ground_view_check.gd
+
 # Click the switches, drag the throttles, fly two bomb runs. Same about the display
 godot --headless --path . --fixed-fps 60 -s res://tools/sim_check.gd
 
@@ -209,7 +240,7 @@ godot --headless --path . --fixed-fps 60 -s res://tools/sim_check.gd
 godot --headless --path . --fixed-fps 60 -s res://tools/navigator_check.gd
 
 # Navigator, bombardier and late-joining pilot, then a handoff and a restart. No display.
-# Run the four co-op checks one at a time, with no other host and without --fixed-fps.
+# Run the five co-op checks one at a time, with no other host and without --fixed-fps.
 godot --headless --path . -s res://tools/nav_crew_check.gd
 
 # The whole navigator tutorial, with real mouse and key input. No display
@@ -224,11 +255,18 @@ godot --headless --path . -s res://tools/radio_crew_check.gd
 # A guest with 100 ms of lag each way lands in a crosswind. No display. About two and a half minutes
 godot --headless --path . -s res://tools/landing_crew_check.gd
 
+# The same landing in the storm. About three minutes
+godot --headless --path . -s res://tools/landing_crew_check.gd -- foul
+
+# The mission with a guest at the radio and a guest pilot who joins late, both with 100 ms of lag
+# each way. No display. About two minutes
+godot --headless --path . -s res://tools/mission_crew_check.gd
+
 # Co-op: starts its own second player, who bombs and then flies with 100 ms of lag each way.
 # No display. Takes about a minute, and nothing else may be hosting
 godot --headless --path . -s res://tools/coop_check.gd
 
-# Solo tour: about 25 seconds, saves screenshots to _shots/. The README's four pictures are
+# Solo tour: about 25 seconds, saves screenshots to _shots/. Four of the README's pictures are
 # from a run with --resolution 1280x720
 godot --path . -- --tour
 
@@ -237,7 +275,7 @@ godot --path . -- --tour
 godot --path . -- --tour=laghost --lag=100
 godot --path . -- --tour=lagclient --join=127.0.0.1 --lag=100
 
-# GPU time for five fixed views
+# GPU time for five fixed views, then three more in fine weather and in the storm
 godot --path . --disable-vsync --resolution 1280x720 --audio-driver Dummy -s res://tools/render_check.gd
 
 # Where did the guns and propellers end up?
@@ -310,6 +348,7 @@ it.
   (geograph 6134228), both on Wikimedia Commons. One curved arm, on the right side.
 - **Nose glass:** Hangar Thirteen on the shallower nose and triangular pane fitted from block
   G-15-BO, and the photograph `B-17G Nose in Detail` on Commons.
+- **The mission:** [its guide](docs/storm.md#whats-real-and-what-isnt) says what came from where.
 - **Astrodome:** Hangar Thirteen for which blocks had one. Its place and size come from the
   three-view drawing mentioned below, which is only good to a few percent, and its shape from
   photographs.
@@ -349,13 +388,18 @@ and `pose_preview.py` poses the gear and surfaces before a render. Rendering wor
 without a GPU.
 
 After any change, run the solo tour and look at the screenshots, because most mistakes here
-are visual. The README's pictures are its stops `11_side`, `02_cockpit`, `07_top` and
-`08_left_waist_gun`. The navigator guide uses `nav_plotter` and `nav_landfall` from
-`navigator_check.gd` at 1280x720, and the radio guide uses `radio_desk` and `radio_hatch` from
+are visual. Four of the README's pictures are its stops `11_side`, `02_cockpit`, `07_top` and
+`08_left_waist_gun`. The fifth is the storm guide's `storm-approach.png`, which is
+`mission_final_3` from `mission_check.gd` at 1280x720. That guide's `storm-radio.png` is
+`mission_static` from the same run. The navigator guide uses `nav_plotter` and `nav_landfall` from
+`navigator_check.gd`, and the radio guide uses `radio_desk` and `radio_hatch` from
 `radio_check.gd`. The flying guide's `lined-up.png` is `field_chase_ground` from
-`airfield_check.gd`. After touching `net.gd`, `combat.gd`, `bomber.gd` or the stations, run all four
-co-op checks and the lag test too. Tours skip screenshots headless. With a display,
-`main.gd` hands PNG compression to a worker so it doesn't hold up the remote pilot's inputs.
+`airfield_check.gd`, and its `gamepad.png` is `pad_air` from `pad_check.gd`.
+
+After touching `net.gd`, `combat.gd`, `bomber.gd`, `weather.gd` or the stations, run all five
+co-op checks, the landing in the storm and the lag test too. Tours skip screenshots headless.
+With a display, `main.gd` hands PNG compression to a worker so it doesn't hold up the remote
+pilot's inputs.
 
 Lag test results on the B-17 so far:
 
@@ -370,8 +414,11 @@ Lag test results on the B-17 so far:
   and 22 hits from 377 shots
 - With the radio room, two runs: 24 and 25 kills, 122 hits from 305 shots and 128 from 311
 - With take-off and landing, one run: 27 kills, and 135 hits from 298 shots (45%)
+- With the storm mission, two runs: 27 kills with 135 hits from 294 shots (46%), and 23 kills
+  with 119 from 287 (41%). `bfc0811`, run between them, gave 28 kills with 140 from 353 (40%).
+  Once the review's fixes were in, one more: 30 kills with 150 from 346 (43%)
 
-Single runs vary a lot, so compare several, and compare hit rates (37 to 45% in all of these with
+Single runs vary a lot, so compare several, and compare hit rates (37 to 46% in all of these with
 lag compensation on, 6% without) before kills.
 
 The view jumps when a client takes the pilot seat (known, below). The client's log shows it as
@@ -402,12 +449,42 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
   16 to 19 are the ground state: slip, swing, drift and ground speed; skid time; starters; and a
   bit field. Anything new that `step()` depends on has to go in, or a remote pilot's prediction
   drifts away from the host.
-- **Wind, weight and the ground come from outside `step()`.** `_conditions()` in `main.gd` sets
-  wind and load from the flight on every machine. Weather that changes during a flight has to
-  follow the shared tick, or prediction breaks.
+- **Steady wind, weight and the ground come from outside `step()`.** `_conditions()` in `main.gd`
+  sets them from the flight on every machine.
+- **`weather.gd` works everything out from a place and the flight's clock** (`_t`, entry 9 of the
+  state array, which waits for the parking brake to come off). Don't give it stored state or random
+  numbers, or a remote pilot's prediction drifts away from the host. After setting a bomber's state
+  from outside, call `meet_air()`.
+- **The front is described twice:** `weather.gd` and `storm.gdshaderinc`. `CEILING` and `SCUD`
+  are in `storm_sky.gdshader` as well.
+- **Setting any uniform of `storm_sky.gdshader` has Godot redo the sky's reflections,** and so does
+  reading `LIGHT0` in it. Three times a second cost 3 ms on integrated graphics, so `storm.gd` sets
+  `daylight` every 1.5 s and the rest at the start of a flight.
+- **The sea shader works out from the camera where each pixel meets the ground.** Positions
+  interpolated over so large a sheet are up to half a metre out, and the runway shook. Marks on the
+  ground are averaged over the pixel (`band()` and `marks()`), or they shimmer.
+- **`PROJECTION_MATRIX[1][1]` can be negative.** Take `abs()` of it for sizes on screen, as the lamp
+  and rain shaders do.
+- **Write prompts with `{names}` from `seats.gd`,** not key letters. `pad_check.gd` fails if a name
+  doesn't exist or a control has never been tried.
+- **A gamepad press belongs to what was in front when it was made.** `_joypad()` in `main.gd` gives it
+  to the list, the picture or the orders if one is open. `spent` in `sticks.gd` then keeps that button
+  from working anything else until it's let go. Releases always get through, to `_let_go()`. Before
+  this, holding X to put the orders away also raised the gear on the runway.
+- **The list of flights is a window of its own.** While it's open it gets the gamepad, not `_input()`.
+  `_in_list()` handles that.
+- **Several hands can hold the transmitting key.** `send()` in `radio_desk.gd` is told which: Space, the
+  mouse, the right stick or the list. The key comes up when the last one lets go.
+- **A station hears a call within 2 kc** (`hearer()` in `radio.gd`), but the operator hears a station
+  within 10 (`channel()`).
+- **Approaches are aimed at `Field.AIM`.** The advice, the approach lights and the scripted pilots
+  use it. The lights change colour at `LOW` and `HIGH` in `lamp.gdshader`.
+- **`render_check.gd` waits three ticks after moving the bomber.** Otherwise it times the view from
+  the place before.
 - **Wheel contact is our own code,** not Godot's physics, so that prediction can replay it.
-- **The airfield is described twice:** `field.gd` and `airfield.gdshaderinc` (its mown area is in
-  `ocean.gdshader`). Change them together. `airfield_check.gd` checks that it's all on dry land.
+- **The airfield is described twice:** `field.gd` and `airfield.gdshaderinc` (its mown area and the
+  boards along the runway are in `ocean.gdshader`). Change them together. `airfield_check.gd` checks
+  that it's all on dry land, and `ground_view_check.gd` that the boards line up.
 - **Thrust and drag are fitted together** (`THRUST` to `INDUCED` in `bomber.gd`). Run
   `ground_check.gd` after touching them. Cruise has to stay at 235 mph for the navigator's log.
 - **Checks don't read or save joystick settings.** `sticks.gd` skips `user://sticks.cfg` when Godot

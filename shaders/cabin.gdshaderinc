@@ -14,6 +14,8 @@
 #include "res://shaders/ggx.gdshaderinc"
 
 global uniform mat4 cabin_from_world;
+global uniform vec4 cabin_light;            // how much of the usual daylight there is, and murk between here and an eye outside
+global uniform vec4 storm_light;            // the colour of that murk
 
 uniform vec4 tint : source_color = vec4(1.0);
 uniform sampler2D sheet : source_color, hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -151,6 +153,8 @@ void daylight(vec3 p, vec3 n, vec3 r, float gloss, out vec3 diffuse, out vec3 mi
 	vec3 bounce = vec3(0.052, 0.050, 0.046) + vec3(0.34, 0.335, 0.315) * fill;
 	diffuse += bounce * (0.72 + 0.28 * n.y);
 	mirror += bounce * (1.00 + 0.70 * r.y);         // the roof mirrors a lit floor less than the floor a lit roof
+	diffuse *= cabin_light.x;
+	mirror *= cabin_light.x;
 }
 
 void vertex() {
@@ -184,6 +188,7 @@ void fragment() {
 	NORMAL_MAP = texture(relief, st).rgb;
 	AO = m.r;
 	EMISSION = glow;
+	FOG = vec4(storm_light.rgb, 1.0 - exp(-length(VERTEX) * cabin_light.y));      // none of it gets indoors
 
 	mat3 turn = mat3(cabin_from_world) * mat3(INV_VIEW_MATRIX);
 	vec3 n = normalize(turn * NORMAL);
@@ -207,6 +212,7 @@ void fragment() {
 		METALLIC = 0.0;
 		ROUGHNESS = 1.0;
 		EMISSION = vec3(0.0);
+		FOG = vec4(0.0);
 		IRRADIANCE = vec4(vec3(0.3), 1.0);
 		RADIANCE = vec4(vec3(0.0), 1.0);
 	}

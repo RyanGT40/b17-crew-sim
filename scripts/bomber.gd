@@ -74,6 +74,9 @@ const STARTER_TIME := 10.0
 ## Set by the flight's scenario or the world, never by step().
 var load := 1.0              # gross weight over 55,000 lb
 var wind := Vector2.ZERO     # where the air is going, metres a second east and south
+var weather                  # weather.gd, when the air changes from place to place. It then sets the
+var lift := 0.0              # wind, how fast the air is rising,
+var wet := 0.0               # and the rain on the runway
 var origin := Vector2.ZERO   # the floating origin, to look up the ground underneath
 var surface := func(_at: Vector2) -> int: return RUNWAY
 
@@ -189,6 +192,36 @@ func step(dt: float, inp: Vector4, manual: bool, orbit := false, props := true, 
 	if manual and stick.length_squared() > 0.01:
 		autopilot = false
 	fly(dt, stick, manual and not autopilot, orbit, props, brakes)
+	_gust()
+
+
+## The air where the aircraft is now. The packed state is enough to work it out again, so a
+## remote pilot's machine gets the same gusts.
+func meet_air() -> void:
+	if weather == null:
+		return
+	var at := origin + Vector2(position.x, position.z)
+	var air: Vector3 = weather.air(at, clearance(), _t)
+	wind = Vector2(air.x, air.z)
+	lift = air.y
+	wet = weather.rain(at, _t)
+
+
+## A gust is felt before the aircraft can follow it. What changes first is its speed and its
+## angle through the air, not its way over the ground.
+func _gust() -> void:
+	if weather == null:
+		return
+	var before := Vector3(wind.x, lift, wind.y)
+	meet_air()
+	if down:
+		return
+	var push := Vector3(wind.x, lift, wind.y) - before
+	var ahead := Vector3(-basis.z.x, 0, -basis.z.z).normalized()
+	speed = clampf(speed - push.dot(ahead), 25.0, 200.0)
+	_slip -= push.dot(ahead.cross(Vector3.UP)) / speed
+	_path = clampf(_path - push.y / speed, -0.98, 0.98)
+	vel = flight_velocity(basis, speed)
 
 
 ## Full flight state, with X/Z as absolute (64-bit) world coordinates.
@@ -204,8 +237,8 @@ func unpack_state(s: Array, ox: float, oz: float) -> void:
 	position = Vector3(s[0] - ox, s[1], s[2] - oz)
 	basis = Basis(s[3])
 	speed = s[4]
-	_t = s[9]
 	copy_controls(s)
+	meet_air()
 	vel = flight_velocity(basis, speed)
 
 
@@ -215,6 +248,7 @@ func copy_controls(s: Array) -> void:
 	_ip = s[6]
 	_ir = s[7]
 	_iy = s[8]
+	_t = s[9]
 	gear = s[10]
 	flaps = s[11].x
 	flap_target = s[11].y
@@ -274,10 +308,10 @@ func flight_velocity(att: Basis, airspeed: float) -> Vector3:
 	var ahead := Vector3(-att.z.x, 0, -att.z.z).normalized()
 	if down:
 		return ahead * _gs + ahead.cross(Vector3.UP) * _drift
-	return (ahead.rotated(Vector3.UP, -_slip) * sqrt(maxf(0, 1.0 - _path * _path)) + Vector3.UP * _path) * airspeed + Vector3(wind.x, 0, wind.y)
+	return (ahead.rotated(Vector3.UP, -_slip) * sqrt(maxf(0, 1.0 - _path * _path)) + Vector3.UP * _path) * airspeed + Vector3(wind.x, lift, wind.y)
 
 
-## Wind on the nose. Gusts are part of the flight's own clock, so every machine agrees.
+## Wind on the nose.
 func _headwind() -> float:
 	var ahead := Vector3(-basis.z.x, 0, -basis.z.z).normalized()
 	return -ahead.dot(Vector3(wind.x, 0, wind.y))
@@ -313,6 +347,8 @@ func _lowest(points: Array) -> float:
 func fly(dt: float, input: Vector3, manual: bool, orbit: bool, props := true, brakes := Vector2.ZERO) -> void:
 	if wreck != "":
 		return
+	if not parked or touches > 0:
+		_t += dt   # the flight's clock, and the weather's, waits for the brakes to come off
 	_turn_engines(dt)
 	gear = move_toward(gear, 1.0 if gear_up else 0.0, dt / GEAR_TIME)
 	flaps = move_toward(flaps, flap_target, dt / FLAP_TIME)
@@ -321,7 +357,10 @@ func fly(dt: float, input: Vector3, manual: bool, orbit: bool, props := true, br
 	else:
 		_airborne(dt, input, manual, orbit)
 		if clearance() <= 0.0:
-			_touch_down(brakes)
+			if vel.y > 0.0:
+				_scrape()
+			else:
+				_touch_down(brakes)
 	if props:
 		animate(dt)
 
@@ -348,11 +387,14 @@ func _airborne(dt: float, input: Vector3, manual: bool, orbit: bool) -> void:
 	_ip += (pi - _ip) * k
 	_ir += (ro - _ir) * k
 	_iy += (ya - _iy) * k
-	_t += dt
 	var turb = sin(_t * 1.1) * 0.002 + sin(_t * 3.7) * 0.001
+	var bumps: Vector3 = weather.rough(origin + Vector2(position.x, position.z), clearance(), _t) if weather else Vector3.ZERO
 	var loss := clampf((1.0 - margin) * 3.0, 0, 1)
-	var pitch_rate = _ip * 0.18 * authority - fwd.y * 0.12 - loss * 0.13 + turb
-	var e = Vector3(pitch_rate, 0, _ir * 0.48 * authority) * dt
+	# Near the stall the tail pushes back, so holding the stick right back at low speed
+	# mushes along instead of standing the aircraft on its tail.
+	var deep := maxf(0.0, fwd.y - _path - 0.16) * 1.3
+	var pitch_rate = _ip * 0.18 * authority - fwd.y * 0.12 - loss * 0.13 - deep + turb
+	var e = (Vector3(pitch_rate, 0, _ir * 0.48 * authority) + bumps) * dt
 	# Rudder skids the nose away from the path. Crossed with bank it holds a sideslip, which is
 	# how a crosswind landing is straightened out.
 	var skid := (_iy * 0.2 * minf(authority, 1.0) - _slip) * minf(1.0, dt * 1.6)
@@ -387,6 +429,15 @@ func _turn_engines(dt: float) -> void:
 			running |= bit
 		starter[i] = 0.0
 		meshing &= ~bit
+
+
+## Raising the nose just after take-off swings the tail wheel down faster than the aircraft
+## climbs. The ground holds it up, which stops the nose: that is a scrape, not a landing.
+func _scrape() -> void:
+	var low := position.y + (basis * WHEELS[2]).y
+	if low < 0.0 and gear < 0.05:
+		basis = (basis * Basis(Vector3.RIGHT, low / WHEELS[2].z)).orthonormalized()
+	position.y -= minf(clearance(), 0.0)
 
 
 ## The tyres or the belly have met the surface this tick.
@@ -445,7 +496,6 @@ func _roll(dt: float, input: Vector3, brakes: Vector2) -> void:
 	_ip += (clampf(input.x + trim * 0.14, -1, 1) - _ip) * k
 	_ir += (input.z - _ir) * k
 	_iy += (input.y - _iy) * k
-	_t += dt
 	if gear > 0.04:
 		harm |= COLLAPSED | PROPS
 		running = 0
@@ -467,7 +517,7 @@ func _roll(dt: float, input: Vector3, brakes: Vector2) -> void:
 
 	# Brakes. Locked while the wing still carries the aircraft, a wheel skids and bursts.
 	var grip := Vector2(0.25 if harm & TYRE_L else 1.0, 0.25 if harm & TYRE_R else 1.0) * brakes
-	var hold: float = (grip.x + grip.y) * 0.5 * BRAKING * weight * [1.0, 0.75, 0.6, 0.0][on]
+	var hold: float = (grip.x + grip.y) * 0.5 * BRAKING * weight * [1.0, 0.75, 0.6, 0.0][on] * (1.0 - 0.35 * wet)
 	if belly:
 		hold = 0.0
 	_scrub = _scrub + dt if maxf(brakes.x, brakes.y) > 0.8 and weight < 0.55 and _gs > 27.0 else maxf(0.0, _scrub - dt)

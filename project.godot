@@ -42,3 +42,23 @@ cabin_from_world={
 "type": "mat4",
 "value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 }
+cabin_light={
+"type": "vec4",
+"value": Vector4(1, 0, 0, 0)
+}
+storm_edge={
+"type": "vec4",
+"value": Vector4(0, 1, -1000000000, 1)
+}
+storm_eye={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+storm_light={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+storm_rain={
+"type": "float",
+"value": 0.0
+}

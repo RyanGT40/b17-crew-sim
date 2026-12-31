@@ -15,6 +15,7 @@ func _initialize() -> void:
 	await process_frame
 	g = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(g)
+	g.choose("cruise")
 	g.start_game()
 	g.process_mode = Node.PROCESS_MODE_DISABLED
 	var b = g.bomber

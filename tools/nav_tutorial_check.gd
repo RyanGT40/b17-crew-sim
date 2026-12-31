@@ -255,6 +255,7 @@ func _initialize() -> void:
 			await turn()
 		key(KEY_F10)
 		check(not g.started and g.intro.visible and not g.lesson.visible, "return to the menu")
+		g.choose("cruise")
 		g.start_game()
 		for i in 65:
 			await physics_frame

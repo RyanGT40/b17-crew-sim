@@ -24,6 +24,7 @@ func _initialize() -> void:
 		return
 	var main = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(main)
+	main.choose("cruise")
 	main.start_game()
 	main.process_mode = Node.PROCESS_MODE_DISABLED
 	main.hud.hide()

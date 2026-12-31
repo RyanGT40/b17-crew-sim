@@ -68,7 +68,7 @@ func start_guest(role: String) -> void:
 
 
 func host() -> void:
-	g.practice.button_pressed = true
+	g.choose("nav")
 	g._on_host()
 	if not g.started:
 		check(false, g.status.text)

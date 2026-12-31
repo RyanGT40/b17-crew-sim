@@ -342,7 +342,7 @@ func _draw() -> void:
 		draw_rect(rect.grow(-5), Color("827654"), false, 1.0)
 	_text(34, 45, "MERCER STRAIT", 23, INK, serif)
 	_text(304, 43, "PILOTAGE    /    SHEET 1", 15)
-	_text(590, 43, "TRUE NORTH   ·   CALM", 16, RED)
+	_text(590, 43, "TRUE NORTH   ·   " + ("CALM" if g.bomber.wind == Vector2.ZERO else "WINDY"), 16, RED)
 	_scale_bar()
 	if measured():
 		var d: Vector2 = chart.tip - chart.pin

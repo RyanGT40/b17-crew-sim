@@ -3,6 +3,7 @@ extends RefCounted
 const KEYS := {
 	KEY_G: "gear", KEY_BRACKETLEFT: "flaps_up", KEY_BRACKETRIGHT: "flaps_down",
 	KEY_COMMA: "trim_down", KEY_PERIOD: "trim_up", KEY_P: "autopilot",
+	KEY_L: "tail_lock", KEY_H: "park", KEY_1: "start1", KEY_2: "start2", KEY_3: "start3", KEY_4: "start4",
 }
 const LABELS := {
 	"gear": "Landing gear  [G]", "flaps_up": "Raise flaps ¼  [", "flaps_down": "Lower flaps ¼  ]",
@@ -57,4 +58,7 @@ static func settings(b) -> String:
 	var flap = "%d%%" % roundi(b.flaps * 100)
 	if not is_equal_approx(b.flaps, b.flap_target):
 		flap += " → %d%%" % roundi(b.flap_target * 100)
+	if b.down:
+		return "BRAKES %s     TAIL WHEEL %s     FLAPS %s     POWER %d%%     ENGINES %d" % ["PARKED" if b.parked else "OFF",
+			"LOCKED" if b.tail_lock else "FREE", flap, roundi(b.throttle * 100), b.engines_alive()]
 	return "GEAR %s     FLAPS %s     TRIM %+.0f%%     POWER %d%%     A.P. %s" % [gear, flap, b.trim * 100, roundi(b.throttle * 100), "ON" if b.autopilot else "OFF"]

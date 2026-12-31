@@ -10,7 +10,7 @@ comes in from behind, there’s a .50 in the roof hatch a step away.
 
 ## Take a message
 
-1. Tick **Radio practice** before **Fly solo** or **Host a crew**. The clock starts at
+1. Pick **Radio practice** before **Fly solo** or **Host a crew**. The clock starts at
    08:00:00, before you leave the cockpit. Radio traffic works the same way in normal flights.
 2. Press **X** to leave the pilot’s seat. You’ll be facing aft. Cross the bomb bay catwalk
    and press **E** at **Radio operator**, on the left.

@@ -283,9 +283,9 @@ func _initialize() -> void:
 	root.add_child(g)
 	for i in 6:
 		await process_frame
-	g.practice.button_pressed = true
-	g.radio_practice.button_pressed = true
-	check(not g.practice.button_pressed, "choose one exercise")
+	g.choose("nav")
+	g.choose("radio")
+	check(g.chosen == "radio" and g.picker.get_selected_metadata() == "radio", "choose one exercise")
 	await shot("menu")
 	g.start_game()
 	check(g.STATIONS.size() == 10 and g.TURRET_ORDER.has("radio"), "separate radio desk and hatch stations")

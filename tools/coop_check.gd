@@ -33,6 +33,7 @@ func _initialize() -> void:
 
 func host() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(REPORT))
+	g.choose("cruise")
 	g._on_host()
 	if not g.started:
 		check(false, "could not host: " + g.status.text)

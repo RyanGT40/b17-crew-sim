@@ -93,7 +93,7 @@ func late_inputs() -> void:
 			if n + 6 + LATE[n % LATE.size()] == tick:
 				for k in range(maxi(1, n - 3), n + 1):   # every message repeats the last few
 					if k > net.pilot_ack:
-						net.pilot_inputs[k] = Vector4(0, 0, k, 0)
+						net.pilot_inputs[k] = [Vector4(0, 0, k, 0), Vector2.ZERO]
 		var before: int = net.pilot_ack
 		var steps: Array = net.host_pilot_inputs()
 		if before >= 0:

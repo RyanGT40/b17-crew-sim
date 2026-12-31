@@ -125,7 +125,8 @@ func update_fighters(dt: float) -> void:
 			fighters.append(high)
 			g.net.msg_all("Fighter high astern")
 	elif alive_count() < mini(2 + kills / 3, 5):
-		spawn_t -= dt
+		if B.clearance() > 300.0:   # nobody bothers an aircraft on the ground or in the circuit
+			spawn_t -= dt
 		if spawn_t <= 0.0:
 			spawn()
 			spawn_t = randf_range(5, 10)
@@ -163,6 +164,7 @@ func update_fighters(dt: float) -> void:
 					fighters.remove_at(i)
 					continue
 				f.st = "atk"
+		tgt.y = maxf(tgt.y, 60.0 if n.position.y > 60.0 else 200.0)
 		var des = (tgt - n.position).normalized()
 		if absf(des.y) < 0.97:
 			var ld = n.basis.inverse() * des
@@ -397,7 +399,7 @@ func draw_tracers(cam: Camera3D) -> void:
 # --- bombs -----------------------------------------------------------------------
 
 func can_bomb() -> bool:
-	return bombs_left > 0 and _bomb_t <= 0.0
+	return bombs_left > 0 and _bomb_t <= 0.0 and not g.bomber.down
 
 
 const RACK := Vector3(0, -1.75, -5.0)

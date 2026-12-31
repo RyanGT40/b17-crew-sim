@@ -59,7 +59,9 @@ func _draw() -> void:
 	if g.mode == "pilot" and not g.dead:
 		var action = "throttle" if g.cockpit.grabbing else g.cockpit_pick(get_local_mouse_position())
 		if action != "":
-			_pill(Vector2(vs.x / 2, vs.y - 68), g.Cockpit.LABELS[action], 16)
+			_pill(Vector2(vs.x / 2, vs.y - 113), g.Cockpit.LABELS[action], 16)
+		if g.flight().get("coach", false) and g.report_t <= 0.0:
+			_pill(Vector2(vs.x / 2, vs.y - 72), g.landing.coach(), 17)
 		if g.bomber.stalled():
 			_pill(Vector2(vs.x / 2, vs.y * 0.27), "STALL  ·  LOWER NOSE", 22)
 		# Leaning in to the panel, the direction indicator says the same without covering the gauges.
@@ -77,6 +79,18 @@ func _draw() -> void:
 		_draw_crew_panel()
 	_draw_instruments(vs)
 	_draw_center(vs)
+	if g.report_t > 0.0 and not g.dead:
+		_draw_report(vs)
+
+
+func _draw_report(vs: Vector2) -> void:
+	var box := Rect2(vs.x / 2 - 270, 84, 540, 62 + 27 * g.report.size())
+	draw_style_box(_panel, box)
+	_text(box.position + Vector2(20, 36), "Landing report", 24, WHITE, true)
+	for i in g.report.size():
+		var part: PackedStringArray = g.report[i].split("\t")
+		_text(box.position + Vector2(20, 66 + i * 27), part[0], 16, DIM)
+		_text(box.position + Vector2(130, 66 + i * 27), part[1], 17)
 
 
 func _draw_call(pos: Vector2) -> void:
@@ -183,15 +197,15 @@ func _draw_instruments(vs: Vector2) -> void:
 	x += 14
 	w -= 28
 	var hdg = g.heading()
-	_row(x, 40, w, "Airspeed", "%d km/h" % int(B.speed * 3.6))
-	_row(x, 62, w, "Altitude", "%d m" % int(B.position.y))
+	_row(x, 40, w, "Airspeed", "%d mph" % roundi(B.speed / 0.44704))
+	_row(x, 62, w, "Altitude", "%s ft" % g.Landing._thousands(maxf(0.0, B.clearance()) / 0.3048))
 	_row(x, 84, w, "Heading", "%03d°" % hdg)
 	_bar(x, 106, w, "Throttle", B.throttle)
 	_bar(x, 132, w, "Airframe", B.hp / 100.0, RED if B.hp < 35 else WHITE)
 	var ew = (w - 12) / 4.0
 	for i in 4:
 		var e = B.eng[i]
-		var col = Color("2f7d4a") if e >= 60 else (Color("b8862a") if e > 0 else RED)
+		var col = Color("4b5560") if e > 0 and not B.turning(i) else Color("2f7d4a") if e >= 60 else (Color("b8862a") if e > 0 else RED)
 		var r = Rect2(x + i * (ew + 4), 152, ew, 20)
 		draw_rect(r, col)
 		_text(Vector2(r.position.x, 167), str(i + 1), 13, WHITE, true, HORIZONTAL_ALIGNMENT_CENTER, ew)
@@ -204,7 +218,10 @@ func _draw_instruments(vs: Vector2) -> void:
 	else:
 		var gear = "Up" if B.gear == 1 else "Down" if B.gear == 0 else "Raising" if B.gear_up else "Lowering"
 		_row(x, 284, w, "Gear / flaps", "%s  /  %d%%" % [gear, roundi(B.flaps * 100)])
-		_row(x, 306, w, "Elevator trim", "%+.0f%%" % (B.trim * 100))
+		if B.down:
+			_row(x, 306, w, "Brake / tail", ("Parked" if B.parked else "Free") + (" · locked" if B.tail_lock else " · unlocked"))
+		else:
+			_row(x, 306, w, "Elevator trim", "%+.0f%%" % (B.trim * 100))
 		if g.mode == "pilot" and g.nav.order:
 			_row(x, 330, w, "Watch", g.nav.clock(g.nav_time()))
 

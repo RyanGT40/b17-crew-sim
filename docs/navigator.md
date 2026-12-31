@@ -8,7 +8,7 @@ the watch to work out where you actually went.
 
 ## Fly the first two legs
 
-1. Tick **Navigation practice** before **Fly solo** or **Host a crew** to leave the fighters
+1. Pick **Navigation practice** before **Fly solo** or **Host a crew** to leave the fighters
    out. The table also works in combat. The bomber crosses the departure point (**D.P.**)
    at **08:00:00**, heading north at about **235 mph**. The clock is already running while
    you walk.

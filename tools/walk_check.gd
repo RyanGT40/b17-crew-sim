@@ -14,6 +14,7 @@ func _initialize() -> void:
 	main = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(main)
 	await _wait(10)
+	main.choose("cruise")
 	main.start_game()
 	await _wait(10)
 	main._key(KEY_5)

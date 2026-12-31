@@ -2,6 +2,7 @@ extends Control
 ## One north-up chart. A second printing, at the original scale, lies on the 3D table.
 ## Panning, magnification and the two points under the dividers are local to the reader.
 const Nav = preload("res://scripts/navigation.gd")
+const Field = preload("res://scripts/field.gd")
 const PAPER = preload("res://shaders/chart.gdshader")
 const INK := Color("283835")
 const LEAD := Color("2c3850")
@@ -86,6 +87,8 @@ func snap(p: Vector2) -> Vector2:
 			if d < best:
 				best = d
 				out = mark
+	if p.distance_to(point(Field.CENTRE)) < best:
+		return Field.CENTRE
 	if p.distance_to(point(Vector2.ZERO)) < best:
 		return Vector2.ZERO
 	return out
@@ -166,7 +169,8 @@ func _draw() -> void:
 	draw_circle(dp, 7, RED, false, 2, true)
 	for v in [Vector2.RIGHT, Vector2.UP]:
 		draw_line(dp - 11 * v, dp + 11 * v, RED, 1.5, true)
-	_label(dp + Vector2(-127 if pin == Vector2.ZERO else -70, 0), "D.P.  0800", 15, RED)
+	_label(dp + Vector2(-127 if pin == Vector2.ZERO else -70, 0), "D.P." if nav.ground else "D.P.  0800", 15, RED)
+	_airfield()
 	for r in nav.rows:
 		occupied.append(Rect2(point(r.b) - Vector2(9, 9), Vector2(18, 18)))
 	for r in nav.rows:
@@ -185,6 +189,15 @@ func _draw() -> void:
 	if pin.is_finite() and tip.is_finite():
 		_plotter(point(pin), point(tip))
 	draw_rect(Rect2(Vector2.ZERO, size), INK, false, 3)
+
+
+## The usual symbol for an airfield, a ring with its runway drawn through it.
+func _airfield() -> void:
+	var c := point(Field.CENTRE)
+	var way := Vector2(Field.ahead())
+	draw_circle(c, 8, INK, false, 1.6, true)
+	draw_line(c - way * 13, c + way * 13, INK, 2.4, true)
+	_label(c + Vector2(4, 22), "A/F 310°", 11, INK)
 
 
 func _leg(a: Vector2, b: Vector2, speed: int, col: Color, course: int) -> void:

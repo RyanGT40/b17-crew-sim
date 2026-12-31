@@ -26,7 +26,7 @@ func _initialize() -> void:
 	g.bomber.position.z = -3200
 	g._shift_origin()
 	g.net.tick = 7800
-	g.practice.button_pressed = true
+	g.choose("nav")
 	g.start_game()
 	# Keep the walking body in its physics space while stepping the game by hand.
 	g.set_physics_process(false)

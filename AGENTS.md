@@ -24,8 +24,15 @@ Playable prototype. The host/client game has only been tested on one PC, with si
 Working:
 
 - Flight (`bomber.gd`): the flight path lags the nose, banking turns the aircraft, and there is
-  stall, trim, drag from gear and flaps, and yaw towards a dead engine. The numbers are tuned by
-  feel, not taken from performance data. Flights start in cruise at 2,400 m with the gear up
+  stall, trim, drag from gear and flaps, and yaw towards a dead engine. Take-off, climb, stall and
+  landing roll are fitted to the wartime B-17G chart, all within 15%
+- [Take-off and landing](docs/flying.md): wheels, brakes, tail wheel lock, bounces, burst tyres,
+  collapsed gear, belly landings, ditching, starters and taxiing. Sable airfield (`field.gd`) has
+  a tower, and `landing.gd` writes a landing report. Ground handling is tuned by feel
+- Flights are data (`flights.gd`): free flight from the runway or in cruise, circuits, landing,
+  crosswind, engine failure, cold start, navigation practice and radio practice
+- Joysticks and gamepads (`sticks.gd`), reassigned from the title screen. Tested only with
+  simulated input, never a real device
 - Engine and airframe damage, enemy fighters, guns, bombs
 - Cockpit controls worked with the mouse (`cockpit.gd`): gear, flaps, trim, altitude hold and
   throttles. The switches have keys as well. The gauges are live
@@ -62,18 +69,20 @@ Working:
 
 Not done, or weak:
 
-- **No runway, take-off or landing.** Below 40 m the aircraft counts as lost in the sea
+- **Nobody has flown the take-offs and landings by hand yet.** A scripted pilot has
+- **No missions.** One map, one airfield, and a steady wind. No fog, storms or gusts
+- **The brakes, tail wheel lock and starters have keys but no cockpit switches.** One throttle
+  moves all four engines
 - **Navigation is in still air, by true heading.** No wind correction, radio or celestial fixes
 - **The radio only receives.** The traffic is a fixed schedule of made-up stations, and nothing
   in the flight changes it
 - **Nothing to bomb** but sea and islands
-- **No joystick support.** Flight input is keys, either fully on or off
 - **Drawing cost on weak graphics.** At 1280x720 a Radeon RX 9070 XT needs less than 0.8 ms of
   GPU time for each of five test views. The integrated graphics of a Ryzen 7 9800X3D needs 20 to
   23 ms inside the aircraft, against 12 to 14 for `b87ecd2`, so it can't hold 60 frames a second
   there. The README has the table
 - No packaged build or GitHub release
-- No CI. Ten scripted checks report a pass or failure. Someone has to look at the tour pictures
+- No CI. Thirteen scripted checks report a pass or failure. Someone has to look at the tour pictures
 - The outer markings are low resolution: they are the original model's own sheet
 - No crew figures at unmanned stations
 - No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle
@@ -113,19 +122,23 @@ Not done, or weak:
 14. Navigator stage 1 (`2b62ba4`): a working chart, watch and log at the port table. The
     crew can practise the two legs across Mercer Strait without fighters
 15. Navigator tutorial, and radio operator stage 1: the receiver, the log and the hatch gun
+16. Take-off and landing: ground handling, Sable airfield, practice flights, joystick and gamepad
+    support, and thrust and drag refitted to the wartime chart
 
 ## Next steps
 
 Suggested order. Ask Ryan before starting something large.
 
-1. **Take-off and landing:** a runway, wheels that touch the ground, brakes and the tail wheel.
-   Until then the gear and flaps matter little.
+1. **The first mission,** agreed with Ryan: take off from the runway in clear weather, a storm
+   builds on the way, cutting visibility and breaking up the radio, then land back at Sable in
+   poor visibility. It should need the pilot, navigator and radio operator together. Ryan wants
+   several missions on different maps, some starting on the runway and some in cruise.
 2. **Navigation stage 2:** wind, a drift meter, a wind triangle and magnetic variation.
    Test that a crosswind carries the bomber off course and the navigator can use observations
    to improve the next leg. [Later stages](docs/navigator.md#later-stages) cover radio and
    celestial fixes.
 3. **Something to bomb,** with results the crew can see.
-4. **Joystick and throttle support.**
+4. **Try a real joystick and gamepad,** and add cockpit switches for the ground controls.
 5. **Bring the drawing cost down** for integrated graphics.
 6. **Windows build on the Releases page**, so people can play without installing Godot.
    Needs Godot's export templates.
@@ -182,6 +195,13 @@ godot --headless --path . -s res://tools/flight_check.gd
 # Gauges. No display, but leave out --headless and it saves pictures too
 godot --headless --path . -s res://tools/instrument_check.gd
 
+# Take-off, climb and landing against the B-17G chart, and what goes wrong. No display
+godot --headless --path . -s res://tools/ground_check.gd
+
+# Take off, land, lose an engine, cold start and taxi, with a simulated joystick. Omit --headless
+# for pictures
+godot --headless --path . --fixed-fps 60 -s res://tools/airfield_check.gd
+
 # Click the switches, drag the throttles, fly two bomb runs. Same about the display
 godot --headless --path . --fixed-fps 60 -s res://tools/sim_check.gd
 
@@ -189,7 +209,7 @@ godot --headless --path . --fixed-fps 60 -s res://tools/sim_check.gd
 godot --headless --path . --fixed-fps 60 -s res://tools/navigator_check.gd
 
 # Navigator, bombardier and late-joining pilot, then a handoff and a restart. No display.
-# Run the three co-op checks one at a time, with no other host and without --fixed-fps.
+# Run the four co-op checks one at a time, with no other host and without --fixed-fps.
 godot --headless --path . -s res://tools/nav_crew_check.gd
 
 # The whole navigator tutorial, with real mouse and key input. No display
@@ -200,6 +220,9 @@ godot --headless --path . --fixed-fps 60 -s res://tools/radio_check.gd
 
 # Radio operator, late navigator, relief operator, remote hatch gun and a restart. No display
 godot --headless --path . -s res://tools/radio_crew_check.gd
+
+# A guest with 100 ms of lag each way lands in a crosswind. No display. About two and a half minutes
+godot --headless --path . -s res://tools/landing_crew_check.gd
 
 # Co-op: starts its own second player, who bombs and then flies with 100 ms of lag each way.
 # No display. Takes about a minute, and nothing else may be hosting
@@ -228,7 +251,7 @@ godot --path . -s res://tools/parts_check.gd
 Require exit 0 and no `ERROR` or `SCRIPT ERROR`. Set a timeout outside Godot. A script error
 can leave the game running or, with `--quit-after`, return 0 without a verdict.
 
-To try the [Mercer Strait exercise](docs/navigator.md#fly-the-first-two-legs), tick
+To try the [Mercer Strait exercise](docs/navigator.md#fly-the-first-two-legs), pick
 **Navigation practice** before flying solo or hosting. Leave the pilot's seat with `X`,
 walk forward through the crawlway and press `E` at the table on the left. The clock starts
 at 08:00:00, before you get there. At 235 mph the example route goes north to Gate Island
@@ -329,8 +352,9 @@ After any change, run the solo tour and look at the screenshots, because most mi
 are visual. The README's pictures are its stops `11_side`, `02_cockpit`, `07_top` and
 `08_left_waist_gun`. The navigator guide uses `nav_plotter` and `nav_landfall` from
 `navigator_check.gd` at 1280x720, and the radio guide uses `radio_desk` and `radio_hatch` from
-`radio_check.gd`. After touching `net.gd`, `combat.gd` or the stations, run all three co-op
-checks and the lag test too. Tours skip screenshots headless. With a display,
+`radio_check.gd`. The flying guide's `lined-up.png` is `field_chase_ground` from
+`airfield_check.gd`. After touching `net.gd`, `combat.gd`, `bomber.gd` or the stations, run all four
+co-op checks and the lag test too. Tours skip screenshots headless. With a display,
 `main.gd` hands PNG compression to a worker so it doesn't hold up the remote pilot's inputs.
 
 Lag test results on the B-17 so far:
@@ -345,8 +369,9 @@ Lag test results on the B-17 so far:
   31 kills, and 125 to 155 hits from 308 to 379 shots. One run with `--norewind` gave 4 kills,
   and 22 hits from 377 shots
 - With the radio room, two runs: 24 and 25 kills, 122 hits from 305 shots and 128 from 311
+- With take-off and landing, one run: 27 kills, and 135 hits from 298 shots (45%)
 
-Single runs vary a lot, so compare several, and compare hit rates (37 to 42% in all of these with
+Single runs vary a lot, so compare several, and compare hit rates (37 to 45% in all of these with
 lag compensation on, 6% without) before kills.
 
 The view jumps when a client takes the pilot seat (known, below). The client's log shows it as
@@ -357,7 +382,7 @@ host repeated the last one and flew a step the pilot never had. `late_inputs()` 
 
 The two ObjectDB instances seen in the shutdown warning were an `AudioStreamGenerator`
 and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
-`radio_check.gd` has reported five at exit. The other three haven't been traced.
+`radio_check.gd` has reported 5 and 14 at exit. The extra ones haven't been traced.
 
 ## Things that will trip you up
 
@@ -372,10 +397,21 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
   pivots. For flaps and control surfaces, the local X axis is the hinge. The main gear folds as a
   two-link chain (drag brace and link, meeting at `Gear_?_knee`). The same maths is in
   `pose_preview.py` and `b17_model.gd`, so change both together.
-- **The bomber's state array** (`pack_state`) has 16 entries. `gear` is 10, 11 holds flaps, flap
-  setting, trim and flight path together, and then come `gear_up`, `autopilot`, `ap_alt` and
-  `steer`. Anything new that `step()` depends on has to go in, or a remote pilot's prediction
+- **The bomber's state array** (`pack_state`) has 20 entries. `gear` is 10, 11 holds flaps, flap
+  setting, trim and flight path together, then come `gear_up`, `autopilot`, `ap_alt` and `steer`.
+  16 to 19 are the ground state: slip, swing, drift and ground speed; skid time; starters; and a
+  bit field. Anything new that `step()` depends on has to go in, or a remote pilot's prediction
   drifts away from the host.
+- **Wind, weight and the ground come from outside `step()`.** `_conditions()` in `main.gd` sets
+  wind and load from the flight on every machine. Weather that changes during a flight has to
+  follow the shared tick, or prediction breaks.
+- **Wheel contact is our own code,** not Godot's physics, so that prediction can replay it.
+- **The airfield is described twice:** `field.gd` and `airfield.gdshaderinc` (its mown area is in
+  `ocean.gdshader`). Change them together. `airfield_check.gd` checks that it's all on dry land.
+- **Thrust and drag are fitted together** (`THRUST` to `INDUCED` in `bomber.gd`). Run
+  `ground_check.gd` after touching them. Cruise has to stay at 235 mph for the navigator's log.
+- **Checks don't read or save joystick settings.** `sticks.gd` skips `user://sticks.cfg` when Godot
+  runs with `-s`.
 - **Switches are thrown once, by the host.** `net.request_control()` leads to `operate()` in
   `bomber.gd`. Never do it in `step()`, which a remote pilot's prediction replays.
 - **Adding a cockpit switch** means the same name in four files: `SWITCHES` in `instruments.py`,
@@ -445,7 +481,7 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
 - **Positions go over the network as absolute coordinates**, because each player's floating
   origin moves separately.
 - **Snapshots must stay under about 1,400 bytes**, or packets get split. With five fighters one
-  is about 580.
+  is about 650.
 - **Taking the pilot seat as a client** makes the view jump about 35 m. Known, not fixed.
 - `scripts/bomber_model.gd` is the old B-29 and is unused.
 

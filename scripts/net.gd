@@ -48,7 +48,7 @@ var corr_max := 0.0        # largest prediction correction since the last log li
 # host: input from a pilot on another machine
 var pilot_inputs = {}
 var pilot_ack := -1
-var pilot_last := Vector4.ZERO
+var pilot_last := [Vector4.ZERO, Vector2.ZERO]   # stick and throttle, brakes
 
 # host: lag compensation
 var hist = []
@@ -149,7 +149,7 @@ func drain() -> void:
 
 func _on_peer_connected(id: int) -> void:
 	if is_host():
-		_welcome.rpc_id(id, g.owners, g.dead, g.combat.kills, g.combat.bombs_left, g.nav.pack(), g.radio.pack())
+		_welcome.rpc_id(id, g.owners, g.dead, g.combat.kills, g.combat.bombs_left, g.nav.pack(), g.radio.pack(), g.flying)
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -164,11 +164,12 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array, watch: Array) -> void:
-	_in(func(): _on_welcome(owners, dead, kills, bombs, notebook, watch))
+func _welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array, watch: Array, flight: String) -> void:
+	_in(func(): _on_welcome(owners, dead, kills, bombs, notebook, watch, flight))
 
 
-func _on_welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array, watch: Array) -> void:
+func _on_welcome(owners: Array, dead: bool, kills: int, bombs: int, notebook: Array, watch: Array, flight: String) -> void:
+	g.flying = flight
 	g.nav.unpack(notebook)
 	g.radio.unpack(watch)
 	g.owners = owners
@@ -294,12 +295,12 @@ func _place_bomber(a: Dictionary, b, k: float, extra: float) -> void:
 
 # --- client pilot: prediction and reconciliation ------------------------------------------
 
-func pilot_tick(inp: Vector4) -> void:
+func pilot_tick(inp: Vector4, brakes: Vector2) -> void:
 	seq += 1
-	inputs.append([seq, inp])
+	inputs.append([seq, inp, brakes])
 	if inputs.size() > 120:
 		inputs.pop_front()
-	g.bomber.step(TICK, inp, true)
+	g.bomber.step(TICK, inp, true, false, true, brakes)
 	# Send the last few inputs every tick, so a lost packet costs nothing.
 	_pilot.rpc_id(1, inputs.slice(maxi(0, inputs.size() - 4)))
 
@@ -313,7 +314,7 @@ func _reconcile(state: Array, ack: int) -> void:
 	var before = B.position
 	B.unpack_state(state, g.ox, g.oz)
 	for e in inputs:
-		B.step(TICK, e[1], true, false, false)
+		B.step(TICK, e[1], true, false, false, e[2])
 	corr_max = maxf(corr_max, before.distance_to(B.position))
 
 
@@ -328,7 +329,7 @@ func _on_pilot(who: int, list: Array) -> void:
 		return
 	for e in list:
 		if e[0] > pilot_ack:
-			pilot_inputs[e[0]] = e[1]
+			pilot_inputs[e[0]] = [e[1], e[2].clamp(Vector2.ZERO, Vector2.ONE)]
 
 
 ## Host, each tick: the remote pilot's inputs to apply, one simulation step each.
@@ -449,6 +450,8 @@ func _release(i: int) -> void:
 	if i == 0:
 		g.bomber.ap_alt = g.bomber.position.y
 		g.bomber.autopilot = false   # empty-seat hold is independent of the pilot's switch
+		if g.bomber.down:
+			g.bomber.throttle = 0.0
 	elif i == 1:
 		g.norden.clear()
 	elif i == g.RADIO:
@@ -466,7 +469,7 @@ func _set_owner(i: int, who: int) -> void:
 	if i == 0:
 		pilot_inputs.clear()
 		pilot_ack = -1
-		pilot_last = Vector4.ZERO
+		pilot_last = [Vector4.ZERO, Vector2.ZERO]
 	if online():
 		_owners.rpc(g.owners)
 
@@ -597,6 +600,36 @@ func _control(action: String) -> void:
 func _on_control(who: int, action: String) -> void:
 	if is_host() and g.started and not g.dead and g.owners[0] == who:
 		g.bomber.operate(action)
+
+
+## The pilot calls Sable tower on the command set. The whole crew hears the answer.
+func request_tower() -> void:
+	_tower.rpc_id(1)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _tower() -> void:
+	var who = _sender()
+	_in(func():
+		if is_host() and g.started and not g.dead and g.owners[0] == who:
+			msg_all(g.landing.tower()))
+
+
+func report(lines: PackedStringArray) -> void:
+	if online():
+		_report.rpc(lines)
+	else:
+		_on_report(lines)
+
+
+@rpc("authority", "call_local", "reliable")
+func _report(lines: PackedStringArray) -> void:
+	_in(func(): _on_report(lines))
+
+
+func _on_report(lines: PackedStringArray) -> void:
+	g.report = lines
+	g.report_t = 30.0
 
 
 func _bombardier(who: int) -> bool:

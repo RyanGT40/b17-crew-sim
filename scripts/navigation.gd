@@ -9,6 +9,7 @@ const NOW := -1
 const WATCH := -2
 const AUTO := -3
 
+var ground := false     # the flight began on the ground, so nobody was at D.P. at 0800
 var epoch := 0          # host tick at 0800
 var revision := 0       # also the serial number of the last edit
 var rows := []          # ink on the chart and the corresponding lines of the log
@@ -19,8 +20,9 @@ var call_id := 0        # a repeated call needs a fresh readback
 var roger := false
 
 
-func reset(tick: int) -> void:
+func reset(tick: int, from_ground := false) -> void:
 	epoch = tick
+	ground = from_ground
 	revision = 0
 	rows.clear()
 	hack = 0
@@ -60,7 +62,8 @@ func find_row(id: int) -> Dictionary:
 func leg_start(base: int, now: int, point: Vector2) -> int:
 	if base == AUTO:
 		if point == Vector2.ZERO:
-			return 0
+			# Start from the time marked overhead, once there is one.
+			return 0 if not ground else hack if hack > 0 else now
 		for i in range(rows.size() - 1, -1, -1):
 			if rows[i].b == point:
 				return rows[i].eta
@@ -142,11 +145,11 @@ func pack() -> Array:
 	var ink := []
 	for r in rows:
 		ink.append([r.id, r.kind, r.a, r.b, r.at, r.course, r.mph])
-	return [epoch, revision, hack, readings, order, call_id, roger, ink]
+	return [epoch, revision, hack, readings, order, call_id, roger, ink, ground]
 
 
 func unpack(p: Array) -> void:
-	reset(p[0])
+	reset(p[0], p[8])
 	revision = p[1]
 	hack = p[2]
 	readings = p[3]

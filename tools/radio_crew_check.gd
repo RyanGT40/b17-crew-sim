@@ -41,7 +41,7 @@ func start_guest(role: String) -> void:
 
 
 func host() -> void:
-	g.radio_practice.button_pressed = true
+	g.choose("radio")
 	g._on_host()
 	if not g.started:
 		check(false, g.status.text)

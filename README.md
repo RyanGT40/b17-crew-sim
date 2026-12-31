@@ -71,7 +71,7 @@ see [Testing](#testing).
   of the wheel exposed as on the real aircraft.
 - **Working flight instruments.** Hold the right mouse button in the cockpit to look down
   at the panel. The horizon, heading, altimeter, airspeed, turn and climb indicators follow
-  the aircraft. The dials use mph and feet; the HUD uses km/h and metres. The paired engine
+  the aircraft. The dials and the HUD both use mph and feet. The paired engine
   needles estimate RPM and pressures from throttle and which engines are running.
 - **Switches you click.** Gear, flaps, trim, altitude hold and the throttles are worked by
   clicking or dragging the controls themselves. Picking measures how far the mouse's line of
@@ -79,8 +79,11 @@ see [Testing](#testing).
   box is a compact game layout, not a copy of the real pedestal.
 - **A flight path that lags the nose.** The aircraft turns by banking, loses height if you
   don't hold it up in a steep turn, slows with the gear or flaps out, stalls, and swings
-  towards a dead engine. The numbers are tuned by feel around a 235 mph cruise, not taken
-  from flight test data.
+  towards a dead engine.
+- **Take-off and landing from the wartime chart.** The take-off run, climb and landing roll are
+  [within 15% of the B-17G handbook](docs/flying.md#how-close-it-is), and a check keeps them
+  there. A remote pilot can land with 100 ms of lag each way. Wheel contact is part of the
+  predicted flight model.
 - **A bombsight that flies the aircraft.** The bombardier marks a point on the ground and the
   sight holds it while the target closes. With altitude hold on, or nobody in the pilot's seat,
   it steers the bomber onto the target. If the pilot is flying by hand, it moves the direction
@@ -124,15 +127,19 @@ internet, the host has to forward that port.
 Each station holds one player. If nobody is in the pilot's seat, the autopilot holds
 altitude.
 
-For a first trip to the navigator's table, tick **Navigation practice** before **Fly solo**
+Pick a flight from the list on the title screen. You can start on the runway or in cruise, or
+practise landings, a crosswind, an engine failure and a cold start.
+[How to take off and land](docs/flying.md) covers the rest. Joysticks and gamepads work too.
+
+For a first trip to the navigator's table, pick **Navigation practice** before **Fly solo**
 or **Host a crew**. That keeps the fighters away. Leave the pilot's seat with **X**, go
 forward through the crawlway under the pilots and press **E** at the table on the left,
 just short of the bombardier. [Fly the two-leg exercise to Fish Hook](docs/navigator.md).
 
-New to the table? **Navigator tutorial · Solo** on the title screen teaches it one step at a
+New to the table? **Navigator tutorial** on the title screen teaches it one step at a
 time, using the real controls. **F10** returns to the menu.
 
-For [radio practice](docs/radio.md), tick **Radio practice** instead. Walk aft across the
+For [radio practice](docs/radio.md), pick **Radio practice** instead. Walk aft across the
 bomb bay catwalk and press **E** at **Radio operator**. Tune Red Crown on band 3, **5350 kc**.
 The call starts at 08:00:20 and repeats every minute. One fighter comes in high astern at
 08:00:55, whether you've passed the message or not.
@@ -146,6 +153,8 @@ The call starts at 08:00:20 and repeats every minute. One fighter comes in high 
 | On foot | WASD walk · mouse look (click to capture, Esc releases) · E take the station beside you |
 | Navigator | P pencil · D dividers · F visual fix · R dead reckoning · E eraser · C call selected leg · V window/chart · Space mark time · X leave |
 | Radio operator | P power · B band · drag tuning or use ←/→ · wheel or , . fine-tune · L log · ↑/↓ choose entry · C pass to crew · V cabin/desk · X leave |
+| On the ground | Space brakes · H parking brake · L tail wheel lock · 1 to 4 starters · T call the tower (also in the air) · Enter fly again after landing |
+| Any time | F10 twice for the menu |
 | Pilot or navigator | J acknowledge the radio operator's message |
 | Gunner | Mouse aim · click or Space fire · right-click zoom · arrows fine-aim · X leave · B drop bomb (bombardier) |
 | Norden sight | N opens it from the nose · mouse moves the telescope · click or Space marks the target · A arms the release · C picks a new target · right-click magnifies |
@@ -177,6 +186,12 @@ godot --headless --path . -s res://tools/flight_check.gd
 # Omit --headless to save pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/sim_check.gd
 
+# Take-off, climb and landing against the B-17G chart, and what goes wrong. No display.
+godot --headless --path . -s res://tools/ground_check.gd
+
+# Take off from Sable, land, lose an engine, cold start and taxi. Omit --headless for pictures.
+godot --headless --path . --fixed-fps 60 -s res://tools/airfield_check.gd
+
 # Plot and fly two legs, record sightings and pass the chart on. Omit --headless for pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/navigator_check.gd
 
@@ -189,6 +204,9 @@ godot --headless --path . --fixed-fps 60 -s res://tools/radio_check.gd
 # Run multiplayer checks one at a time, without --fixed-fps or another host.
 # Navigator, pilot and bombardier with 100 ms delay each way.
 godot --headless --path . -s res://tools/nav_crew_check.gd
+
+# A guest with 100 ms delay each way lands in a crosswind. Takes about two and a half minutes.
+godot --headless --path . -s res://tools/landing_crew_check.gd
 
 # Radio watch, late navigator, relief operator, remote hatch gun and restart.
 godot --headless --path . -s res://tools/radio_crew_check.gd
@@ -237,7 +255,10 @@ are the middle of three runs per build, alternating builds. The integrated GPU r
 |---|---|
 | `scripts/main.gd` | World, camera, input, stations, crew avatars, game flow, scripted tests |
 | `scripts/net.gd` | Hosting, joining, prediction, lag compensation and every network message |
-| `scripts/bomber.gd` | Flight model, autopilot, turret aiming, damage |
+| `scripts/bomber.gd` | Flight model, ground handling, autopilot, turret aiming, damage |
+| `scripts/flights.gd` | Every flight on the title screen: start, wind, weight, fighters and failures |
+| `scripts/field.gd`, `scripts/landing.gd` | Sable airfield; landing report, tower and advice |
+| `scripts/sticks.gd` | Joysticks and gamepads |
 | `scripts/b17_model.gd` | Loads the B-17, separates its moving parts, guns and chutes, hit volumes |
 | `scripts/finish.gd` | Gives the aircraft its shaders |
 | `scripts/crew.gd` | Walking inside the aircraft |
@@ -251,7 +272,7 @@ are the middle of three runs per build, alternating builds. The integrated GPU r
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
 | `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, ocean, islands and tracers |
-| `tools/` | Walk, flight, navigation, radio, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check |
+| `tools/` | Walk, flight, airfield, navigation, radio, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check |
 | `tools/blender/` | Builds the aircraft from the original model, and its guns, cabin and textures |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
@@ -265,7 +286,8 @@ are the middle of three runs per build, alternating builds. The integrated GPU r
 - The markings on the outside are low resolution.
 - Internet play needs port forwarding. A relay or Steam networking would remove that.
 - Fighter AI and the damage model are basic.
-- Flights start in cruise. There is no runway, take-off or landing yet.
+- One airfield and one map. Weather is a steady wind, with no fog, storms or gusts yet.
+- One throttle moves all four engines, and the new ground controls have keys but no switches to click.
 - [Navigation](docs/navigator.md) is in still air, by true heading. Wind and drift, radio
   bearings and star sights are later stages.
 - The [radio](docs/radio.md) receives scheduled traffic. The operator can speak to the crew

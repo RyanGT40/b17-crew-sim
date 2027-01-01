@@ -55,3 +55,5 @@
     with the gauges measured
 23. The handoff split by folder: a short `AGENTS.md` at the top, notes in `scripts/`, `shaders/`,
     `tools/` and `tools/blender/`, and the status, history, sources and test history in `docs/dev/`
+24. A check runner, `tools/check.py`, in place of the list of commands: groups, verdicts, time
+    limits, the checks a change calls for, and a fresh copy to check

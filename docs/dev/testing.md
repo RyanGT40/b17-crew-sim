@@ -27,6 +27,8 @@ Lag test results on the B-17 so far:
 - With the sea, one run: 29 kills with 145 hits from 361 shots (40%)
 - With Sable, two runs: 28 kills with 140 hits from 327 shots (43%), and 22 with 111 from 281 (40%)
 - With the finish, one run: 25 kills with 126 hits from 315 shots (40%)
+- Through `tools/check.py` on `0163a11`, which changed no game code, one run: 27 kills with 137 hits
+  from 328 shots (42%)
 
 Single runs vary a lot, so compare several, and compare hit rates (37 to 46% in all of these with
 lag compensation on, 6% without) before kills.

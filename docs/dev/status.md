@@ -134,7 +134,8 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   store or technical site, and the grass doesn't get wet or muddy in the rain
 - No packaged build or GitHub release
 - No CI. Twenty-four scripted checks and the cloud, sea, Sable and finish routes report a pass or
-  failure. Someone has to look at the tour pictures
+  failure, and `tools/check.py` runs them and says which passed. Someone has to look at the tour
+  pictures
 - **Apart from the markings, the outside is still the original sheet,** at about 40 pixels a metre.
   No wear and no de-icer boots: no photograph found shows either on 42-97385
 - **The gauges are drawn unlit** (`instruments.gdshader` is `unshaded`), so they read the same in

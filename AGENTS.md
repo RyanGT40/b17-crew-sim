@@ -29,16 +29,15 @@ doesn't. Read it before planning work or reporting where things stand.
 |---|---|---|
 | `scripts/` | The game: flight, network, stations, weather, the field, controls | [scripts/AGENTS.md](scripts/AGENTS.md) |
 | `shaders/` | The skin, cabin, glass, sea, ground, clouds, storm and lamps | [shaders/AGENTS.md](shaders/AGENTS.md) |
-| `tools/` | The checks, tours and flight tests, and `clouds.py` | [tools/AGENTS.md](tools/AGENTS.md) |
+| `tools/` | The checks, tours and flight tests, their runner `check.py`, and `clouds.py` | [tools/AGENTS.md](tools/AGENTS.md) |
 | `tools/blender/` | Builds the aircraft, its guns, cabin and textures | [tools/blender/AGENTS.md](tools/blender/AGENTS.md) |
 | `models/` | What those scripts build, and the original model | |
 | `docs/` | The player guides, one for each part of the game | |
 | `docs/dev/` | [Status](docs/dev/status.md), [history](docs/dev/history.md), [sources](docs/dev/sources.md) and [test history](docs/dev/testing.md) | |
 
 Hermes adds a folder's notes the first time a session reads or edits a file in it. Any other agent,
-or a person, should read the notes for each folder they work in. Running a check as
-`godot ... -s res://tools/...` doesn't count as touching `tools/`, so read
-[its notes](tools/AGENTS.md) before running or writing checks.
+or a person, should read the notes for each folder they work in. Read [the notes for
+`tools/`](tools/AGENTS.md) before running or writing checks.
 
 ## Next steps
 
@@ -78,9 +77,8 @@ Suggested order. Ask Ryan before starting something large.
 13. **Radio stage 2:** transmitting, position reports and radio silence. See the
     [later stages](docs/radio.md#later-stages).
 
-The split of this handoff by folder has three more stages, agreed with Ryan: a check runner in
-Python (`tools/check.py`) that replaces the list of commands, checks in place of the rules that
-say to change two files together, and `main.gd` split along its seams.
+The split of this handoff by folder has two more stages, agreed with Ryan: checks in place of the
+rules that say to change two files together, and `main.gd` split along its seams.
 
 Open decision for Ryan: whether to buy a better aircraft model. Two were shortlisted on
 CGTrader: [a detailed exterior](https://www.cgtrader.com/3d-models/aircraft/historic-aircraft/boeing-b-17-flying-fortress-ww2)
@@ -95,8 +93,10 @@ A clone carries everything you need to build and run the aircraft, including hel
 
 - **Godot 4.8** and **Blender 5.3** on the path, as `godot` and `blender`. Earlier Blender
   versions will not run the model scripts. The Godot checks need a GPU and a display, except where
-  [the notes for `tools/`](tools/AGENTS.md) say otherwise
-- **Python 3 with NumPy and Pillow**, only to rebuild the cloud tile with `tools/clouds.py`
+  [the notes for `tools/`](tools/AGENTS.md) say otherwise. If Godot isn't on the path, the check
+  runner takes it from the `GODOT` variable
+- **Python 3**, to run the checks. NumPy and Pillow as well, only to rebuild the cloud tile with
+  `tools/clouds.py`
 - **UDP port 24829** forwarded, for play across the internet
 - **The modelling skill** in `tools/skills/scripted-3d-models/`, which is how the Blender
   script, render and raycast loop in this repository is meant to be driven. It is kept here
@@ -114,21 +114,27 @@ machine without them you can still import the project and run the checks marked 
 # After a fresh clone, import the assets first
 godot --headless --path . --import
 
-# Do the scripts load? No display. Look for ERROR or SCRIPT ERROR.
-godot --headless --path . --quit-after 90
+# The quick checks: no display, about five minutes
+python tools/check.py
+
+# What the files changed since the last commit call for
+python tools/check.py --changed
 ```
 
-Every other check, and what each needs, is in [the notes for `tools/`](tools/AGENTS.md).
+`python tools/check.py --list` shows every check, and [the notes for `tools/`](tools/AGENTS.md) say
+how to run the rest.
 
 **Look for each check's verdict**, such as `NAV failures=0` or `RADIO CREW failures=0`.
 Require exit 0 and no `ERROR` or `SCRIPT ERROR`. Set a timeout outside Godot. A script error
-can leave the game running or, with `--quit-after`, return 0 without a verdict.
+can leave the game running or, with `--quit-after`, return 0 without a verdict. The runner does
+all of this, so these matter when running a check by hand.
 
 After any change, run the solo tour and look at the screenshots, because most mistakes here
 are visual.
 
 After touching `net.gd`, `combat.gd`, `bomber.gd`, `weather.gd` or the stations, run all five
-co-op checks, the landing in the storm and the lag test too.
+co-op checks, the landing in the storm and the lag test too: `python tools/check.py coop`, which
+`--changed` picks as well.
 
 ## Rules for the whole project
 

@@ -1,0 +1,51 @@
+# Sources
+
+What the aircraft, its equipment and the world are based on. Each player guide has a "What's real
+and what isn't" section with more.
+
+- **Guns:** the 1943 General Motors training manual on the AN/M2, a US government publication.
+- **Ammunition boxes, chutes, placards and the radio room's ring mount:** drawings and articles
+  by the Hangar Thirteen Foundation (hangarthirteen.org).
+- **Equipment and finishes:** the same foundation's survey of B-17G interiors, and the Haynes
+  B-17 manual. [The interior guide](../interior.md#what-its-based-on) says what came from the
+  parts book (AN 01-20EG-4), the Sperry turret handbook (AN 11-45C-5) and wartime photographs. The
+  parts book prints a code beside each part for the serial numbers it was fitted to. Look up
+  42-97385 before adding anything.
+- **Check lists on the seat armour:** the approved B-17F and G list, revised 1 March 1944.
+- **Pilots' panel:** a B-17G panel diagram and key (ships.bouwman.com/B17/MainPanel.html) and the
+  wartime *Pilot Training Manual for the B-17 Flying Fortress* (archive.org/details/50-13). The
+  same manual describes the navigator's duties. The islands are fictional and the tools
+  are a game interpretation, not an inventory of this particular aircraft.
+- **The aircraft:** the model carries the markings of 42-97385, a B-17G-45-BO of the 398th Bomb
+  Group. That block had open waist windows, so ours have no glass.
+- **Tail wheel:** photographs of *Sentimental Journey* (HGR) and of a wreck's tail gear
+  (geograph 6134228), both on Wikimedia Commons. One curved arm, on the right side.
+- **Nose glass:** Hangar Thirteen on the shallower nose and triangular pane fitted from block
+  G-15-BO, and the photograph `B-17G Nose in Detail` on Commons.
+- **The mission:** [its guide](../storm.md#whats-real-and-what-isnt) says what came from where.
+- **The sea:** Cox and Munk (1954) for how far the sun's glitter spreads in a wind, and Monahan and
+  O'Muircheartaigh (1980) for how much of the sea whitecaps cover.
+  [Its guide](../sea.md#whats-real-and-what-isnt) says what else came from where, and what is
+  made up.
+- **Sable:** the Class A standard as Wikipedia gives it (the landing strip, the cleared ground and the
+  1 in 50 funnel), the T2's published size, TM 9-760 for the M5 bomb trailer, and USAAF photographs
+  from the air of RAF Barkston Heath and RAF Honington in 1944 for the worn ground.
+  [Its guide](../sable.md#whats-real-and-what-isnt) lists each source and the estimates: no source
+  gave the drain's width or how far apart its catch pits were.
+- **The finish:** the 398th Bomb Group Memorial Association's page on 42-97385 and its account of
+  the group's markings, Mikesh's *Bars for the Star* for the insignia, ANA Bulletin 157's Munsell
+  notations for the paints, and modellers' notes from wartime photographs for the soot and oil.
+  [Its guide](../finish.md#whats-real-and-what-isnt) lists each source and the estimates: the
+  lettering's shapes, and how dark and long the stains are.
+- **Astrodome:** Hangar Thirteen for which blocks had one. Its place and size come from the
+  three-view drawing mentioned under
+  [Checked against published dimensions](../../tools/blender/AGENTS.md#checked-against-published-dimensions),
+  which is only good to a few percent, and its shape from photographs.
+- **Olive paint:** ANA 613 as Munsell 7.0Y 3.62/1.5. The original sheet's was mustard.
+
+Estimates rather than sourced: the chute links' 25 mm pitch and 40 mm height, one pair of
+nose boxes feeding both cheek guns, the size of the tail wheel's well, and the gauges'
+graduations, colours and placard wording. The bombs are 13 cm shorter than real ones because
+the model's bomb bay is too short for them. The switch box under the panel is a compact layout
+for the game, not a copy of the real pedestal. The sight works from the game's own falling
+bombs, not from real bombing tables.

@@ -45,7 +45,7 @@ redrawn from `models/textures/markings.png`, which the same script draws from th
 `models/guns/`, `models/interior/` and `models/textures/` are made for this project by the
 scripts in `tools/blender/`, apart from `exterior.png` above. The models contain no third-party
 parts. The lettering is drawn stroke by stroke in code, without fonts. Published drawings, manuals
-and photographs were used as reference for sizes, layout and wording; [AGENTS.md](AGENTS.md),
+and photographs were used as reference for sizes, layout and wording; [the sources](docs/dev/sources.md),
 [the interior guide](docs/interior.md) and [the guide to the finish](docs/finish.md) list them.
 
 Most of the textures are generated from noise and simple shapes. The grain of some surfaces comes

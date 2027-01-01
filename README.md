@@ -520,7 +520,8 @@ before. Those were single runs.
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
 
-[AGENTS.md](AGENTS.md) records the project's current status, pitfalls and next steps.
+[AGENTS.md](AGENTS.md) is the handoff: next steps, the rules that hold everywhere, and where the
+notes for each folder and [the project's status](docs/dev/status.md) are.
 
 ## Known limits and next steps
 

@@ -1,0 +1,54 @@
+# Test history and trying it by hand
+
+How to run each check is in [the notes for `tools/`](../../tools/AGENTS.md). This page keeps the
+results worth comparing against, and what to try by hand.
+
+## Lag test
+
+Lag test results on the B-17 so far:
+
+- Original code: 26 kills, 130 hits from 313 remote shots, and `corr=0.000`. Three more runs,
+  on the machine used for the next two results, gave 26 to 28 kills
+- After the gear change, three runs: 23 to 27 kills, and 117 to 135 hits from 295 to 348 shots
+- After the second detail pass, three runs: 23 to 25 kills, and 115 to 133 hits from 305 to 333
+  shots. The last of them was on `a72f3f1`
+- After the first stage of the full simulation, eight runs: 20 to 30 kills, and 100 to 154 hits
+  from 258 to 363 shots. `9715189`, run three times in between on the same machine, gave 25 to
+  31 kills, and 125 to 155 hits from 308 to 379 shots. One run with `--norewind` gave 4 kills,
+  and 22 hits from 377 shots
+- With the radio room, two runs: 24 and 25 kills, 122 hits from 305 shots and 128 from 311
+- With take-off and landing, one run: 27 kills, and 135 hits from 298 shots (45%)
+- With the storm mission, two runs: 27 kills with 135 hits from 294 shots (46%), and 23 kills
+  with 119 from 287 (41%). `bfc0811`, run between them, gave 28 kills with 140 from 353 (40%).
+  Once the review's fixes were in, one more: 30 kills with 150 from 346 (43%)
+- With the interior pass, two runs: 26 kills with 130 hits from 332 shots, and 24 with 123 from 318
+  (both 39%)
+- With the sky, one run: 24 kills with 120 hits from 298 shots (40%)
+- With the sea, one run: 29 kills with 145 hits from 361 shots (40%)
+- With Sable, two runs: 28 kills with 140 hits from 327 shots (43%), and 22 with 111 from 281 (40%)
+- With the finish, one run: 25 kills with 126 hits from 315 shots (40%)
+
+Single runs vary a lot, so compare several, and compare hit rates (37 to 46% in all of these with
+lag compensation on, 6% without) before kills.
+
+The view jumps when a client takes the pilot seat (known, and listed in
+[the notes for `scripts/`](../../scripts/AGENTS.md)). The client's log shows it as
+`corr=35.002`, and `corr` should stay at 0.000 from then on. Before `PILOT_BUFFER` in `net.gd`, a
+second jump of about 1.75 m often followed. That is one tick's travel: an input came late, so the
+host repeated the last one and flew a step the pilot never had. `late_inputs()` in
+`flight_check.gd` covers it.
+
+## Warnings at exit
+
+The two ObjectDB instances seen in the shutdown warning were an `AudioStreamGenerator`
+and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
+`radio_check.gd` has reported 5 and 14 at exit. The extra ones haven't been traced.
+
+## The navigation exercise by hand
+
+To try the [Mercer Strait exercise](../navigator.md#fly-the-first-two-legs), pick
+**Navigation practice** before flying solo or hosting. Leave the pilot's seat with `X`,
+walk forward through the crawlway and press `E` at the table on the left. The clock starts
+at 08:00:00, before you get there. At 235 mph the example route goes north to Gate Island
+at 08:01:20, then 019° true to Fish Hook at 08:02:09. The log assumes straight legs. The
+scripted flight on `2b62ba4` missed those points by 4.8 m and 204.0 m at the planned times.

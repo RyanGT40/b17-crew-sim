@@ -3,7 +3,7 @@
 # Lettering, faces and rivets are generated here from shapes, noise and the stroke font in
 # draw.py. The grain of wood, duck, leather, rubber and handled metal comes from the CC0
 # photographs in scans/ (see its README, and CREDITS.md). Lettering follows real B-17 examples
-# where a source was found; AGENTS.md lists them.
+# where a source was found; docs/dev/sources.md lists them.
 #
 # blender -b -P tools/blender/textures.py -- models/textures [name ...]
 #

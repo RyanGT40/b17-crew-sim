@@ -51,7 +51,7 @@ func _initialize() -> void:
 		game.hud.hide()
 		game.bomber.hide()
 		game.bomber._t = 0.0
-		var level: int = game.QUALITY.find(name.trim_prefix("Graphics: "))
+		var level: int = game.title.QUALITY.find(name.trim_prefix("Graphics: "))
 		check(level >= 0 and game.storm._cloud.get_shader_parameter("quality") == level, name + " cloud detail")
 		check(root.msaa_3d == mini(level, Viewport.MSAA_4X), name + " anti-aliasing")
 		check(game.storm.env.ssao_enabled == (level > 0), name + " ambient occlusion")

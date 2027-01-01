@@ -77,7 +77,7 @@ The Wikimedia three-view drawing (Kaboldy, CC BY-SA) is not a good reference. It
   chin and top turret housings by where they sit. The gear, flaps and control surfaces are found
   by their bounds in `tools/blender/build_parts.py`, and the script stops if any is missing.
   Another aircraft model needs new regions, gun mounts and hit volumes, plus new `STATIONS` and
-  `SEGS` in `main.gd`.
+  `SEGS` in `layout.gd`.
 - **Gear, flap and control surface nodes** (`Gear_*`, `Ctl_*`) have their origins on their
   pivots. For flaps and control surfaces, the local X axis is the hinge. The main gear folds as a
   two-link chain (drag brace and link, meeting at `Gear_?_knee`). The same maths is in
@@ -89,14 +89,14 @@ The Wikimedia three-view drawing (Kaboldy, CC BY-SA) is not a good reference. It
   Its 20° to 32° of elevation is what clears the roof, the mount and the
   view past the ammunition chute. `hatch_masked()` in `main.gd` holds fire near the fin and
   aerials.
-- **`hull.py` reads `SEGS`, `LINTELS`, `LANE`, `DUCK` and `STATIONS` out of `main.gd`.** After
+- **`hull.py` reads `SEGS`, `LINTELS`, `LANE`, `DUCK` and `STATIONS` out of `layout.gd`.** After
   you change any of them, rebuild the interior so the floors and checks follow. It also repeats
-  the sums in `ceiling_at()` (`main.gd`) and the eye height in `crew.gd`, so change those
+  the sums in `ceiling_at()` (`layout.gd`) and the eye height in `crew.gd`, so change those
   together. `pairs_check.gd` compares the eye's numbers, and the station and lintel counts that
   `hull.py` expects. `Solid_*` nodes in the interior become collision boxes in the walking proxy
   (`_build_proxy`).
 - **Moving a bulkhead** means `AFT` in `cabin.py`, `ENDS` in `cabin.gdshaderinc`, and `SEGS`,
-  `LINTELS`, `STATIONS` and the zone limits in `main.gd`. `pairs_check.gd` fails while `ENDS`,
+  `LINTELS`, `STATIONS` and the zone limits in `layout.gd`. `pairs_check.gd` fails while `ENDS`,
   `LINTELS` or a zone limit lies outside a bulkhead as `cabin.py` builds it.
 - **Items are named `Item_<kind>_<place>`,** and `items.gd` sorts them by name. Their brackets are
   separate and stay behind. `REACH` is read by the interior's builder too.

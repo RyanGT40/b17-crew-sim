@@ -1,4 +1,4 @@
-# The cabin as the interior builder sees it: the walking route from scripts/main.gd, and rays
+# The cabin as the interior builder sees it: the walking route from scripts/layout.gd, and rays
 # cast against the aircraft model to fit props to its walls.
 #
 # All points are game aircraft space: x right, y up, -z forward.
@@ -24,8 +24,8 @@ def table(src, name, width):
 
 
 class Hull:
-    def __init__(self, model, main_gd):
-        src = open(main_gd).read()
+    def __init__(self, model, layout_gd):
+        src = open(layout_gd).read()
         self.segs = table(src, "SEGS", 7)
         self.lintels = table(src, "LINTELS", 2)
         self.lane = table(src, "LANE", 2)
@@ -80,7 +80,7 @@ class Hull:
         return self._mix(z, 2, 3)
 
     def ceiling_at(self, z):
-        """Room for a head at z, as in main.gd."""
+        """Room for a head at z, as in layout.gd."""
         c = min(self._mix(q, 5, 6) for q in (z - self.duck, z, z + self.duck))
         for lz, top in self.lintels:
             if abs(z - lz) < self.duck:

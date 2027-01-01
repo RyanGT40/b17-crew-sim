@@ -492,7 +492,10 @@ before. Those were single runs.
 
 | File | What it does |
 |---|---|
-| `scripts/main.gd` | World, camera, input, stations, crew avatars, game flow, scripted tests |
+| `scripts/main.gd` | Game flow, crew stations and their guns, crew avatars, the HUD's text |
+| `scripts/layout.gd` | The cabin as the crew walk it: stations, floors, ceilings, doorways |
+| `scripts/views.gd`, `scripts/title.gd` | The sky, sun, sea and camera; the title screen and its cards |
+| `scripts/inputs.gd`, `scripts/sound.gd`, `scripts/tours.gd` | Keys, mouse and joysticks at each seat; generated sound; scripted tours |
 | `scripts/net.gd` | Hosting, joining, prediction, lag compensation and every network message |
 | `scripts/bomber.gd` | Flight model, ground handling, autopilot, turret aiming, damage |
 | `scripts/flights.gd` | Every flight on the title screen: start, wind, weight, fighters and failures |

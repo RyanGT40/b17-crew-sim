@@ -1,8 +1,20 @@
 # Game scripts
 
-Notes for the game's scripts. Nearly every piece of work opens `main.gd`, so these load in most
+Notes for the game's scripts. Most pieces of work open a script here, so these load in most
 sessions: keep them to what a change here is likely to break. [The handoff](../AGENTS.md) has the
 rules that hold everywhere, such as where simulation and drawing go and what goes over the network.
+
+## The game node and its parts
+
+`main.gd` is the game node: the flight, the stations and their guns, the avatars and the HUD's
+text. Its parts each have a script: `layout.gd` (the cabin's tables), `views.gd` (the world and
+camera), `title.gd` (the menus), `inputs.gd` (keys, mouse and gamepad), `sound.gd` and `tours.gd`.
+
+- **A part reaches the game through `g`,** the game node, which is untyped. `var x := g.something()`
+  fails to parse, because Godot can't infer the type. Give the type: `var x: Vector2 = ...`.
+- **Other scripts and the checks call the game node, not the parts,** for what they always have
+  (`floor_at()`, `seat()`, `_key()`, `_camera()`, `STATIONS` and the rest). `main.gd` passes those
+  calls on to the part at its end. Keep a name there when you move what it calls.
 
 ## Simulation and the network
 
@@ -26,10 +38,10 @@ rules that hold everywhere, such as where simulation and drawing go and what goe
 
 ## Stations and walking
 
-- **Taking a station needs the player beside it.** `in_reach()` in `main.gd` is checked by the
+- **Taking a station needs the player beside it.** `in_reach()` in `layout.gd` is checked by the
   player's machine and again by the host. Scripted runs use `_tour_station()`, which puts the
   walker there first.
-- **Station numbers travel over the network.** Append to `STATIONS` in `main.gd` rather than
+- **Station numbers travel over the network.** Append to `STATIONS` in `layout.gd` rather than
   renumbering seats. The navigator is `NAV` (7). `_per_station()` sizes the arrays, including
   `st_lag` in `net.gd`. Only gun stations go in `TURRET_ORDER`. Update the number of station
   and exit points checked in `hull.py` too: `pairs_check.gd` fails until you do.
@@ -40,7 +52,7 @@ rules that hold everywhere, such as where simulation and drawing go and what goe
 
 - **Write prompts with `{names}` from `seats.gd`,** not key letters. `pad_check.gd` fails if a name
   doesn't exist or a control has never been tried.
-- **A gamepad press belongs to what was in front when it was made.** `_joypad()` in `main.gd` gives it
+- **A gamepad press belongs to what was in front when it was made.** `_joypad()` in `inputs.gd` gives it
   to the list, the picture or the orders if one is open. `spent` in `sticks.gd` then keeps that button
   from working anything else until it's let go, and a trigger counts from the moment it moves. Releases
   always get through, to `_let_go()`. Before this, holding X to put the orders away also raised the
@@ -100,10 +112,10 @@ rules that hold everywhere, such as where simulation and drawing go and what goe
 
 ## Shared with other folders
 
-- `SEGS`, `LINTELS`, `LANE`, `DUCK` and `STATIONS` in `main.gd` are read by `hull.py`, and moving a
+- `SEGS`, `LINTELS`, `LANE`, `DUCK` and `STATIONS` in `layout.gd` are read by `hull.py`, and moving a
   bulkhead touches `cabin.py` and `cabin.gdshaderinc` as well. See
   [the Blender notes](../tools/blender/AGENTS.md).
 - `b17_model.gd` repeats the gear's sums from `pose_preview.py`, which no check compares, and the
   hatch gun's mount from `props.py`, which `pairs_check.gd` does. The same notes cover both.
-- `field.gd`, `weather.gd`, `cumulus.gd`, and `_sea()`, `_camera()`, `_world()` and `in_sight()` in
-  `main.gd` each have a partner in the shaders. See [the shaders' notes](../shaders/AGENTS.md).
+- `field.gd`, `weather.gd`, `cumulus.gd`, `_sea()`, `camera()` and `world()` in `views.gd`, and
+  `in_sight()` in `main.gd` each have a partner in the shaders. See [the shaders' notes](../shaders/AGENTS.md).

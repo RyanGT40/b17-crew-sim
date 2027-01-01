@@ -166,7 +166,7 @@ func take_off() -> void:
 	print("AIRFIELD take-off run %d ft, %s" % [roundi(up / FT), g.msg_text])
 	check(up > 0.0 and up / FT < 2500 and b.gear_up and g.msg_text.begins_with("Airborne"), "off the runway and climbing away")
 	check(absf(place().y) < 60.0, "along the centreline")
-	g._quit_t = 0.0
+	g.inputs._quit_t = 0.0
 
 
 func land(id: String) -> void:

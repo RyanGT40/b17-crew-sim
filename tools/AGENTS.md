@@ -36,14 +36,15 @@ A check script in `tools/` that isn't in the runner's table fails every run. Add
 `CHECKS` in `check.py`, with its command, verdict and group.
 
 `--changed` runs the quick group after a change in `scripts/`, the display group after one in
-`shaders/`, `models/` or `main.gd`, the co-op group after one in `net.gd`, `combat.gd`, `bomber.gd`,
-`weather.gd`, `main.gd` or `crew.gd`, `pairs` after one in a Blender script it reads, `clouds.py` or
-`project.godot`, and any check whose own script changed. Run a long batch with
+`shaders/`, `models/`, `main.gd`, `views.gd` or `tours.gd`, the co-op group after one in `net.gd`,
+`combat.gd`, `bomber.gd`, `weather.gd`, `main.gd`, `crew.gd`, `layout.gd` or `inputs.gd`, `pairs`
+after one in `layout.gd`, a Blender script it reads, `clouds.py` or `project.godot`, and any check
+whose own script changed. Run a long batch with
 `--copy`: each check loads what is on disk when it starts, so an edit halfway through a run in the
 working tree is tested by some checks and not others.
 
 Checks run one at a time, and the co-op ones without `--fixed-fps`, because they host on the game's
-port and pace two players in real time. Tours skip screenshots headless. With a display, `main.gd`
+port and pace two players in real time. Tours skip screenshots headless. With a display, `tours.gd`
 hands PNG compression to a worker so it doesn't hold up the remote pilot's inputs.
 
 ## By hand
@@ -89,7 +90,7 @@ The finish guide's `finish-tail.png` and `finish-under.png` are `red_tail_left` 
   side from its constants, and a shader's or Python's by a line that names what it compares, so a
   rewritten line fails loudly. Then change one side alone in a copy and see the check fail.
 - **Checks don't read or save joystick or graphics settings.** `sticks.gd` skips `user://sticks.cfg`
-  when Godot runs with `-s`, and `main.gd` skips `user://graphics.cfg` with `-s` or a tour.
+  when Godot runs with `-s`, and `title.gd` skips `user://graphics.cfg` with `-s` or a tour.
   `-- --quality=low` sets the graphics for one run.
 - **`render_check.gd` waits three ticks after moving the bomber.** Otherwise it times the view from
   the place before.

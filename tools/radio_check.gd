@@ -49,12 +49,12 @@ func shot(label: String) -> void:
 func walk_to(station: int) -> void:
 	key(KEY_X)
 	await physics_frame
-	g._tour_walk = true
+	g.tours.walk = true
 	for i in 260:
 		await physics_frame
 		if g.near == station:
 			break
-	g._tour_walk = false
+	g.tours.walk = false
 	check(g.near == station, "walk up to " + g.STATIONS[station].name)
 	key(KEY_E)
 	await physics_frame
@@ -201,10 +201,10 @@ func hatch() -> void:
 	if failures: return
 	await shot("hatch")
 	# Use the existing tour's lead calculation, never its seat picker.
-	g._tour_pick = 60.0
+	g.tours.pick = 60.0
 	var before: int = g.ammo[g.HATCH]
 	for i in 840:
-		g._tour_autoaim(1.0 / 60.0)
+		g.tours.autoaim(1.0 / 60.0)
 		await physics_frame
 		if g.combat.kills: break
 	g.firing = false

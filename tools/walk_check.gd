@@ -66,7 +66,7 @@ func _walk(from: float, to: float, way: String) -> void:
 	var crew = main.crew
 	crew.place(Vector3(main.lane_x(from), main.floor_at(from) + 0.45, from), PI if to > from else 0.0)
 	await _wait(20)
-	main._tour_walk = true
+	main.tours.walk = true
 	var s = signf(to - from)
 	var best = from
 	var idle = 0
@@ -85,7 +85,7 @@ func _walk(from: float, to: float, way: String) -> void:
 		if idle > STUCK * 60:
 			problems.append("stuck walking %s at x=%.2f y=%.2f z=%.2f" % [way, crew.position.x, crew.position.y - 0.4, crew.position.z])
 			break
-	main._tour_walk = false
+	main.tours.walk = false
 	if off > 0.25:
 		problems.append("feet %.2f m off the floor walking %s" % [off, way])
 	print("WALK %s: z %.2f to %.2f in %.1f s, feet within %.2f m of the floor" % [way, from, crew.position.z, ticks / 60.0, off])
@@ -111,13 +111,13 @@ func _station(i: int) -> void:
 	if at.distance_to(st.exit) > 0.15:
 		problems.append("left station %d (%s) at (%.2f, %.2f), not at its exit" % [i, st.name, at.x, at.y])
 	# from the exit it must be possible to walk on in at least one direction
-	main._tour_walk = true
+	main.tours.walk = true
 	var gone = 0.0
 	for yaw in [0.0, PI]:
 		main.crew.yaw = yaw
 		var z = crew.position.z
 		await _wait(45)
 		gone = maxf(gone, absf(crew.position.z - z))
-	main._tour_walk = false
+	main.tours.walk = false
 	if gone < 0.5:
 		problems.append("boxed in after leaving station %d (%s)" % [i, st.name])

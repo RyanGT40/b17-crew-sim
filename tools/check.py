@@ -169,9 +169,9 @@ NOT_CHECKS = {"model_view.gd"}
 # What a change calls for. After touching these, or the stations, run every co-op check, the
 # landing in the storm and the lag test too.
 NETWORKED = ["scripts/net.gd", "scripts/combat.gd", "scripts/bomber.gd", "scripts/weather.gd",
-             "scripts/main.gd", "scripts/crew.gd"]
+             "scripts/main.gd", "scripts/crew.gd", "scripts/layout.gd", "scripts/inputs.gd"]
 # Files outside scripts/ and shaders/ that tools/pairs_check.gd compares with them.
-PAIRED = ["tools/blender/instruments.py", "tools/blender/props.py", "tools/blender/cabin.py",
+PAIRED = ["scripts/layout.gd", "tools/blender/instruments.py", "tools/blender/props.py", "tools/blender/cabin.py",
           "tools/blender/hull.py", "tools/clouds.py", "project.godot"]
 
 
@@ -192,7 +192,7 @@ def wanted_for(changed):
            if c.group != "tools" and re.search(rf"res://{re.escape(p)}\b", c.args)]
     if code or look:
         add("quick", f"changed {(code or look)[0]}")
-    if look or [p for p in code if p.endswith("main.gd")]:
+    if look or [p for p in code if p.endswith(("main.gd", "views.gd", "tours.gd"))]:
         add("display", f"changed {(look or code)[0]}")
     if net:
         add("coop", f"changed {net[0]}")
@@ -334,7 +334,7 @@ def judge(check, runs, timed_out, stopped, root, began_wall):
 
 
 def judge_tour(root, began_wall):
-    source = (root / "scripts" / "main.gd").read_text(encoding="utf-8")
+    source = (root / "scripts" / "tours.gd").read_text(encoding="utf-8")
     solo = source[source.index('"solo": ['):]
     solo = solo[:solo.index("\n\t],")]
     stops = re.findall(r'"shot", "(\w+)"', solo)

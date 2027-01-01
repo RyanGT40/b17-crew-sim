@@ -98,8 +98,8 @@ func slide(by: float) -> void:
 ## Move the pointer with the left stick until it is over a point on the screen.
 func point_at(p: Vector2) -> void:
 	for i in 900:
-		var d: Vector2 = p - (g.pointer if g.pointer.is_finite() else Vector2.ZERO)
-		if g.pointer.is_finite() and d.length() < 2.0:
+		var d: Vector2 = p - (g.inputs.pointer if g.inputs.pointer.is_finite() else Vector2.ZERO)
+		if g.inputs.pointer.is_finite() and d.length() < 2.0:
 			break
 		var v := d.limit_length(120.0) / 120.0
 		if v.length() < 0.2:
@@ -110,7 +110,7 @@ func point_at(p: Vector2) -> void:
 	axis(JOY_AXIS_LEFT_X, 0.0)
 	axis(JOY_AXIS_LEFT_Y, 0.0)
 	await frames(2)
-	check(g.pointer.distance_to(p) < 6.0, "the left stick reaches %s, got %s" % [p, g.pointer])
+	check(g.inputs.pointer.distance_to(p) < 6.0, "the left stick reaches %s, got %s" % [p, g.inputs.pointer])
 
 
 func start(id: String) -> void:
@@ -158,7 +158,7 @@ func _initialize() -> void:
 	g = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	g.glyphs = Listener.new()
 	root.add_child(g)
-	g.real_mouse = false
+	g.inputs.real_mouse = false
 	b = g.bomber
 	Seats = g.Seats
 	g.sticks.pads[PAD] = true
@@ -529,7 +529,7 @@ func walk() -> void:
 	await press("menu")
 	# A mouse that is moved on purpose takes over from the pad. A knock doesn't.
 	OS.delay_msec(300)
-	g.real_mouse = true
+	g.inputs.real_mouse = true
 	slide(4.0)
 	await frames()
 	check(g.sticks.on_pad, "a knock on the mouse changes nothing")
@@ -537,7 +537,7 @@ func walk() -> void:
 		slide(12.0)
 	await frames()
 	check(not g.sticks.on_pad and Input.mouse_mode != Input.MOUSE_MODE_HIDDEN, "moving it brings back the keys and the pointer")
-	g.real_mouse = false
+	g.inputs.real_mouse = false
 
 
 func guns() -> void:

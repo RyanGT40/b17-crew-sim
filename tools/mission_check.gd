@@ -151,7 +151,7 @@ func _initialize() -> void:
 		root.add_child(g)
 		b = g.bomber
 		F = g.Field
-		g.real_mouse = false
+		g.inputs.real_mouse = false
 		g.sticks.names[7] = "Check flight stick"
 		for i in 90:
 			await process_frame

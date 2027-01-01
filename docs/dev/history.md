@@ -60,3 +60,6 @@
 25. `tools/pairs_check.gd`, which compares the numbers and names that two files each keep a copy
     of: the airfield, the cumulus, the storm's cloud base, Sable's shading, the cockpit switches,
     the hatch gun's mount, the bulkheads, the station count, the global uniforms and the walking eye
+26. `main.gd` split along its seams, from 2,264 lines to about 1,170: the cabin's tables in
+    `layout.gd`, the world and camera in `views.gd`, the menus in `title.gd`, input in `inputs.gd`,
+    sound in `sound.gd` and the scripted tours in `tours.gd`

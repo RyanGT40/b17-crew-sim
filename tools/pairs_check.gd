@@ -277,7 +277,7 @@ func hatch_gun() -> void:
 		groups("offset = ([\\d.]+)", props)[0].to_float())
 
 
-## Where the cabin's bulkheads stand: cabin.py builds them, the shader's ENDS, main.gd's LINTELS
+## Where the cabin's bulkheads stand: cabin.py builds them, the shader's ENDS, layout.gd's LINTELS
 ## and zone_at() all name the same places, to within the bulkhead's thickness.
 func bulkheads() -> void:
 	var cabin := "res://tools/blender/cabin.py"
@@ -290,29 +290,29 @@ func bulkheads() -> void:
 			z = z.map(func(v): return v + aft)
 		faces.append(z)
 	var ends := nums(groups("ENDS\\[5\\] = \\{([^}]*)\\}", text("res://shaders/cabin.gdshaderinc"))[0])
-	var lintels := nums(line("res://scripts/main.gd", "var LINTELS = ["))
-	var zones := groups("if z < (-?[\\d.]+):", body("res://scripts/main.gd", "func zone_at("))
+	var lintels := nums(line("res://scripts/layout.gd", "var LINTELS = ["))
+	var zones := groups("if z < (-?[\\d.]+):", body("res://scripts/layout.gd", "func zone_at("))
 	if ends.size() != 5 or lintels.size() != 8 or zones.size() != 6:
 		fail("can't read ENDS, LINTELS or zone_at(): %s %s %s" % [ends, lintels, zones])
 		return
 	for i in 4:
 		within("cabin.gdshaderinc's ENDS[%d]" % (i + 1), ends[i + 1], faces[i])
-		within("main.gd's LINTELS[%d]" % i, lintels[i * 2], faces[i])
+		within("layout.gd's LINTELS[%d]" % i, lintels[i * 2], faces[i])
 		within("zone_at()'s limit %d" % (i + 2), zones[i + 2].to_float(), faces[i])
 	near("the nose ends where zone_at() says", ends[0], zones[0].to_float(), 0.02)
 
 
-## Counts hull.py asserts against main.gd's tables.
+## Counts hull.py asserts against layout.gd's tables.
 func counts() -> void:
-	var main := text("res://scripts/main.gd")
+	var main := text("res://scripts/layout.gd")
 	var stations := main.substr(main.find("var STATIONS = ["))
 	stations = stations.substr(0, stations.find("\n]"))
 	var hull := "res://tools/blender/hull.py"
-	near("hull.py expects two places for each of main.gd's STATIONS",
+	near("hull.py expects two places for each of layout.gd's STATIONS",
 		groups("len\\(self\\.spots\\) == (\\d+)", text(hull))[0].to_float(),
 		2 * groups("(\"exit\": Vector2\\()", stations).size(), 0)
 	near("hull.py expects as many LINTELS", groups("len\\(self\\.lintels\\) == (\\d+)", text(hull))[0].to_float(),
-		nums(line("res://scripts/main.gd", "var LINTELS = [")).size() / 2, 0)
+		nums(line("res://scripts/layout.gd", "var LINTELS = [")).size() / 2, 0)
 
 
 ## Global shader uniforms: declared in project.godot, with the type the shaders give them.

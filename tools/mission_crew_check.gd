@@ -209,7 +209,7 @@ func _initialize() -> void:
 	b = g.bomber
 	r = g.radio
 	g.net.lag_ms = 100
-	g.real_mouse = false
+	g.inputs.real_mouse = false
 	g.sticks.names[7] = "Check flight stick"
 	var args := OS.get_cmdline_user_args()
 	if args.is_empty():

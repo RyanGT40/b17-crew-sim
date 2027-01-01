@@ -77,8 +77,8 @@ Suggested order. Ask Ryan before starting something large.
 13. **Radio stage 2:** transmitting, position reports and radio silence. See the
     [later stages](docs/radio.md#later-stages).
 
-The split of this handoff by folder has one more stage, agreed with Ryan: `main.gd` split along
-its seams.
+The split of this handoff by folder is finished: notes by folder, the check runner, the checks on
+paired files, and `main.gd` split into parts.
 
 Open decision for Ryan: whether to buy a better aircraft model. Two were shortlisted on
 CGTrader: [a detailed exterior](https://www.cgtrader.com/3d-models/aircraft/historic-aircraft/boeing-b-17-flying-fortress-ww2)

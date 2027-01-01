@@ -31,7 +31,7 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   flares. The banks shade the sea, the islands, each wing and the cabin. The sun moves with the
   flight's clock (`sunward()`)
 - Graphics settings Low, Medium, High and Ultra on the title screen (`_setup_quality()` in
-  `main.gd`), saved in `user://graphics.cfg`. They change cloud sampling, MSAA and SSAO, never what
+  `title.gd`), saved in `user://graphics.cfg`. They change cloud sampling, MSAA and SSAO, never what
   anyone can see
 - [A sea that shows the wind](../sea.md) (`ocean.gdshader`): waves across the flight's surface
   wind, whitecaps and the sun's glitter fitted to published measurements, surf where the wind blows

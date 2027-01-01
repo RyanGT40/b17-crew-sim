@@ -5,7 +5,7 @@
 # checks the result. The equipment is in props.py. It is all modelled here from simple
 # shapes, so it is this project's own work (see CREDITS.md). Everything is fitted to the
 # hull by casting rays against b17_parts.gltf, and kept clear of the walking route that
-# scripts/main.gd defines (SEGS, LINTELS, LANE, STATIONS).
+# scripts/layout.gd defines (SEGS, LINTELS, LANE, STATIONS).
 #
 # Output nodes:
 #   Interior_<zone>_<material>   static props and structure, merged per compartment and
@@ -46,7 +46,7 @@ from hull import Hull
 from kit import CAP, FLANGE, FRAME_FLANGE, ROOT, WEB, Kit
 
 args = sys.argv[sys.argv.index("--") + 1:]
-H = Hull(args[0], os.path.join(ROOT, "scripts", "main.gd"))
+H = Hull(args[0], os.path.join(ROOT, "scripts", "layout.gd"))
 OUT = args[1]
 K = Kit("hull")
 report = {}

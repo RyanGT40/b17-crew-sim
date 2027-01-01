@@ -19,7 +19,8 @@ an hour.
 3. **Navigator:** plot a line from Sable to that spot and call it to the pilot with **C**.
 4. **Pilot:** take off. The weather doesn't start moving until the parking brake comes off, so the
    crew can get this far without hurrying.
-5. **Everyone:** search below 1,000 ft. The men in the dinghy have put green dye in the water.
+5. **Everyone:** search below 1,000 ft. The men in the dinghy have put green dye in the water. It
+   drifts down wind of them, so come up wind along it ([the sea's guide](sea.md#the-dinghys-dye)).
    They fire a red flare when you come within about three miles, if they can see that far and no
    cloud is in the way.
 6. **Radio operator:** tune to Castle, **4825 kc**. Have the pilot fly straight over the dinghy. Just

@@ -113,6 +113,11 @@ see [Testing](#testing).
   a fighter can see the bomber, or the men in a dinghy can see you. So the graphics setting changes
   how finely the clouds are drawn, never what anyone can see. The banks shade the sea, the islands
   and the aircraft, and the sun moves with the flight's clock.
+- **A sea that shows the wind.** [The waves](docs/sea.md) lie across the flight's surface wind, the
+  one the aircraft drifts in. Whitecaps cover as much of the sea as published measurements give for
+  that wind, and the sun's glitter spreads as they do. Surf breaks where the wind blows onto a
+  shore. The coast is drawn exactly where the chart and the wheels have it, and a ditched crew's
+  dye lies down wind of their dinghy. `sea_check.gd` measures all of it from the pictures.
 - **A mission that needs three people.** The radio operator copies where a dinghy was seen, the
   navigator plots it, and the pilot flies there. Over it, the operator holds the transmitting key
   down so that ground stations can take bearings. On the way home, courses arrive in Morse with
@@ -248,6 +253,14 @@ godot --path . --resolution 1280x720 --disable-vsync -s res://tools/cloud_view_c
 # Fly the cloud flight and save pictures to _shots/clouds/. Needs a display.
 godot --path . --resolution 1280x720 --disable-vsync -s res://tools/cloud_route.gd
 
+# The sea and the coast measured from pictures: the chart's coast, waves, whitecaps, glitter, surf,
+# wet sand, the shallows and the dye. Needs a display.
+godot --path . --resolution 1280x720 --disable-vsync -s res://tools/sea_check.gd
+
+# Fly past Gate Island and Fish Hook, then run in on the dinghy in the storm, timing the GPU. Needs a
+# display.
+godot --path . --resolution 1280x720 --disable-vsync -s res://tools/sea_route.gd
+
 # Fly the whole storm mission, from the orders to the report. Omit --headless for pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/mission_check.gd
 
@@ -368,12 +381,32 @@ The table gives each view's median GPU time in milliseconds at 1280x720, average
 The two runs of each differed by 0.3 ms at most. Flying the cloud flight through its bank, between
 the cockpit and the chase view, is harder than any fixed view: 95% of frames took no longer than
 21.2 ms on Low, 26.3 on Medium, 30.7 on High and 37.4 on Ultra. On this GPU, then, every setting but
-Ultra holds 30 frames a second in cloud. On Low every fixed view's median is under 16.7 ms, though
-not every frame, and not in motion.
+Ultra holds 30 frames a second in cloud. On Low every fixed view's median was under 16.7 ms, though
+not every frame, and not in motion. [The sea](#what-the-sea-costs) has since put one over.
 
 On the whole 2560x1440 screen, the Radeon RX 9070 XT needed 1.6 to 2.1 ms for every fixed view on
 High and on Ultra. Through the bank, 95% of frames took no longer than 3.6 ms on High and 4.0 on
-Ultra. Those were single runs.
+Ultra. Those were single runs, before the sea.
+
+### What the sea costs
+
+[The sea](docs/sea.md) was timed the same way on Low and High, against the build before it
+(`dd33bc6`), two runs of each alternating. The two runs of each differed by 0.4 ms at most.
+
+| View | Low before | Low after | High before | High after |
+|---|---:|---:|---:|---:|
+| Chase | 14.6 | 14.9 | 21.3 | 22.2 |
+| Cockpit | 16.4 | 16.5 | 24.6 | 25.0 |
+| Inside the aircraft, three places | 13.7 to 14.5 | 13.6 to 14.4 | 21.0 to 22.7 | 21.1 to 23.0 |
+| Cockpit, fine weather, three places | 13.3 to 13.5 | 13.4 to 13.6 | 19.5 to 19.7 | 19.8 to 20.1 |
+| Cockpit, the front ahead | 15.1 | 15.3 | 21.9 | 22.4 |
+| Cockpit, inside the storm | 16.3 | 16.8 | 22.7 | 24.5 |
+| Cockpit, storm approach | 16.1 | 16.4 | 22.7 | 23.8 |
+
+A calm sea costs little. In a wind the waves and whitecaps near the aircraft cost the most, so on
+Low the view inside the storm now takes 16.8 ms. Flying `sea_route.gd` to the dinghy in the storm,
+95% of frames took no longer than 19.8 ms on Low, against 19.6 before, and 28.1 ms on High, against
+26.0.
 
 ## Code
 
@@ -401,8 +434,8 @@ Ultra. Those were single runs.
 | `scripts/radio_desk.gd`, `scripts/radio_face.gd` | Receiver controls, listening schedule and log, including the set and paper in the cabin |
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
-| `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, ocean, islands, cumulus, storm, rain, smoke, lamps and tracers |
-| `tools/` | Walk, cabin item, flight, airfield, storm, cloud, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check. `clouds.py` builds the cloud tile |
+| `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, sea and coast, islands, cumulus, storm, rain, smoke, lamps and tracers |
+| `tools/` | Walk, cabin item, flight, airfield, storm, cloud, sea, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check. `clouds.py` builds the cloud tile |
 | `tools/blender/` | Builds the aircraft from the original model, and its guns, cabin and textures |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
@@ -412,9 +445,11 @@ Ultra. Those were single runs.
 ## Known limits and next steps
 
 - On the integrated GPU tested here, only the Low setting keeps the median time of
-  [the fixed views](#what-the-clouds-cost) under the 16.7 ms that 60 frames a second allows, and
-  none does in motion through cloud.
+  [the fixed views](#what-the-sea-costs) under the 16.7 ms that 60 frames a second allows, all but
+  the one inside the storm, and none does in motion through cloud.
 - The [cumulus](docs/sky.md#not-there-yet) is smooth and dry: no bumps, rain or icing in a bank.
+- [The sea](docs/sea.md#not-there-yet) has no swell, and its waves don't rise and fall or move
+  anything.
 - The markings on the outside are low resolution.
 - The cabin's loose equipment can't be picked up yet, and the bomb bay is
   [shorter than a real one](docs/interior.md#what-isnt-right).

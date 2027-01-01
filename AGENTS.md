@@ -49,6 +49,11 @@ Working:
 - Graphics settings Low, Medium, High and Ultra on the title screen (`_setup_quality()` in
   `main.gd`), saved in `user://graphics.cfg`. They change cloud sampling, MSAA and SSAO, never what
   anyone can see
+- [A sea that shows the wind](docs/sea.md) (`ocean.gdshader`): waves across the flight's surface
+  wind, whitecaps and the sun's glitter fitted to published measurements, surf where the wind blows
+  onto a shore, wet sand, weed off the rocks and darker shallows. The dinghy's dye lies down wind of
+  it. The waterline is drawn where the chart and the wheels have it, and the sea is the same on
+  every graphics setting
 - Airfield lights for bad weather (`field.gd`, `lamps.gd`), laid out from a wartime RAF note
 - A label for every control (`seats.gd`). Prompts show keys, or the buttons of the gamepad in use.
   There is a labelled picture of the gamepad, and a list of the actions at each seat
@@ -111,16 +116,20 @@ Not done, or weak:
 - **The bomb bay is 1.5 m long and the radio room 3.1 m.** Hangar Thirteen's station chart makes them
   about 2.9 and 1.9. Moving station 5 means planning both rooms again
 - **Drawing cost on weak graphics.** At 1280x720 the integrated graphics of a Ryzen 7 9800X3D need
-  13 to 16 ms for the fixed test views on Low, 18 to 22 on Medium and 19 to 24 on High, against 12
-  to 21 for `213da25`. Flying through a bank, 95% of frames take up to 21 ms on Low, 31 on High and
-  37 on Ultra, so no setting holds 60 frames a second in cloud and Ultra doesn't hold 30. A Radeon
-  RX 9070 XT needs 1.6 to 2.1 ms at 2560x1440 in the fixed views, and up to 4 in cloud. The README
-  has the tables
+  13 to 17 ms for the fixed test views on Low and 20 to 25 on High, against 12 to 21 for `213da25`.
+  The sea added up to 0.45 ms on Low and 1.8 on High, the most inside the storm, where Low now takes
+  16.8 ms. Medium took 18 to 22 before the sea. Flying through a bank, 95% of frames took up to
+  21 ms on Low, 31 on High and 37 on Ultra before the sea, so no setting holds 60 frames a second in
+  cloud and Ultra doesn't hold 30. A Radeon RX 9070 XT needed 1.6 to 2.1 ms at 2560x1440 in the
+  fixed views before the sea, and up to 4 in cloud. The README has the tables
 - **Cumulus is smooth and dry.** No bumps, rain or icing in a bank, no thunderstorms outside the
   front, nothing drawn beyond 23 km, and the sea doesn't reflect the banks
+- **The sea has no swell,** and its waves don't rise and fall or move anything: the aircraft, the
+  dinghy and a ditching feel none. Gusts don't show on it, there is no spray or wake, and the dye
+  doesn't spread or fade
 - No packaged build or GitHub release
-- No CI. Twenty-one scripted checks and the cloud route report a pass or failure. Someone has to
-  look at the tour pictures
+- No CI. Twenty-two scripted checks, the cloud route and the sea route report a pass or failure.
+  Someone has to look at the tour pictures
 - The outer markings are low resolution: they are the original model's own sheet
 - No crew figures at unmanned stations
 - No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle
@@ -171,6 +180,9 @@ Not done, or weak:
 19. The sky, the first part of the graphics plan: cumulus that drifts with the wind and hides the
     same things on every machine, a sun that follows the flight's clock, the banks' shadows on the
     sea, the islands and the aircraft, and four graphics settings
+20. The sea and coast, the second part of the graphics plan: waves and whitecaps from the flight's
+    surface wind, fitted to published measurements, surf, wet sand, weed and darker shallows, the
+    dinghy's dye drawn out down wind, and a flight test past the islands and out to the dinghy
 
 ## Next steps
 
@@ -178,14 +190,14 @@ Suggested order. Ask Ryan before starting something large.
 
 1. **Fly the storm mission and the cloud flight by hand,** alone and then with a crew, and adjust
    them. So far a scripted pilot's results have set the weather, the search and the static. Can a
-   player find the runway by eye? Is the radio operator busy for long enough? Does a bank read as
-   cloud at speed, and is the aircraft easy to fly on the gauges inside it?
-2. **The rest of the graphics plan.** After the sky it goes on to the sea and coast (waves and
-   glints that follow the wind, surf, wet sand, darker shallows), Sable at landing speed (worn
-   grass, drainage, hangars with ribbed roofs), the aircraft's finish (markings drawn apart from the
-   metal, exhaust stains and wear from photographs), and the crew in period flying gear. Give each a
-   flight test the crew can fly, as `cloud_route.gd` does for the sky, and time it in motion on
-   integrated graphics
+   player find the runway, and the dinghy's dye, by eye? Can a navigator tell Gate Island and Fish
+   Hook apart through the port window? Is the radio operator busy for long enough? Does a bank read
+   as cloud at speed, and is the aircraft easy to fly on the gauges inside it?
+2. **The rest of the graphics plan.** After the sky and the sea it goes on to Sable at landing speed
+   (worn grass, drainage, hangars with ribbed roofs), the aircraft's finish (markings drawn apart
+   from the metal, exhaust stains and wear from photographs), and the crew in period flying gear.
+   Give each a flight test the crew can fly, as `cloud_route.gd` and `sea_route.gd` do, and time it
+   in motion on integrated graphics
 3. **Navigation stage 2:** a drift meter, a wind triangle and magnetic variation. The wind is there
    (`weather.gd`). Test that a crosswind carries the bomber off course and the navigator can use
    observations to improve the next leg. [Later stages](docs/navigator.md#later-stages) cover
@@ -197,8 +209,10 @@ Suggested order. Ask Ryan before starting something large.
    there to build on.
 6. **Try a real flight stick,** and add cockpit switches for the ground controls and wipers.
 7. **Bring the drawing cost down** on integrated graphics. In cloud, no setting holds 60 frames a
-   second, and Ultra doesn't hold 30. Inside the aircraft, Low takes 5 to 6 ms less than Medium. It
-   leaves out MSAA and SSAO and steps the clouds more coarsely. How that splits hasn't been measured.
+   second, and Ultra doesn't hold 30. Inside the storm, Low now takes 16.8 ms, and the waves and
+   whitecaps near the aircraft are about half a millisecond of that. Inside the aircraft, Low takes
+   5 to 6 ms less than Medium. It leaves out MSAA and SSAO and steps the clouds more coarsely. How
+   that splits hasn't been measured.
 8. **Windows build on the Releases page**, so people can play without installing Godot.
    Needs Godot's export templates.
 9. **Test multiplayer on two real computers**, first on a home network.
@@ -284,6 +298,15 @@ godot --path . --resolution 1280x720 --disable-vsync -s res://tools/cloud_view_c
 # Fly the cloud flight, time the GPU in motion and save 19 pictures to _shots/clouds/, or to a
 # folder given after --. Needs a display
 godot --path . --resolution 1280x720 --disable-vsync -s res://tools/cloud_route.gd
+
+# The sea and the coast from pictures: the coast against the chart, the waves against the wind,
+# whitecaps and glitter against published measurements, surf, wet sand, the shallows and the dye.
+# Saves pictures to _shots/sea/, or to a folder given after --. Needs a display
+godot --path . --resolution 1280x720 --disable-vsync -s res://tools/sea_check.gd
+
+# Fly past Gate Island and Fish Hook, then run in on the dinghy in the storm, time the GPU in motion
+# and save 10 pictures to _shots/sea_route/, or to a folder given after --. Needs a display
+godot --path . --resolution 1280x720 --disable-vsync -s res://tools/sea_route.gd
 
 # The whole storm mission alone, from the orders to the report. Omit --headless for pictures
 godot --headless --path . --fixed-fps 60 -s res://tools/mission_check.gd
@@ -423,6 +446,10 @@ item has to be seen and reached from the way through. Add new equipment to `prop
 - **Nose glass:** Hangar Thirteen on the shallower nose and triangular pane fitted from block
   G-15-BO, and the photograph `B-17G Nose in Detail` on Commons.
 - **The mission:** [its guide](docs/storm.md#whats-real-and-what-isnt) says what came from where.
+- **The sea:** Cox and Munk (1954) for how far the sun's glitter spreads in a wind, and Monahan and
+  O'Muircheartaigh (1980) for how much of the sea whitecaps cover.
+  [Its guide](docs/sea.md#whats-real-and-what-isnt) says what else came from where, and what is
+  made up.
 - **Astrodome:** Hangar Thirteen for which blocks had one. Its place and size come from the
   three-view drawing mentioned below, which is only good to a few percent, and its shape from
   photographs.
@@ -470,7 +497,8 @@ are visual. Four of the README's pictures are its stops `11_side`, `02_cockpit`,
 `radio_check.gd`. The flying guide's `lined-up.png` is `field_chase_ground` from
 `airfield_check.gd`, and its `gamepad.png` is `pad_air` from `pad_check.gd`. The interior guide uses
 `waist_fwd`, `dome_out` and `oxygen` from `cabin_views.gd`. The sky guide's `sky-bank.png` and
-`sky-inside.png` are `03_towards` and `05_inside` from `cloud_route.gd`.
+`sky-inside.png` are `03_towards` and `05_inside` from `cloud_route.gd`. The sea guide's
+`sea-shore.png` and `sea-dye.png` are `shore_windward` and `dye_above` from `sea_check.gd`.
 
 After touching `net.gd`, `combat.gd`, `bomber.gd`, `weather.gd` or the stations, run all five
 co-op checks, the landing in the storm and the lag test too. Tours skip screenshots headless.
@@ -496,6 +524,7 @@ Lag test results on the B-17 so far:
 - With the interior pass, two runs: 26 kills with 130 hits from 332 shots, and 24 with 123 from 318
   (both 39%)
 - With the sky, one run: 24 kills with 120 hits from 298 shots (40%)
+- With the sea, one run: 29 kills with 145 hits from 361 shots (40%)
 
 Single runs vary a lot, so compare several, and compare hit rates (37 to 46% in all of these with
 lag compensation on, 6% without) before kills.
@@ -602,6 +631,24 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
   changes, check the labels in `nav_chart.gd` and the practice route. `nav_desk.gd` redraws
   the `Nav_papers` mesh's sheet with `SubViewport.UPDATE_ONCE` when the log changes and
   when the textures finish loading. Without the latter the first print can be blank.
+- **The sea shows the flight's surface wind.** `_sea()` in `main.gd` sets the global `sea_wind` from
+  `weather.calm`, or the front's `ahead` and `astern`, so every machine draws the same sea. It also
+  sets `wave_offset`, where the floating origin lies in each wind's frame, wrapped to `WAVE_WRAP`
+  (2 km). Every wave and foam pattern in `ocean.gdshader` has to divide 2 km, or the sea jumps when
+  the offset wraps.
+- **The whitecaps' texture is equalised** (`_foam()` in `main.gd`): its values are spread evenly, so
+  foam drawn above 1 − W covers W of the sea, and `whitecap_cover()` uses Monahan and
+  O'Muircheartaigh's figure as it stands. Blurring it loses the small caps first: reading them less
+  sharply cut the cover in a 16 mph wind by a quarter. Sharp reads stride across the texture and
+  miss the cache, so the foam is the largest part of what the sea costs in the storm.
+  `sea_check.gd` measures the cover at four winds.
+- **Waves and roughness share the slope.** What a pixel can show (`resolved`) is drawn as waves and
+  the rest is GGX roughness, so together they spread the glitter as Cox and Munk measured.
+  `WAVE_SLOPE` is the measured mean square slope of the two wave layers. Measure it again if the
+  waves texture changes.
+- **Surf, wet sand and weed follow the chart's height** (`island_height()` against `ISLAND_LEVEL`),
+  never the picture, so they stay on the coast the chart draws. The dye is drawn round `dye_at`,
+  which `dinghy.gd` sets.
 - **The hatch gun's mount is described twice.** `hatch_gun` in `props.py` and `hatch_mount()` in
   `b17_model.gd` both put the gun 0.24 m aft on a track that slopes 16.3° down towards the tail.
   Change them together. Its 20° to 32° of elevation is what clears the roof, the mount and the
@@ -650,7 +697,8 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
 - **Graphics settings may change sampling only.** Whatever decides what someone can see goes through
   `in_sight()` in `main.gd`, which reads the weather on the CPU. `cloud_view_check.gd` hides a target
   behind a bank on all four settings, and `coop_check.gd` checks that a late guest has the host's
-  clouds.
+  clouds. The sea is drawn the same on every setting, because spotting the dye or the coast must not
+  depend on it.
 - **The cloud pass and the smoke (`puff.gdshader`) have `fog_disabled`,** so they fade themselves by
   the storm's murk and low cloud (`storm_murk()`, `storm_clear()`). The march starts where banks can
   be, in front of the front's edge. Marching the rest cost integrated graphics about 5.5 ms in the
@@ -663,7 +711,7 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
   call it before taking a picture. After a long move, wait about 20 frames as well: the sky's
   reflections are rebuilt over several, and the sea shows the old ones meanwhile.
 - **Global shader uniforms are declared in `project.godot`** (`cloud_origin`, `solar`, `wing_beam`,
-  `cabin_light` and the storm's). A new one has to go there too.
+  `cabin_light`, `sea_wind` and the storm's). A new one has to go there too.
 - **Bombs shown** = bombs left × 8 / `combat.BOMBS`, lowest first (`Model.show_bombs`).
 - **The model parks its turrets facing aft.** That is how the file is made, not a bug. The
   game turns them when it runs.

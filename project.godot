@@ -46,6 +46,10 @@ cabin_light={
 "type": "vec4",
 "value": Vector4(1, 0, 1, 0)
 }
+sea_wind={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 wing_beam={
 "type": "vec2",
 "value": Vector2(1, 1)

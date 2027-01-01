@@ -340,6 +340,7 @@ func _build_world() -> void:
 	ocean_mat.set_shader_parameter("islands", _noise(1024, 0.004, 5, 11, false))
 	ocean_mat.set_shader_parameter("detail", _noise(512, 0.02, 4, 5, false))
 	ocean_mat.set_shader_parameter("waves", _noise(512, 0.03, 3, 9, true))
+	ocean_mat.set_shader_parameter("foam", _foam())
 	ocean.material_override = ocean_mat
 	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ocean.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -369,6 +370,32 @@ func _sheet() -> ArrayMesh:
 			for k in [a + i, a + 32 + i, a + j, a + j, a + 32 + i, a + 32 + j]:
 				st.add_index(k)
 	return st.commit()
+
+
+## Whitecaps: noise whose values are spread evenly from 0 to 1. The sea draws foam where a value is
+## above 1 - W, so the foam covers the fraction W of the water that the wind calls for.
+func _foam() -> ImageTexture:
+	var n := FastNoiseLite.new()
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = 0.03
+	n.fractal_octaves = 3
+	n.seed = 23
+	var side := 512
+	var raw := n.get_seamless_image(side, side).get_data()
+	# Sort by value, with a fixed scatter to order equal bytes, and keep where each came from.
+	var keys := PackedInt64Array()
+	keys.resize(raw.size())
+	for i in raw.size():
+		keys[i] = ((raw[i] * 1024 + (i * 7919) % 1021) << 19) | i
+	keys.sort()
+	var even := PackedFloat32Array()
+	even.resize(raw.size())
+	for rank in keys.size():
+		even[keys[rank] & 0x7FFFF] = (rank + 0.5) / keys.size()
+	var image := Image.create_from_data(side, side, false, Image.FORMAT_RF, even.to_byte_array())
+	image.convert(Image.FORMAT_RH)
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
 
 
 func _noise(size: int, freq: float, octaves: int, seed_value: int, normal: bool) -> NoiseTexture2D:
@@ -1853,6 +1880,7 @@ func _camera(dt: float) -> void:
 
 func _world(dt := 0.0) -> void:
 	storm.draw(dt, cam, outside())
+	_sea()
 	var bp = bomber.get_global_transform_interpolated().origin
 	ocean.position = Vector3(bp.x, 0, bp.z)
 	var t: float = bomber._t
@@ -1860,6 +1888,36 @@ func _world(dt := 0.0) -> void:
 	field.show_wind(Vector2(sock.x, sock.z))
 	var stormy: bool = storm.visible
 	field.show_lights(stormy and weather.depth(Field.CENTRE, t) > 0.15)
+
+
+## The wind the sea shows, ahead of the front and behind it, and where the floating origin lies in
+## each wind's frame. Worked out here in double precision and wrapped to 2 km, which every wave
+## and foam pattern in ocean.gdshader divides into, so that they don't jump when the origin moves.
+const WAVE_WRAP := 2000.0
+var _sea_wind := Vector4(INF, 0, 0, 0)
+var _wave_offset := Vector4(INF, 0, 0, 0)
+
+
+func _sea() -> void:
+	var ahead: Vector2 = weather.calm
+	var astern: Vector2 = weather.calm
+	if not weather.front.is_empty():
+		ahead = weather.front.ahead
+		astern = weather.front.astern
+	var wind := Vector4(ahead.x, ahead.y, astern.x, astern.y)
+	if wind != _sea_wind:
+		_sea_wind = wind
+		RenderingServer.global_shader_parameter_set("sea_wind", wind)
+	var offset := Vector4()
+	var k := 0
+	for w: Vector2 in [ahead, astern]:
+		var a := w.normalized() if w.length() > 0.3 else Vector2.RIGHT
+		offset[k] = fposmod(ox * a.x + oz * a.y, WAVE_WRAP)
+		offset[k + 1] = fposmod(oz * a.x - ox * a.y, WAVE_WRAP)
+		k += 2
+	if offset != _wave_offset:
+		_wave_offset = offset
+		ocean_mat.set_shader_parameter("wave_offset", offset)
 
 
 ## Floating origin: keep the bomber near (0, y, 0) so 32-bit positions stay precise.

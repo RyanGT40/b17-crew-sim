@@ -10,6 +10,7 @@ extends Node3D
 ##   --tour, --tour=host, --tour=client   scripted runs that save screenshots to _shots/
 ##   --join=ADDRESS                       join address for the client tour (default 127.0.0.1)
 ##   --name=NAME                          crew name shown above your head
+##   --quality=low|medium|high|ultra       local graphics preset for this run
 ##   --lag=MS                             delay every incoming network message (testing)
 ##   --norewind                           turn off lag compensation (testing)
 
@@ -43,7 +44,6 @@ const NetScript = preload("res://scripts/net.gd")
 
 ## The interior proxy sits here, far below the ocean, where nothing else has collision.
 const PROXY_ORIGIN := Vector3(0, -6000, 0)
-const CLOUD_BOX := 9000.0
 
 ## Crew stations of the B-17G. x/z: where you stand to take it; exit: where you stand
 ## after leaving; cam: sight position in aircraft space; yaw/pitch limits: the gun's arc.
@@ -116,9 +116,6 @@ var cam: Camera3D
 var proxy: Node3D
 var ocean: MeshInstance3D
 var ocean_mat: ShaderMaterial
-var clouds: MultiMesh
-var cloud_pos = []
-var cloud_size = []
 
 var started := false
 var dead := false
@@ -264,6 +261,7 @@ func _ready() -> void:
 	add_child(dinghy)
 	_move_origin()
 	fx = FxScript.new()
+	fx.banks = storm.volume
 	add_child(fx)
 	combat = CombatScript.new()
 	combat.g = self
@@ -276,6 +274,8 @@ func _ready() -> void:
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF   # placed every frame
 	add_child(cam)
 	cam.make_current()
+	weather.set_up(flight())
+	storm.begin(flight())
 	glyphs.g = self
 	guide.g = self
 	var layer = CanvasLayer.new()
@@ -306,14 +306,7 @@ func _ready() -> void:
 func _build_world() -> void:
 	var env = Environment.new()
 	env.background_mode = Environment.BG_SKY
-	var sky = Sky.new()
-	var sm = ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color("2a5fa8")
-	sm.sky_horizon_color = Color("bcd6ea")
-	sm.ground_horizon_color = Color("a9c6dc")
-	sm.ground_bottom_color = Color("2d5577")
-	sky.sky_material = sm
-	env.sky = sky
+	env.sky = Sky.new()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
@@ -354,32 +347,6 @@ func _build_world() -> void:
 	storm.g = self
 	add_child(storm)
 	storm.setup(env, sun)
-
-	clouds = MultiMesh.new()
-	clouds.transform_format = MultiMesh.TRANSFORM_3D
-	clouds.use_colors = true
-	clouds.instance_count = 90
-	var q = QuadMesh.new()
-	var cm = StandardMaterial3D.new()
-	cm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	cm.vertex_color_use_as_albedo = true
-	cm.albedo_texture = Geo.soft_texture(128, 16, 3, true)
-	cm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	q.material = cm
-	clouds.mesh = q
-	var rng = RandomNumberGenerator.new()
-	rng.seed = 42   # same sky for every player
-	for i in 90:
-		cloud_pos.append(Vector3(rng.randf_range(-CLOUD_BOX, CLOUD_BOX), rng.randf_range(900, 3400), rng.randf_range(-CLOUD_BOX, CLOUD_BOX)))
-		var s = rng.randf_range(500, 1600)
-		cloud_size.append(Vector2(s * 1.9, s))
-	var cmi = MultiMeshInstance3D.new()
-	cmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	cmi.multimesh = clouds
-	cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	cmi.custom_aabb = AABB(Vector3(-1e5, -1e5, -1e5), Vector3(2e5, 2e5, 2e5))
-	add_child(cmi)
 
 
 ## Flat rings, fine under the bomber and wider further out. One huge square would leave the
@@ -603,6 +570,12 @@ func _build_menus(layer: CanvasLayer) -> void:
 	row.add_theme_constant_override("separation", 10)
 	row.add_child(button.call("Fly solo", true, func(): start_game()))
 	row.add_child(button.call("Host a crew", false, _on_host))
+	var graphics: Button = button.call("", false, _cycle_quality)
+	graphics.name = "Graphics"
+	graphics.add_theme_font_size_override("font_size", 17)
+	graphics.tooltip_text = "Change cloud detail and anti-aliasing on this computer. The weather stays the same."
+	row.add_child(graphics)
+	_setup_quality(graphics)
 	vb.add_child(row)
 	var jrow = HBoxContainer.new()
 	jrow.add_theme_constant_override("separation", 10)
@@ -673,6 +646,47 @@ func _show_controls(open: bool) -> void:
 	intro.visible = not open
 
 
+## Local only. A check or tour must never change the player's settings. Command-line overrides
+## are for comparing the same flight on different hardware.
+const QUALITY := ["Low", "Medium", "High", "Ultra"]
+const GRAPHICS_FILE := "user://graphics.cfg"
+var _graphics: Button
+var _quality := 2
+var _save_quality := false
+
+
+func _setup_quality(button: Button) -> void:
+	_graphics = button
+	_save_quality = tour.is_empty() and not "-s" in OS.get_cmdline_args() and not "--script" in OS.get_cmdline_args()
+	var config := ConfigFile.new()
+	if _save_quality and config.load(GRAPHICS_FILE) == OK:
+		var saved = config.get_value("display", "quality", "High")
+		if saved in QUALITY:
+			_quality = QUALITY.find(saved)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--quality="):
+			var name := arg.trim_prefix("--quality=").capitalize()
+			if name in QUALITY:
+				_quality = QUALITY.find(name)
+	_apply_quality()
+
+
+func _cycle_quality() -> void:
+	_quality = (_quality + 1) % QUALITY.size()
+	_apply_quality()
+	if _save_quality:
+		var config := ConfigFile.new()
+		config.set_value("display", "quality", QUALITY[_quality])
+		if config.save(GRAPHICS_FILE) != OK:
+			status.text = "Couldn't save graphics settings. This choice lasts until you quit."
+
+
+func _apply_quality() -> void:
+	_graphics.text = "Graphics: " + QUALITY[_quality]
+	get_viewport().msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X][_quality]
+	storm.set_quality(_quality)
+
+
 ## Pick a flight by its key in Flights.LIST.
 func choose(id: String) -> void:
 	chosen = id
@@ -728,6 +742,8 @@ func _departure() -> void:
 		# Crabbed into the wind, so that it tracks towards the runway.
 		var push: float = bomber.wind.dot(Vector2(-Field.ahead().y, Field.ahead().x))
 		bomber.basis = Basis(Vector3.UP, yaw + asin(clampf(push / bomber.speed, -0.5, 0.5)))
+	elif f.start == "cruise":
+		bomber.position.y = f.get("height", bomber.position.y)
 	if not bomber.down:
 		bomber.ap_alt = bomber.position.y
 		bomber.vel = bomber.flight_velocity(bomber.basis, bomber.speed)
@@ -1597,11 +1613,10 @@ func _tick(dt: float) -> void:
 func _process(delta: float) -> void:
 	var dt = minf(delta, 0.05)
 	_camera(dt)
-	storm.draw(dt, cam, outside())
 	dinghy.draw(dt)
 	combat.draw_tracers(cam)
 	fx.update(dt, cam)
-	_world()
+	_world(dt)
 	shake = maxf(0.0, shake - dt * 1.5)
 	hurt = maxf(0.0, hurt - dt * 1.5)
 	msg_t -= dt
@@ -1836,7 +1851,8 @@ func _camera(dt: float) -> void:
 	cam.fov = lerpf(cam.fov, fov, minf(1.0, dt * 8.0))
 
 
-func _world() -> void:
+func _world(dt := 0.0) -> void:
+	storm.draw(dt, cam, outside())
 	var bp = bomber.get_global_transform_interpolated().origin
 	ocean.position = Vector3(bp.x, 0, bp.z)
 	var t: float = bomber._t
@@ -1844,26 +1860,6 @@ func _world() -> void:
 	field.show_wind(Vector2(sock.x, sock.z))
 	var stormy: bool = storm.visible
 	field.show_lights(stormy and weather.depth(Field.CENTRE, t) > 0.15)
-	var cb = cam.global_basis
-	for i in cloud_pos.size():
-		var p: Vector3 = cloud_pos[i]
-		if p.x - bp.x > CLOUD_BOX:
-			p.x -= 2 * CLOUD_BOX
-		elif bp.x - p.x > CLOUD_BOX:
-			p.x += 2 * CLOUD_BOX
-		if p.z - bp.z > CLOUD_BOX:
-			p.z -= 2 * CLOUD_BOX
-		elif bp.z - p.z > CLOUD_BOX:
-			p.z += 2 * CLOUD_BOX
-		cloud_pos[i] = p
-		var s: Vector2 = cloud_size[i]
-		clouds.set_instance_transform(i, Transform3D(Basis(cb.x * s.x, cb.y * s.y, cb.z), p))
-		# A cloud is a flat sheet turned to the camera, so one close by would hide everything
-		# behind plain white. Fade each one out as it comes near, the bigger ones sooner.
-		var seen = smoothstep(0.5, 1.5, p.distance_to(cam.global_position) / s.x)
-		if stormy:   # the front swallows the fair-weather clouds in its way
-			seen *= 1.0 - smoothstep(-1500.0, 200.0, weather.behind(Vector2(ox + p.x, oz + p.z), t))
-		clouds.set_instance_color(i, Color(1, 1, 1, 0.92 * seen))
 
 
 ## Floating origin: keep the bomber near (0, y, 0) so 32-bit positions stay precise.
@@ -1879,8 +1875,6 @@ func _shift_origin() -> void:
 	net.shift(d)
 	bomber.reset_physics_interpolation()   # a shift is a teleport, not movement
 	combat.reset_physics_interpolation()
-	for i in cloud_pos.size():
-		cloud_pos[i] -= d
 	_move_origin()
 
 
@@ -1945,10 +1939,16 @@ func map_pos() -> Vector2:
 	return Vector2(STATIONS[cur].z, STATIONS[cur].cam.y)
 
 
+## Local scene points, not chart positions. Use the same field on the host and at every seat.
+func in_sight(eye: Vector3, at: Vector3) -> bool:
+	var offset := Vector3(ox, 0, oz)
+	return weather.transmission(eye + offset, at + offset, bomber._t) > 0.15
+
+
 func nearest_text() -> String:
 	var nd = INF
 	for f in combat.fighters:
-		if not f.dead:
+		if not f.dead and in_sight(cam.global_position, f.node.get_global_transform_interpolated().origin):
 			nd = minf(nd, f.node.position.distance_to(bomber.position))
 	return "—" if nd == INF else "%.1f km" % (nd / 1000.0)
 

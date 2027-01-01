@@ -14,6 +14,7 @@ static func make(lights: Array) -> MultiMeshInstance3D:
 	mm.mesh = QuadMesh.new()
 	mm.mesh.material = ShaderMaterial.new()
 	mm.mesh.material.shader = LAMP
+	mm.mesh.material.render_priority = -90   # behind intervening cloud
 	mm.instance_count = lights.size()
 	for i in lights.size():
 		mm.set_instance_transform(i, Transform3D(Basis(), lights[i][0]))

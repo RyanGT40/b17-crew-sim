@@ -9,6 +9,7 @@ var _mm_n: MultiMesh
 var _mm_a: MultiMesh
 var _parts = []   # [pos, vel, color, size, grow, life, max_life, additive, opacity]
 var _tex: Texture2D
+var banks: Texture3D
 
 
 func _ready() -> void:
@@ -24,14 +25,11 @@ func _make(additive: bool) -> MultiMesh:
 	mm.instance_count = MAX
 	mm.visible_instance_count = 0
 	var q = QuadMesh.new()
-	var m = StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.vertex_color_use_as_albedo = true
-	m.albedo_texture = _tex
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	if additive:
-		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/puff.gdshader")
+	m.set_shader_parameter("soft_edge", _tex)
+	m.set_shader_parameter("additive", additive)
+	m.set_shader_parameter("banks", banks)
 	q.material = m
 	mm.mesh = q
 	var mi = MultiMeshInstance3D.new()

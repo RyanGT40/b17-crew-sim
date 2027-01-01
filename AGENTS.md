@@ -29,9 +29,9 @@ Working:
 - [Take-off and landing](docs/flying.md): wheels, brakes, tail wheel lock, bounces, burst tyres,
   collapsed gear, belly landings, ditching, starters and taxiing. Sable airfield (`field.gd`) has
   a tower, and `landing.gd` writes a landing report. Ground handling is tuned by feel
-- Flights are data (`flights.gd`): free flight from the runway or in cruise, circuits, landing,
-  crosswind, engine failure, cold start, navigation practice, radio practice, the storm mission
-  and its landing by itself
+- Flights are data (`flights.gd`): free flight from the runway or in cruise, a cloud flight,
+  circuits, landing, crosswind, engine failure, cold start, navigation practice, radio practice,
+  the storm mission and its landing by itself
 - [Storm over Mercer Strait](docs/storm.md), the first mission (`mission.gd`, `orders.gd`,
   `dinghy.gd`): find a dinghy from a radio message, hold the transmitting key down over it so that
   ground stations can fix it, then come home on Morse courses with letters lost to static. For a
@@ -39,6 +39,16 @@ Working:
 - Weather that moves (`weather.gd`, drawn by `storm.gd`): wind, gusts, cloud, rain, lightning,
   thunder and static from a front that crosses the strait. Flights without a `front` keep steady
   air. The two front windscreen panes have wipers, which start by themselves
+- [Cumulus you can fly through](docs/sky.md) (`cumulus.gd`, `clouds.gdshader`): one tile that
+  `tools/clouds.py` bakes into `models/cumulus.png`, carried by the wind aloft and drawn between
+  solid scenery and the glazing. Every machine works out the sight lines through it from the same
+  bytes, never on the graphics card (`transmission()` in `weather.gd`, `in_sight()` in `main.gd`):
+  the HUD's markers and range, fighter fire, the call that fighters are coming, and the dinghy's
+  flares. The banks shade the sea, the islands, each wing and the cabin. The sun moves with the
+  flight's clock (`sunward()`)
+- Graphics settings Low, Medium, High and Ultra on the title screen (`_setup_quality()` in
+  `main.gd`), saved in `user://graphics.cfg`. They change cloud sampling, MSAA and SSAO, never what
+  anyone can see
 - Airfield lights for bad weather (`field.gd`, `lamps.gd`), laid out from a wartime RAF note
 - A label for every control (`seats.gd`). Prompts show keys, or the buttons of the gamepad in use.
   There is a labelled picture of the gamepad, and a list of the actions at each seat
@@ -100,12 +110,17 @@ Not done, or weak:
   There is no prompt, hand or message for them
 - **The bomb bay is 1.5 m long and the radio room 3.1 m.** Hangar Thirteen's station chart makes them
   about 2.9 and 1.9. Moving station 5 means planning both rooms again
-- **Drawing cost on weak graphics.** At 1280x720 a Radeon RX 9070 XT needs less than 0.8 ms of
-  GPU time for each of five test views. The integrated graphics of a Ryzen 7 9800X3D needs 18 to
-  21 ms inside the aircraft, against 12 to 14 for `b87ecd2`, so it can't hold 60 frames a second
-  there. The storm adds 0.5 to 1.9 ms to that. The README has the tables
+- **Drawing cost on weak graphics.** At 1280x720 the integrated graphics of a Ryzen 7 9800X3D need
+  13 to 16 ms for the fixed test views on Low, 18 to 22 on Medium and 19 to 24 on High, against 12
+  to 21 for `213da25`. Flying through a bank, 95% of frames take up to 21 ms on Low, 31 on High and
+  37 on Ultra, so no setting holds 60 frames a second in cloud and Ultra doesn't hold 30. A Radeon
+  RX 9070 XT needs 1.6 to 2.1 ms at 2560x1440 in the fixed views, and up to 4 in cloud. The README
+  has the tables
+- **Cumulus is smooth and dry.** No bumps, rain or icing in a bank, no thunderstorms outside the
+  front, nothing drawn beyond 23 km, and the sea doesn't reflect the banks
 - No packaged build or GitHub release
-- No CI. Nineteen scripted checks report a pass or failure. Someone has to look at the tour pictures
+- No CI. Twenty-one scripted checks and the cloud route report a pass or failure. Someone has to
+  look at the tour pictures
 - The outer markings are low resolution: they are the original model's own sheet
 - No crew figures at unmanned stations
 - No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle
@@ -153,33 +168,44 @@ Not done, or weak:
     turns as one piece, equipment follows the parts book, loose things are separate objects, and
     surfaces start from CC0 photographs. Both bomb bay bulkheads moved 0.30 m aft to make room for
     the turret
+19. The sky, the first part of the graphics plan: cumulus that drifts with the wind and hides the
+    same things on every machine, a sun that follows the flight's clock, the banks' shadows on the
+    sea, the islands and the aircraft, and four graphics settings
 
 ## Next steps
 
 Suggested order. Ask Ryan before starting something large.
 
-1. **Fly the storm mission by hand,** alone and then with a crew, and adjust it. So far a scripted
-   pilot's results have set the weather, the search and the static. Can a player find the runway by
-   eye? Is the radio operator busy for long enough?
-2. **Navigation stage 2:** a drift meter, a wind triangle and magnetic variation. The wind is there
+1. **Fly the storm mission and the cloud flight by hand,** alone and then with a crew, and adjust
+   them. So far a scripted pilot's results have set the weather, the search and the static. Can a
+   player find the runway by eye? Is the radio operator busy for long enough? Does a bank read as
+   cloud at speed, and is the aircraft easy to fly on the gauges inside it?
+2. **The rest of the graphics plan.** After the sky it goes on to the sea and coast (waves and
+   glints that follow the wind, surf, wet sand, darker shallows), Sable at landing speed (worn
+   grass, drainage, hangars with ribbed roofs), the aircraft's finish (markings drawn apart from the
+   metal, exhaust stains and wear from photographs), and the crew in period flying gear. Give each a
+   flight test the crew can fly, as `cloud_route.gd` does for the sky, and time it in motion on
+   integrated graphics
+3. **Navigation stage 2:** a drift meter, a wind triangle and magnetic variation. The wind is there
    (`weather.gd`). Test that a crosswind carries the bomber off course and the navigator can use
    observations to improve the next leg. [Later stages](docs/navigator.md#later-stages) cover
    radio and celestial fixes.
-3. **More missions.** Ryan wants several on different maps, some starting on the runway and some in
+4. **More missions.** Ryan wants several on different maps, some starting on the runway and some in
    cruise. Something to bomb, with results the crew can see.
-4. **Let the crew pick things up.** Ryan's example is a first aid kit used to heal another player.
+5. **Let the crew pick things up.** Ryan's example is a first aid kit used to heal another player.
    That needs wounds first. [The guide](docs/interior.md#making-the-loose-things-work) lists what's
    there to build on.
-5. **Try a real flight stick,** and add cockpit switches for the ground controls and wipers.
-6. **Bring the drawing cost down** for integrated graphics. 4x MSAA is 3 to 4 ms of it inside the
-   aircraft.
-7. **Windows build on the Releases page**, so people can play without installing Godot.
+6. **Try a real flight stick,** and add cockpit switches for the ground controls and wipers.
+7. **Bring the drawing cost down** on integrated graphics. In cloud, no setting holds 60 frames a
+   second, and Ultra doesn't hold 30. Inside the aircraft, Low takes 5 to 6 ms less than Medium. It
+   leaves out MSAA and SSAO and steps the clouds more coarsely. How that splits hasn't been measured.
+8. **Windows build on the Releases page**, so people can play without installing Godot.
    Needs Godot's export templates.
-8. **Test multiplayer on two real computers**, first on a home network.
-9. **Crew figures at unmanned stations.**
-10. **Internet play without port forwarding**, through a relay or Steam networking.
-11. **Sound, fighter AI and a deeper damage model** (fires, control surfaces, repairs).
-12. **Radio stage 2:** transmitting, position reports and radio silence. See the
+9. **Test multiplayer on two real computers**, first on a home network.
+10. **Crew figures at unmanned stations.**
+11. **Internet play without port forwarding**, through a relay or Steam networking.
+12. **Sound, fighter AI and a deeper damage model** (fires, control surfaces, repairs).
+13. **Radio stage 2:** transmitting, position reports and radio silence. See the
     [later stages](docs/radio.md#later-stages).
 
 Open decision for Ryan: whether to buy a better aircraft model. Two were shortlisted on
@@ -196,6 +222,7 @@ A clone carries everything you need to build and run the aircraft, including hel
 - **Godot 4.8** and **Blender 5.3** on the path, as `godot` and `blender`. Earlier Blender
   versions will not run the model scripts. The Godot checks below need a GPU and a display,
   except where they say otherwise
+- **Python 3 with NumPy and Pillow**, only to rebuild the cloud tile with `tools/clouds.py`
 - **UDP port 24829** forwarded, for play across the internet
 - **The modelling skill** in `tools/skills/scripted-3d-models/`, which is how the Blender
   script, render and raycast loop in this repository is meant to be driven. It is kept here
@@ -246,6 +273,18 @@ godot --headless --path . --fixed-fps 60 -s res://tools/pad_check.gd
 # The storm: wind, gusts, cloud, static, thunder, and whether two machines agree. No display
 godot --headless --path . -s res://tools/storm_check.gd
 
+# Cumulus: where the banks are, drift, sight lines through them, the sun, shadows and the cloud
+# flight with the real flight model. No display
+godot --headless --path . -s res://tools/cloud_check.gd
+
+# A target behind a bank is hidden on every graphics setting and near ones are not, then smoke, the
+# origin shift and the storm. Needs a display
+godot --path . --resolution 1280x720 --disable-vsync -s res://tools/cloud_view_check.gd
+
+# Fly the cloud flight, time the GPU in motion and save 19 pictures to _shots/clouds/, or to a
+# folder given after --. Needs a display
+godot --path . --resolution 1280x720 --disable-vsync -s res://tools/cloud_route.gd
+
 # The whole storm mission alone, from the orders to the report. Omit --headless for pictures
 godot --headless --path . --fixed-fps 60 -s res://tools/mission_check.gd
 
@@ -282,8 +321,9 @@ godot --headless --path . -s res://tools/landing_crew_check.gd -- foul
 # each way. No display. About two minutes
 godot --headless --path . -s res://tools/mission_crew_check.gd
 
-# Co-op: starts its own second player, who bombs and then flies with 100 ms of lag each way.
-# No display. Takes about a minute, and nothing else may be hosting
+# Co-op: starts its own second player, who joins late and must have the host's clouds, then bombs
+# and flies with 100 ms of lag each way. No display. Takes about a minute, and nothing else may be
+# hosting
 godot --headless --path . -s res://tools/coop_check.gd
 
 # Solo tour: about 25 seconds, saves screenshots to _shots/. Four of the README's pictures are
@@ -295,7 +335,8 @@ godot --path . -- --tour
 godot --path . -- --tour=laghost --lag=100
 godot --path . -- --tour=lagclient --join=127.0.0.1 --lag=100
 
-# GPU time for five fixed views, then three more in fine weather and in the storm
+# GPU time for five fixed views, then three more in fine weather and in the storm. Add
+# -- --quality=low (or medium, high, ultra) to time another graphics setting
 godot --path . --disable-vsync --resolution 1280x720 --audio-driver Dummy -s res://tools/render_check.gd
 
 # Pictures of the cabin and top turret from fixed places, for comparing two builds. Needs a display.
@@ -428,7 +469,8 @@ are visual. Four of the README's pictures are its stops `11_side`, `02_cockpit`,
 `navigator_check.gd`, and the radio guide uses `radio_desk` and `radio_hatch` from
 `radio_check.gd`. The flying guide's `lined-up.png` is `field_chase_ground` from
 `airfield_check.gd`, and its `gamepad.png` is `pad_air` from `pad_check.gd`. The interior guide uses
-`waist_fwd`, `dome_out` and `oxygen` from `cabin_views.gd`.
+`waist_fwd`, `dome_out` and `oxygen` from `cabin_views.gd`. The sky guide's `sky-bank.png` and
+`sky-inside.png` are `03_towards` and `05_inside` from `cloud_route.gd`.
 
 After touching `net.gd`, `combat.gd`, `bomber.gd`, `weather.gd` or the stations, run all five
 co-op checks, the landing in the storm and the lag test too. Tours skip screenshots headless.
@@ -453,6 +495,7 @@ Lag test results on the B-17 so far:
   Once the review's fixes were in, one more: 30 kills with 150 from 346 (43%)
 - With the interior pass, two runs: 26 kills with 130 hits from 332 shots, and 24 with 123 from 318
   (both 39%)
+- With the sky, one run: 24 kills with 120 hits from 298 shots (40%)
 
 Single runs vary a lot, so compare several, and compare hit rates (37 to 46% in all of these with
 lag compensation on, 6% without) before kills.
@@ -491,8 +534,8 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
   state array, which waits for the parking brake to come off). Don't give it stored state or random
   numbers, or a remote pilot's prediction drifts away from the host. After setting a bomber's state
   from outside, call `meet_air()`.
-- **The front is described twice:** `weather.gd` and `storm.gdshaderinc`. `CEILING` and `SCUD`
-  are in `storm_sky.gdshader` as well.
+- **The front is described in `weather.gd` and `storm.gdshaderinc`.** Its cloud base is repeated in
+  `storm_sky.gdshader` (`CEILING` and `SCUD`) and in `ceiling_density()` in `banks.gdshaderinc`.
 - **Setting any uniform of `storm_sky.gdshader` has Godot redo the sky's reflections,** and so does
   reading `LIGHT0` in it. Three times a second cost 3 ms on integrated graphics, so `storm.gd` sets
   `daylight` every 1.5 s and the rest at the start of a flight.
@@ -524,8 +567,9 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
   that it's all on dry land, and `ground_view_check.gd` that the boards line up.
 - **Thrust and drag are fitted together** (`THRUST` to `INDUCED` in `bomber.gd`). Run
   `ground_check.gd` after touching them. Cruise has to stay at 235 mph for the navigator's log.
-- **Checks don't read or save joystick settings.** `sticks.gd` skips `user://sticks.cfg` when Godot
-  runs with `-s`.
+- **Checks don't read or save joystick or graphics settings.** `sticks.gd` skips `user://sticks.cfg`
+  when Godot runs with `-s`, and `main.gd` skips `user://graphics.cfg` with `-s` or a tour.
+  `-- --quality=low` sets the graphics for one run.
 - **Switches are thrown once, by the host.** `net.request_control()` leads to `operate()` in
   `bomber.gd`. Never do it in `step()`, which a remote pilot's prediction replays.
 - **Adding a cockpit switch** means the same name in four files: `SWITCHES` in `instruments.py`,
@@ -598,8 +642,28 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
 - **White blobs in the picture** come from single invalid pixels that the glow spreads. They
   start where a very thin triangle leaves a shader nothing valid to interpolate, so new
   shaders need the same guard as the cabin and airframe ones.
-- **Clouds are flat sheets turned to the camera.** `_world()` in `main.gd` fades each one out as
-  it comes near. Without that, one close by covers the whole view in white.
+- **The cumulus is read from the same bytes twice:** `density()` in `cumulus.gd` for the weather, and
+  `clearance()` and `bank_density()` in `banks.gdshaderinc` for drawing. Both count bytes from 124 to
+  145 as cloud, and both fade the banks out between 1,500 m ahead of the front's edge and 200 m
+  behind it. Change one and the other has to follow, or the crew sees cloud where the game says the
+  air is clear. `cloud_origin` is the eye's place in the moving air, already wrapped to the tile.
+- **Graphics settings may change sampling only.** Whatever decides what someone can see goes through
+  `in_sight()` in `main.gd`, which reads the weather on the CPU. `cloud_view_check.gd` hides a target
+  behind a bank on all four settings, and `coop_check.gd` checks that a late guest has the host's
+  clouds.
+- **The cloud pass and the smoke (`puff.gdshader`) have `fog_disabled`,** so they fade themselves by
+  the storm's murk and low cloud (`storm_murk()`, `storm_clear()`). The march starts where banks can
+  be, in front of the front's edge. Marching the rest cost integrated graphics about 5.5 ms in the
+  storm on Low.
+- **Render priority decides what cloud can hide.** The cloud pass is transparent, at -80. Transparent
+  things below that, such as the lamps at -90, draw first, so cloud in front of them covers them.
+  Anything at the default 0, such as smoke, tracers and rain, draws over the cloud and has to fade
+  itself, as `puff.gdshader` does.
+- **`_world()` draws the weather from wherever the camera is.** A script that moves the camera has to
+  call it before taking a picture. After a long move, wait about 20 frames as well: the sky's
+  reflections are rebuilt over several, and the sea shows the old ones meanwhile.
+- **Global shader uniforms are declared in `project.godot`** (`cloud_origin`, `solar`, `wing_beam`,
+  `cabin_light` and the storm's). A new one has to go there too.
 - **Bombs shown** = bombs left × 8 / `combat.BOMBS`, lowest first (`Model.show_bombs`).
 - **The model parks its turrets facing aft.** That is how the file is made, not a bug. The
   game turns them when it runs.

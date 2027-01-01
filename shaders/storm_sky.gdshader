@@ -18,17 +18,27 @@ const float CEILING = 1500.0;      // as in weather.gd
 const float SCUD = 230.0;
 const float FRINGE = 1100.0;       // how far the ragged face leans out ahead of the edge
 
-// The engine's ProceduralSkyMaterial, with main.gd's colours and the tint its fog adds.
+// Haze is densest on the horizon. At height the blue overhead deepens, but the
+// horizon still tends to the colour the sea fog takes from the reflection cube.
 vec3 clear_sky(vec3 d) {
-	float c = 1.0 - acos(clamp(d.y, -1.0, 1.0)) / (PI * 0.5);
-	vec3 top = vec3(0.0232, 0.1144, 0.3916);
-	vec3 horizon = vec3(0.5029, 0.6724, 0.8228);
-	vec3 col = mix(horizon, top, clamp(1.0 - pow(1.0 - max(c, 0.0), 6.667), 0.0, 1.0));
-	float off = acos(clamp(dot(sunward, d), -1.0, 1.0)) / radians(30.0);
-	if (off < 1.0) {
-		col = mix(sunlight, col, clamp(1.0 - pow(1.0 - off, 6.667), 0.0, 1.0));
+	float high = smoothstep(0.0, 5500.0, storm_eye.x);
+	float altitude = max(d.y, 0.0);
+	float cosine = clamp(dot(sunward, d), 0.0, 1.0);
+	float scatter = pow(cosine, 6.0);
+	float low = 1.0 - smoothstep(0.08, 0.5, sunward.y);
+	vec3 horizon = horizon_haze(scatter, low);
+	vec3 top = mix(vec3(0.035, 0.129, 0.35), vec3(0.016, 0.067, 0.225), high);
+	vec3 col = mix(top, horizon, exp(-altitude * (5.1 + high * 2.6)));
+	// Very high thin ice streaks, decorative only, well above the training routes.
+	if (d.y > 0.02) {
+		vec2 p = d.xz / (d.y + 0.035);
+		vec3 q = vec3(p.x * 0.14 + p.y * 0.22, p.y * 0.58, 0.45);
+		float ice = textureLod(puffs, q, 0.0).r + 0.35 * textureLod(puffs, 2.4 * q, 0.0).r;
+		float wisp = smoothstep(0.80, 1.11, ice) * smoothstep(0.02, 0.24, altitude);
+		col = mix(col, vec3(0.85, 0.9, 1.0), wisp * 0.29);
 	}
-	return mix(col, vec3(0.4851, 0.6514, 0.8069), 0.37);
+	float disc = smoothstep(0.999978, 0.999995, cosine);
+	return col * (1.0 - 0.24 * low) + sunlight * (0.16 * scatter + 0.7 * pow(cosine, 110.0) + 6.0 * disc);
 }
 
 float under(float behind) {
@@ -109,7 +119,7 @@ void sky() {
 		d = normalize(vec3(d.x, 0.015, d.z));       // the sea's haze takes its colour from here
 	}
 	if (AT_QUARTER_RES_PASS) {
-		vec4 s = storm(d, AT_CUBEMAP_PASS);
+		vec4 s = storm_edge.z < -1e8 ? vec4(0.0) : storm(d, AT_CUBEMAP_PASS);
 		COLOR = s.rgb;
 		ALPHA = s.a;
 	} else {

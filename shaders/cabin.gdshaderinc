@@ -14,7 +14,7 @@
 #include "res://shaders/ggx.gdshaderinc"
 
 global uniform mat4 cabin_from_world;
-global uniform vec4 cabin_light;            // how much of the usual daylight there is, and murk between here and an eye outside
+global uniform vec4 cabin_light;            // sky fill, exterior fog, direct beam, land under the aircraft
 global uniform vec4 storm_light;            // the colour of that murk
 
 uniform vec4 tint : source_color = vec4(1.0);
@@ -186,8 +186,12 @@ void daylight(vec3 p, vec3 n, vec3 r, float gloss, vec4 s, out vec3 diffuse, out
 		OPENING(0); OPENING(1); OPENING(2); OPENING(3);
 	}
 	fill *= g;
-	diffuse = DAY * (g * lit);
-	mirror = SKY * (g * shine);
+	// A window that faces down in a bank sees sea or grass, not blue sky. Keep
+	// the local floor and frame reflections in the aircraft's frame of reference.
+	vec3 up = mat3(cabin_from_world) * vec3(0.0, 1.0, 0.0);
+	vec3 ground = mix(vec3(0.30, 0.53, 0.65), vec3(0.62, 0.64, 0.39), cabin_light.w);
+	diffuse = DAY * (g * lit) * mix(ground, vec3(1.0), smoothstep(-1.0, 0.45, dot(n, up)));
+	mirror = SKY * (g * shine) * mix(ground, vec3(1.0), smoothstep(-0.28, 0.22, dot(r, up)));
 	vec3 bounce = vec3(0.052, 0.050, 0.046) + vec3(0.34, 0.335, 0.315) * fill;
 	diffuse += bounce * (0.72 + 0.28 * n.y);
 	// What bare metal mirrors where there is no window: a dark floor, a pale roof, and a frame
@@ -281,7 +285,7 @@ void light() {
 		vec3 power = LIGHT_COLOR * ATTENUATION;
 		if (LIGHT_IS_DIRECTIONAL) {
 			mat3 turn = mat3(cabin_from_world) * mat3(INV_VIEW_MATRIX);
-			power *= sunlit(at, normalize(turn * LIGHT), hull);
+			power *= cabin_light.z * sunlit(at, normalize(turn * LIGHT), hull);
 		}
 		DIFFUSE_LIGHT += power * nl / PI;
 		SPECULAR_LIGHT += power * nl * SPECULAR_AMOUNT * ggx(NORMAL, VIEW, LIGHT, ROUGHNESS, mix(vec3(0.04), ALBEDO, METALLIC));

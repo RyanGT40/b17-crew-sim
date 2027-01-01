@@ -4,6 +4,8 @@ extends SceneTree
 ## and works the switches. It runs in real time, so allow it a minute.
 const LAG_MS := 100.0
 const REPORT := "user://coop_guest.txt"
+const Weather = preload("res://scripts/weather.gd")
+const Flights = preload("res://scripts/flights.gd")
 var g
 var failures := 0
 var notes := PackedStringArray()
@@ -74,6 +76,16 @@ func guest() -> void:
 		check(false, "guest could not join")
 		return
 	var b = g.bomber
+	# Joining late, the guest must hide the same things in cloud as the host: the same tile,
+	# drift and flight clock, whatever its graphics. The host's clock has run for about a second
+	# by the time a guest joins; one restarted at the join would read nearly zero.
+	var host_air = Weather.new()
+	host_air.set_up(Flights.of("cruise"))
+	var near := Vector3(0, 1450, -2200)
+	var beyond := Vector3(0, 1450, -5700)
+	var seen: float = g.weather.transmission(near, beyond, b._t)
+	notes.append("guest joined %.2f s into the flight; through the bank it sees %.4f of the contrast" % [b._t, seen])
+	check(b._t > 0.5 and g.weather.banks and seen < 0.01 and seen == host_air.transmission(near, beyond, b._t), "late guest has the host's clouds")
 	g.net.request_station(6)
 	await seconds(0.6)
 	check(g.owners[6] == 0 and g.mode == "walk", "host refuses a station out of reach")

@@ -315,7 +315,7 @@ func _draw_markers(vs: Vector2) -> void:
 		if f.dead:
 			continue
 		var p: Vector3 = f.node.get_global_transform_interpolated().origin
-		if cam.is_position_behind(p):
+		if cam.is_position_behind(p) or not g.in_sight(cam.global_position, p):
 			continue
 		var sp = cam.unproject_position(p)
 		if sp.x < 0 or sp.y < 0 or sp.x > vs.x or sp.y > vs.y:

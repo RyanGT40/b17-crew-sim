@@ -44,6 +44,8 @@ func tick() -> void:
 func _dinghy(at: Vector2) -> void:
 	var t: float = g.bomber._t
 	var away: float = g.here().distance_to(at)
+	if away < 4500.0 and not g.in_sight(g.bomber.position, Vector3(at.x - g.ox, 2, at.y - g.oz)):
+		return
 	if flares < FLARES and t > _again and away < 4500.0 and g.weather.sight(at, 20.0, t) > away and not g.weather.inside(g.here(), g.bomber.position.y, t) > 0.5:
 		flares += 1
 		_again = t + 45.0

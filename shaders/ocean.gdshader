@@ -4,6 +4,7 @@ shader_type spatial;
 #include "res://shaders/coast.gdshaderinc"
 #include "res://shaders/airfield.gdshaderinc"
 #include "res://shaders/storm.gdshaderinc"
+#include "res://shaders/banks.gdshaderinc"
 uniform sampler2D waves : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform vec2 origin_offset = vec2(0.0);    // the floating origin, wrapped to the island pattern's 24 km
 uniform vec2 fine_offset = vec2(0.0);      // and to 240 m, which every small pattern below divides into
@@ -99,7 +100,23 @@ void fragment() {
 	// Under the cloud there is no sun, and beyond the edge of the rain not much shows at all.
 	float shade = smoothstep(-300.0, 1700.0, storm_behind(from_eye)) - smoothstep(-300.0, 1700.0, storm_edge.z);
 	float veil = storm_veil(from_eye, away);
-	ALBEDO *= (1.0 - 0.6 * max(shade, 0.0)) * (1.0 - veil);
-	SPECULAR *= 1.0 - veil;
+	float shadow = 0.0;
+	if (away < 24000.0 && deep_in < 0.1) {
+		shadow = bank_shade(from_eye) * (1.0 - smoothstep(14500.0, 24000.0, away));
+		shadow *= 1.0 - smoothstep(-1500.0, 200.0, storm_behind(from_eye));
+	}
+	ALBEDO *= (1.0 - 0.6 * max(shade, 0.0)) * (1.0 - veil) * mix(vec3(1.0), vec3(0.46, 0.54, 0.62), shadow);
+	SPECULAR *= (1.0 - veil) * (1.0 - 0.72 * shadow);
 	EMISSION = storm_light.rgb * veil;
+	// The camera clips the ocean at 42 km. Lose its edge in the colour of the sky just above it
+	// before then. Not through FOG: writing that turns the engine's own fog off for the sea.
+	if (away > 24000.0 && storm_edge.z < -1e8) {
+		float scatter = pow(max(0.0, dot(solar.xyz, ray)), 6.0);
+		float low = 1.0 - smoothstep(0.08, 0.50, solar.y);
+		vec3 mist = horizon_haze(scatter, low) * (1.0 - 0.24 * low) + 0.18 * scatter;
+		float far = smoothstep(24000.0, 40000.0, away);
+		ALBEDO *= 1.0 - far;
+		SPECULAR *= 1.0 - far;
+		EMISSION = mix(EMISSION, mist, far);
+	}
 }

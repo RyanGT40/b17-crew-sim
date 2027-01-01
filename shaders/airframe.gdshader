@@ -20,6 +20,7 @@ uniform float cloth = 0.0;          // 1 for the control surfaces: doped fabric 
 
 global uniform mat4 cabin_from_world;
 global uniform vec4 cabin_light;
+global uniform vec2 wing_beam;
 const vec4 WELL = vec4(0.0, -1.26, -0.165, 0.47);       // what the waist can see of the ball turret: x, lowest y, z, radius
 
 const vec3 OLIVE = vec3(0.101, 0.0945, 0.070);
@@ -141,6 +142,10 @@ void light() {
 	float nl = dot(NORMAL, LIGHT);
 	if (nl > 0.0 && ATTENUATION > 0.0) {
 		vec3 power = LIGHT_COLOR * ATTENUATION * nl;
+		if (LIGHT_IS_DIRECTIONAL) {
+			float tip = aboard.x < 0.0 ? wing_beam.x : wing_beam.y;
+			power *= mix(cabin_light.z, tip, min(abs(aboard.x) / 15.8, 1.0));
+		}
 		DIFFUSE_LIGHT += power / PI;
 		// Riveted sheet is never quite flat, so the sun spreads into a sheen instead of a
 		// glare. Easing off the peak does the same, and keeps the seams visible in it.

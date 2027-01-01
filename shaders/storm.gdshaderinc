@@ -5,6 +5,12 @@ global uniform vec4 storm_eye;     // the eye's height and place along the front
 global uniform vec4 storm_light;   // the colour of the murk, and lightning
 global uniform float storm_rain;
 
+// The distant sea and the sky above it have to tend to the same colour.
+vec3 horizon_haze(float scatter, float low) {
+	vec3 blue = mix(vec3(0.54, 0.69, 0.83), vec3(0.85, 0.85, 0.82), scatter);
+	return mix(blue, vec3(0.91, 0.58, 0.32), low * (0.3 + 0.7 * scatter));
+}
+
 float storm_behind(vec2 from_eye) {
 	return storm_edge.z - dot(from_eye, storm_edge.xy);
 }

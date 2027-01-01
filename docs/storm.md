@@ -20,7 +20,8 @@ an hour.
 4. **Pilot:** take off. The weather doesn't start moving until the parking brake comes off, so the
    crew can get this far without hurrying.
 5. **Everyone:** search below 1,000 ft. The men in the dinghy have put green dye in the water.
-   They fire a red flare when you come within about three miles, if they can see that far.
+   They fire a red flare when you come within about three miles, if they can see that far and no
+   cloud is in the way.
 6. **Radio operator:** tune to Castle, **4825 kc**. Have the pilot fly straight over the dinghy. Just
    before you reach it, hold **Space** down for ten seconds, then let go and listen.
    `CASTLE R FIX LAUNCH SAILING` means its stations have taken bearings on you. The launch goes to

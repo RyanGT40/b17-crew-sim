@@ -130,9 +130,6 @@ func update_fighters(dt: float) -> void:
 		if spawn_t <= 0.0:
 			spawn()
 			spawn_t = randf_range(5, 10)
-			if not _warned:
-				_warned = true
-				g.net.msg_all("Fighters inbound · man a gun station")
 	for i in range(fighters.size() - 1, -1, -1):
 		var f = fighters[i]
 		var n: Node3D = f.node
@@ -143,6 +140,9 @@ func update_fighters(dt: float) -> void:
 			if _fall(f, dt):
 				fighters.remove_at(i)
 			continue
+		if not _warned and g.in_sight(B.position, n.position):
+			_warned = true
+			g.net.msg_all("Fighters inbound · man a gun station")
 		var to_b = B.position - n.position
 		var dist = to_b.length()
 		var tgt: Vector3
@@ -174,7 +174,7 @@ func update_fighters(dt: float) -> void:
 		f.vel = fwd * f.spd
 		n.position += f.vel * dt
 		f.fire -= dt
-		if f.st == "atk" and dist < 900.0 and dist > 140.0 and f.fire <= 0.0 and fwd.dot(to_b / dist) > 0.975:
+		if f.st == "atk" and dist < 900.0 and dist > 140.0 and f.fire <= 0.0 and fwd.dot(to_b / dist) > 0.975 and g.in_sight(n.position, B.position):
 			f.fire = 0.09
 			f.shoot = 0.2
 			_enemy_burst(f)

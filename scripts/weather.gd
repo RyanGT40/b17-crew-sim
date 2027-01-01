@@ -6,6 +6,7 @@ extends RefCounted
 ## A front lies across the strait and moves over it. depth() says how far a place is into it,
 ## from 0 in the fine air ahead to 1 in the storm, and the rest follows from that. The figures
 ## are tuned for the game: bad, but with room under the cloud for an approach.
+const Cumulus = preload("res://scripts/cumulus.gd")
 const FINE := 45000.0      # how far you can see ahead of it, metres
 const MURK := 2700.0       # and in the storm
 const CLOUD := 90.0        # and inside a cloud
@@ -16,11 +17,20 @@ const SLOT := 2.6          # seconds. Each may hold one flash of lightning
 var front := {}            # from the flight's entry in flights.gd. Empty in steady weather
 var calm := Vector2.ZERO
 var _way := Vector2.ZERO
+var banks := false
+var drift := Vector2.ZERO
+var _sun := Vector3.UP
 
 
 func set_up(flight: Dictionary) -> void:
 	front = flight.get("front", {})
 	calm = flight.get("wind", Vector2.ZERO)
+	var up: Vector2 = flight.get("sun", Vector2(48, 215))
+	_sun = Basis.from_euler(Vector3(-deg_to_rad(up.x), PI - deg_to_rad(up.y), 0)).z
+	banks = flight.has("clouds") or not front.is_empty()
+	drift = flight.get("clouds", front.get("ahead", Vector2.ZERO))
+	if banks:
+		Cumulus.prepare()
 	if not front.is_empty():
 		_way = Vector2(sin(deg_to_rad(front.way)), -cos(deg_to_rad(front.way)))
 
@@ -85,8 +95,62 @@ func base(at: Vector2, t: float) -> float:
 	return INF if front.is_empty() else lerpf(CEILING, SCUD, pow(d, 0.7)) - 45.0 * d * squall(at, t)
 
 
-## 0 below the cloud, 1 inside it.
+## A daylight exercise, not a calendar: rotate about the pole at a notional 50° N.
+## Hold the last low sun rather than put an unlit aircraft into night on a long sortie.
+func sunward(t: float) -> Vector3:
+	var pole := Vector3(0, sin(deg_to_rad(50)), -cos(deg_to_rad(50)))
+	var direction := _sun.rotated(pole, -TAU * t / 86400.0)
+	direction.y = maxf(direction.y, 0.08)
+	return direction.normalized()
+
+
+## Soft shadow on the airframe. Sample up the same column as bank_shade() over the sea,
+## starting above the aircraft. A little diffuse light still gets through the banks.
+func sun_beam(p: Vector3, toward: Vector3, t: float) -> float:
+	if not banks or p.y >= Cumulus.HEIGHT:
+		return 1.0
+	var thickness := 0.0
+	for i in 20:
+		var h := 730.0 + i * 120.0
+		if h > p.y:
+			var q := p + toward * ((h - p.y) / toward.y)
+			thickness += inside(Vector2(q.x, q.z), h, t) * smoothstep(0.0, 150.0, h - p.y)
+	return 0.04 + 0.96 * exp(-0.56 * thickness)
+
+
+func cloud_at(at: Vector2, t: float) -> Vector2:
+	return (at - drift * t).posmod(Cumulus.TILE)
+
+
 func inside(at: Vector2, height: float, t: float) -> float:
+	var front_cover := overcast(at, height, t)
+	if not banks or height < 500.0 or height > Cumulus.HEIGHT or front_cover >= 1.0:
+		return front_cover
+	var p := cloud_at(at, t)
+	var broken := Cumulus.density(Vector3(p.x, height, p.y))
+	return maxf(front_cover, broken * (1.0 - smoothstep(-1500.0, 200.0, behind(at, t))))
+
+
+## Fraction of contrast left after crossing cloud. Both ends can be in clear air.
+## A common midpoint rule keeps the two directions symmetric, even on a client without a GPU.
+func transmission(a: Vector3, b: Vector3, t: float) -> float:
+	if not banks or maxf(a.y, b.y) < 150.0:
+		return 1.0
+	if front.is_empty() and (maxf(a.y, b.y) < 500.0 or minf(a.y, b.y) > Cumulus.HEIGHT):
+		return 1.0
+	var distance := a.distance_to(b)
+	var count := maxi(1, ceili(distance / 40.0))
+	var stride := distance / count
+	var depth_sum := 0.0
+	for i in count:
+		var p := a.lerp(b, (i + 0.5) / count)
+		depth_sum += inside(Vector2(p.x, p.z), p.y, t) * stride * (3.0 / CLOUD)
+		if depth_sum > 6.0:
+			return 0.0
+	return exp(-depth_sum)
+
+
+func overcast(at: Vector2, height: float, t: float) -> float:
 	if front.is_empty():
 		return 0.0
 	var under := base(at, t)

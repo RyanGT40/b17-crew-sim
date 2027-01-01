@@ -107,6 +107,12 @@ see [Testing](#testing).
   worked out from two things: a place, and the flight's clock. Every machine gets the same gust
   at the same moment without a message, and gets it again when a remote pilot's inputs are
   replayed. A guest with 100 ms of lag each way can land in it.
+- **Cloud that hides the same things from everyone.** [Broken cumulus](docs/sky.md) is one tile of
+  3D texture that the wind carries over the strait. The graphics card steps through it to draw and
+  light the banks. Every machine reads the same bytes to decide whether a gunner can see a fighter,
+  a fighter can see the bomber, or the men in a dinghy can see you. So the graphics setting changes
+  how finely the clouds are drawn, never what anyone can see. The banks shade the sea, the islands
+  and the aircraft, and the sun moves with the flight's clock.
 - **A mission that needs three people.** The radio operator copies where a dinghy was seen, the
   navigator plots it, and the pilot flies there. Over it, the operator holds the transmitting key
   down so that ground stations can take bearings. On the way home, courses arrive in Morse with
@@ -150,10 +156,13 @@ internet, the host has to forward that port.
 Each station holds one player. If nobody is in the pilot's seat, the autopilot holds
 altitude.
 
-Pick a flight from the list on the title screen. You can start on the runway or in cruise, or
-practise landings, a crosswind, an engine failure and a cold start.
+Pick a flight from the list on the title screen. You can start on the runway or in cruise, fly
+through a bank of cloud, or practise landings, a crosswind, an engine failure and a cold start.
 [How to take off and land](docs/flying.md) covers the rest. Joysticks and gamepads work too,
 and every button is [labelled on screen](docs/flying.md#joysticks-and-gamepads).
+
+**Graphics** on the title screen switches between Low, Medium, High and Ultra. Low is for
+integrated graphics: see [what each one costs](#what-the-clouds-cost).
 
 **Mission · Storm over Mercer Strait** opens with written orders. It suits three players, or one who
 doesn't mind running between seats. [The guide](docs/storm.md) goes through it step by step.
@@ -228,6 +237,16 @@ godot --headless --path . --fixed-fps 60 -s res://tools/pad_check.gd
 
 # The storm: wind, gusts, cloud and static, and whether two machines agree. No display.
 godot --headless --path . -s res://tools/storm_check.gd
+
+# The cumulus: where it is, drift, sight lines through it, the sun, shadows and the cloud flight.
+# No display.
+godot --headless --path . -s res://tools/cloud_check.gd
+
+# A target behind a bank must be hidden on every graphics setting, and near ones not. Needs a display.
+godot --path . --resolution 1280x720 --disable-vsync -s res://tools/cloud_view_check.gd
+
+# Fly the cloud flight and save pictures to _shots/clouds/. Needs a display.
+godot --path . --resolution 1280x720 --disable-vsync -s res://tools/cloud_route.gd
 
 # Fly the whole storm mission, from the orders to the report. Omit --headless for pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/mission_check.gd
@@ -326,6 +345,36 @@ hides the sun.
 | Inside it | 0.70 → 0.53 | 19.1 → 21.0 |
 | On the approach | 0.69 → 0.52 | 19.0 → 20.8 |
 
+### What the clouds cost
+
+[The cumulus](docs/sky.md) changed the sky in every view, so the integrated GPU ran the same script on
+the version before it (`213da25`) and on each graphics setting after it, twice each, alternating.
+The table gives each view's median GPU time in milliseconds at 1280x720, averaged over the two runs.
+16.7 ms is 60 frames a second and 33.3 ms is 30. Medium keeps the earlier build's anti-aliasing
+(2x MSAA) and shade in corners, so it is the fair comparison.
+
+| View | Before the clouds | Low | Medium | High | Ultra |
+|---|---:|---:|---:|---:|---:|
+| Chase | 12.0 | 14.5 | 17.9 | 21.1 | 23.2 |
+| Cockpit | 18.5 | 16.1 | 21.5 | 24.2 | 25.4 |
+| Radio room, looking aft | 19.4 | 13.5 | 19.1 | 20.6 | 20.6 |
+| Waist, looking aft | 20.5 | 14.2 | 20.5 | 22.3 | 22.6 |
+| Left waist window | 18.0 | 14.0 | 19.7 | 21.7 | 22.3 |
+| Cockpit, fine weather, three places | 19.0 to 19.1 | 13.1 to 13.3 | 18.2 to 18.3 | 19.2 to 19.3 | 19.2 to 19.3 |
+| Cockpit, the front ahead | 19.7 | 14.8 | 20.4 | 21.6 | 21.6 |
+| Cockpit, inside the storm | 20.9 | 16.3 | 21.4 | 22.5 | 22.4 |
+| Cockpit, storm approach | 20.7 | 15.9 | 21.1 | 22.4 | 22.5 |
+
+The two runs of each differed by 0.3 ms at most. Flying the cloud flight through its bank, between
+the cockpit and the chase view, is harder than any fixed view: 95% of frames took no longer than
+21.2 ms on Low, 26.3 on Medium, 30.7 on High and 37.4 on Ultra. On this GPU, then, every setting but
+Ultra holds 30 frames a second in cloud. On Low every fixed view's median is under 16.7 ms, though
+not every frame, and not in motion.
+
+On the whole 2560x1440 screen, the Radeon RX 9070 XT needed 1.6 to 2.1 ms for every fixed view on
+High and on Ultra. Through the bank, 95% of frames took no longer than 3.6 ms on High and 4.0 on
+Ultra. Those were single runs.
+
 ## Code
 
 | File | What it does |
@@ -335,7 +384,7 @@ hides the sun.
 | `scripts/bomber.gd` | Flight model, ground handling, autopilot, turret aiming, damage |
 | `scripts/flights.gd` | Every flight on the title screen: start, wind, weight, fighters and failures |
 | `scripts/field.gd`, `scripts/landing.gd` | Sable airfield and its lights; landing report, tower and advice |
-| `scripts/weather.gd`, `scripts/storm.gd` | The front, worked out from a place and a time; how it looks |
+| `scripts/weather.gd`, `scripts/storm.gd`, `scripts/cumulus.gd` | The front and the cumulus, worked out from a place and a time; the sun, cloud and rain as drawn |
 | `scripts/mission.gd`, `scripts/orders.gd`, `scripts/dinghy.gd` | The rescue: ground stations, flares and report; the orders sheet; the dinghy |
 | `scripts/seats.gd` | What every control does at every seat |
 | `scripts/sticks.gd`, `scripts/glyphs.gd`, `scripts/guide.gd` | Joysticks and gamepads; key and button labels; controller picture and list of actions |
@@ -352,8 +401,8 @@ hides the sun.
 | `scripts/radio_desk.gd`, `scripts/radio_face.gd` | Receiver controls, listening schedule and log, including the set and paper in the cabin |
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
-| `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, ocean, islands, storm, rain, lamps and tracers |
-| `tools/` | Walk, cabin item, flight, airfield, storm, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check |
+| `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, ocean, islands, cumulus, storm, rain, smoke, lamps and tracers |
+| `tools/` | Walk, cabin item, flight, airfield, storm, cloud, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check. `clouds.py` builds the cloud tile |
 | `tools/blender/` | Builds the aircraft from the original model, and its guns, cabin and textures |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
@@ -362,8 +411,10 @@ hides the sun.
 
 ## Known limits and next steps
 
-- The [cabin views](#what-the-extra-detail-costs) take more than the 16.67 ms available for
-  60 frames a second on the integrated GPU tested here.
+- On the integrated GPU tested here, only the Low setting keeps the median time of
+  [the fixed views](#what-the-clouds-cost) under the 16.7 ms that 60 frames a second allows, and
+  none does in motion through cloud.
+- The [cumulus](docs/sky.md#not-there-yet) is smooth and dry: no bumps, rain or icing in a bank.
 - The markings on the outside are low resolution.
 - The cabin's loose equipment can't be picked up yet, and the bomb bay is
   [shorter than a real one](docs/interior.md#what-isnt-right).

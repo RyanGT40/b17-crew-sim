@@ -11,6 +11,7 @@ Flights take off and land on **310°**, which points out over Mercer Strait.
 |---|---|
 | Free flight, runway | Take off and go anywhere. Fighters come a minute after you pass 1,000 ft |
 | Free flight, cruise | Start at 7,900 ft |
+| Cloud flight | Start at 4,760 ft, heading into a bank of cumulus, and fly on the gauges until you come out. See [Cloud and daylight](sky.md) |
 | Circuits and landings | Take off, fly round, land. Advice on screen |
 | Landing practice | Start 3.7 miles out on the approach |
 | Crosswind landing | The same, with 17 mph across the runway from the left |

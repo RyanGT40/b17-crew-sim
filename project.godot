@@ -44,7 +44,19 @@ cabin_from_world={
 }
 cabin_light={
 "type": "vec4",
-"value": Vector4(1, 0, 0, 0)
+"value": Vector4(1, 0, 1, 0)
+}
+wing_beam={
+"type": "vec2",
+"value": Vector2(1, 1)
+}
+cloud_origin={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+solar={
+"type": "vec4",
+"value": Vector4(0, 1, 0, 1)
 }
 storm_edge={
 "type": "vec4",

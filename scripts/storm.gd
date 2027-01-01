@@ -1,7 +1,8 @@
 extends Node3D
-## Draws the weather that weather.gd works out: the storm in the sky, the murk, the rain, the
-## lightning and what light gets through. In steady weather it is switched off, and leaves the
-## sky, sun and fog the way main.gd made them.
+## The sun, clouds, rain and lightning. The rain and bolt are children of this node;
+## its visibility tells the rest of the game whether there is a front. Fair-weather
+## cloud draws separately, between solid scenery and the glass of the aircraft.
+const Cumulus = preload("res://scripts/cumulus.gd")
 const SKY = preload("res://shaders/storm_sky.gdshader")
 const RAIN = preload("res://shaders/rain.gdshader")
 const BOX := 44.0            # as in rain.gdshader
@@ -11,7 +12,9 @@ const FOG := Color("b9d3e8")
 var g   # main.gd
 var env: Environment
 var sun: DirectionalLight3D
-var _fine: Material
+var volume: ImageTexture3D
+var _layer := MeshInstance3D.new()
+var _cloud := ShaderMaterial.new()
 var _sky := ShaderMaterial.new()
 var _rain := MultiMeshInstance3D.new()
 var _bolt := MeshInstance3D.new()
@@ -24,9 +27,28 @@ var _struck := -1
 func setup(world: Environment, light: DirectionalLight3D) -> void:
 	env = world
 	sun = light
-	_fine = env.sky.sky_material
+	var noise := _puffs()
 	_sky.shader = SKY
-	_sky.set_shader_parameter("puffs", _puffs())
+	_sky.set_shader_parameter("puffs", noise)
+	env.sky.sky_material = _sky
+	env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	env.fog_sky_affect = 0.0
+	_cloud.shader = preload("res://shaders/clouds.gdshader")
+	_cloud.render_priority = -80
+	_cloud.set_shader_parameter("puffs", noise)
+	if DisplayServer.get_name() != "headless":
+		volume = Cumulus.texture()
+		_cloud.set_shader_parameter("banks", volume)
+		g.ocean_mat.set_shader_parameter("banks", volume)
+	var screen := QuadMesh.new()
+	screen.size = Vector2(2, 2)
+	_layer.mesh = screen
+	_layer.material_override = _cloud
+	_layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_layer.ignore_occlusion_culling = true
+	_layer.extra_cull_margin = 100000.0
+	_layer.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	g.add_child(_layer)
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -77,30 +99,23 @@ static func _puffs() -> NoiseTexture3D:
 	return tex
 
 
+func set_quality(level: int) -> void:
+	_cloud.set_shader_parameter("quality", level)
+	env.ssao_enabled = level > 0
+
+
 ## At the start of every flight, and back on the title screen.
 func begin(flight: Dictionary) -> void:
 	visible = flight.has("front")
-	env.sky.sky_material = _sky if visible else _fine
-	env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL if visible else Sky.PROCESS_MODE_AUTOMATIC
-	var up: Vector2 = flight.get("sun", Vector2(48, 215))   # its height, and its bearing
-	sun.rotation = Vector3(-deg_to_rad(up.x), PI - deg_to_rad(up.y), 0)
-	sun.visible = true
-	sun.light_energy = 1.3
-	_sky.set_shader_parameter("sunward", sun.basis.z)
-	var bright := sun.light_color.srgb_to_linear() * sun.light_energy
-	_sky.set_shader_parameter("sunlight", Vector3(bright.r, bright.g, bright.b))
+	_layer.visible = g.weather.banks
 	_last = 0.0
-	env.fog_light_color = FOG
-	env.fog_density = 0.00006
-	env.fog_aerial_perspective = 0.6
-	env.fog_sky_affect = 0.0 if visible else 1.0
 	_struck = -1
 	_bolt.hide()
 	_share("storm_edge", Vector4(0, 1, -1e9, 1))
 	_share("storm_eye", Vector4.ZERO)
 	_share("storm_light", Vector4.ZERO)
 	_share("storm_rain", 0.0)
-	_share("cabin_light", Vector4(1, 0, 0, 0))
+	_share("cabin_light", Vector4(1, 0, 1, 0))
 
 
 static func _share(what: String, value: Variant) -> void:
@@ -109,44 +124,65 @@ static func _share(what: String, value: Variant) -> void:
 
 ## Every frame, once the camera is placed. outside: the camera is not in the aircraft.
 func draw(dt: float, cam: Camera3D, outside: bool) -> void:
-	if not visible:
-		return
 	var w = g.weather
 	var t: float = g.bomber._t
 	var p := cam.global_position
 	var eye := Vector2(g.ox + p.x, g.oz + p.z)
-	var edge: float = w.behind(eye, t)
+	var air: Vector2 = w.cloud_at(eye, t)
+	var toward: Vector3 = w.sunward(t)
+	var noon := smoothstep(0.02, 0.50, toward.y)
+	var strength := lerpf(0.52, 1.0, noon)
+	var edge: float = w.behind(eye, t) if visible else -1e9
 	var deep: float = w.depth(eye, t)
-	var sight: float = w.sight(eye, p.y, t)
-	var cloud: float = w.inside(eye, p.y, t)
-	var glow: float = w.glow(eye, t)
+	var cloud: float = w.overcast(eye, p.y, t)
+	var glow: float = w.glow(eye, t) if visible else 0.0
 	var rain: float = w.rain(eye, t) * (1.0 - 0.6 * cloud)
-	var murk := 3.0 / sight
-	var way := Vector2(sin(deg_to_rad(w.front.way)), -cos(deg_to_rad(w.front.way)))
+	# Cumulus is integrated only between the eye and the surface. Putting it in the
+	# engine fog as well would fog the panel and leave a veil on exiting the cloud.
+	var fine := 0.000067 * exp(-maxf(0.0, p.y) / 5500.0)
+	var murk := lerpf(fine, 3.0 / w.sight(eye, p.y, t), smoothstep(0.0, 0.15, deep))
+	var way: Vector2 = w._way
 	var grey := Color(0.115, 0.145, 0.185).lerp(Color(0.135, 0.155, 0.175), deep).lerp(Color(0.24, 0.26, 0.28), cloud)
 	var calm := Vector3(grey.r, grey.g, grey.b)
 	grey += Color(0.30, 0.34, 0.42) * glow * (0.35 + 0.65 * deep)
-	_share("storm_edge", Vector4(way.x, way.y, edge, w.front.width))
+	_share("storm_edge", Vector4(way.x, way.y, edge, w.front.get("width", 1.0)))
 	_share("storm_eye", Vector4(p.y, fposmod(eye.dot(-way.orthogonal()), 57600.0), murk, w.squall(eye, t)))
 	_share("storm_light", Vector4(grey.r, grey.g, grey.b, glow))
 	_share("storm_rain", rain)
-	_share("cabin_light", Vector4(lerpf(1.0, 0.36, deep) + 0.8 * glow * deep, murk if outside else 0.0, 0, 0))
+	_share("cloud_origin", Vector4(air.x, p.y, air.y, float(w.banks)))
+	_share("solar", Vector4(toward.x, toward.y, toward.z, strength))
 
-	# The cloud takes the sun as its edge passes over. After that the only hard light is lightning.
+	# Shade the aircraft at its position, not at the chase camera. The sea and ground
+	# get a separate projection; never dim the whole landscape when we cross a shadow.
+	var pose: Transform3D = g.bomber.get_global_transform_interpolated()
+	var aircraft := pose.origin + Vector3(g.ox, 0, g.oz)
+	var beam: float = w.sun_beam(aircraft, toward, t)
+	# The leading edge of a shadow can reach the low wing before the high one.
+	var span := pose.basis.x * 15.8
+	_share("wing_beam", Vector2(w.sun_beam(aircraft - span, toward, t), w.sun_beam(aircraft + span, toward, t)))
+	var land := smoothstep(0.64, 0.78, g.field.height(Vector2(aircraft.x, aircraft.z)))
+	var fill := lerpf(1.0, 0.36, deep) * lerpf(0.69, 1.0, beam) * strength + 0.8 * glow * deep
+	_share("cabin_light", Vector4(fill, murk if outside else 0.0, beam, land))
 	var shaded := smoothstep(-300.0, 1700.0, edge)
 	env.fog_density = murk
 	env.fog_light_color = FOG.lerp(grey.linear_to_srgb(), smoothstep(0.0, 0.5, deep))
 	env.fog_aerial_perspective = 1.0 - smoothstep(0.0, 0.5, deep)
-	sun.light_energy = 1.3 * (1.0 - shaded)
+	sun.basis = Basis.looking_at(-toward, Vector3.UP)
+	sun.light_energy = 1.3 * strength * (1.0 - shaded)
+	sun.light_color = Color("ffb67e").lerp(Color("fff1d8"), noon)
 	sun.visible = shaded < 0.99
-	# This has the reflections and the light from the sky worked out again, which integrated
-	# graphics feel. The storm is slow enough not to need it often, unless the view has jumped.
+	# Updating a local sky uniform redraws the reflection cube. Do that sparingly.
 	_last -= dt
 	if _last <= 0.0 or absf(edge - _seen) > 500.0:
 		_last = 1.5
 		_seen = edge
 		_sky.set_shader_parameter("daylight", calm)
-
+		_sky.set_shader_parameter("sunward", toward)
+		var bright := sun.light_color.srgb_to_linear() * (1.3 * strength)
+		_sky.set_shader_parameter("sunlight", Vector3(bright.r, bright.g, bright.b))
+	if not visible:
+		return
+	var sight: float = w.sight(eye, p.y, t)
 	var past: Vector3 = Vector3(g.bomber.wind.x, -7.5, g.bomber.wind.y) - g.bomber.vel
 	_slid = (_slid + past * dt).posmod(BOX)
 	_rain.visible = rain > 0.01

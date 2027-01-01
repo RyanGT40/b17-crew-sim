@@ -3,10 +3,12 @@ extends RefCounted
 ## starts, the weather, the load and what goes wrong. Nothing else needs to know its name.
 ##
 ## start: "runway" lined up, "apron" at the hangars, "final" six kilometres out, "cruise".
+## height: optional cruise starting altitude in metres above the sea.
 ## wind: where the air is going, metres a second east and south. load: weight over 55,000 lb.
 ## fighters: seconds of flight above 300 m before the first. Leave it out for none.
 ## fail: an engine stops during the take-off run. cold: engines stopped. coach: show advice.
-## sun: its height and bearing, when it isn't the usual one.
+## sun: height and bearing at zero on the flight clock. clouds: drift of broken cloud aloft,
+## metres a second east and south. Training without a front or clouds has an open sky.
 ## front: weather that moves. way: the bearing it moves on. reach: how far along that its edge is
 ## when the brakes come off, in metres from the departure point. pace: metres a second. width: from
 ## the edge to the worst of it. ahead and astern: the wind either side of it.
@@ -40,10 +42,12 @@ const LIST := {
 		"about": "Find a ditched crew, then bring the bomber home through the weather. For a pilot, a navigator and a radio operator, or one player doing all three."},
 	"foul": {"name": "Landing in the storm", "start": "final", "coach": true, "load": 0.909, "sun": Vector2(27, 115), "front": FRONT, "clock": 700.0,
 		"about": "The end of the storm mission by itself: low cloud, rain and gusts on the approach."},
-	"runway": {"name": "Free flight · start on the runway", "start": "runway", "fighters": 60.0,
+	"runway": {"name": "Free flight · start on the runway", "start": "runway", "fighters": 60.0, "clouds": Vector2(5, -2),
 		"about": "Take off from Sable and go where you like. Fighters find you once you've climbed."},
-	"cruise": {"name": "Free flight · start in cruise", "start": "cruise", "fighters": 30.0,
+	"cruise": {"name": "Free flight · start in cruise", "start": "cruise", "fighters": 30.0, "clouds": Vector2(5, -2),
 		"about": "Begin at 7,900 ft with the gear up. Fighters arrive after half a minute."},
+	"banks": {"name": "Cloud flight · through the banks", "start": "cruise", "height": 1450.0, "clouds": Vector2(5, -2),
+		"about": "Hold north at 4,760 ft. Watch the horizon disappear, then fly on the gauges until you break clear. No fighters."},
 	"circuit": {"name": "Circuits and landings", "start": "runway", "coach": true,
 		"about": "Take off, fly round and land again, with advice on speeds. No fighters."},
 	"final": {"name": "Landing practice", "start": "final", "coach": true, "load": 0.909,

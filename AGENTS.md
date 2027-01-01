@@ -4,7 +4,7 @@ Read this first if you are an AI agent, or a person, picking up this project. Th
 [README](README.md) explains the game to visitors. This file covers where the work stands,
 what to watch out for, and what comes next.
 
-**Last updated:** 2026-12-31. Update the status and next steps whenever you finish a piece
+**Last updated:** 2027-01-01. Update the status and next steps whenever you finish a piece
 of work.
 
 ## What this is
@@ -54,6 +54,14 @@ Working:
   onto a shore, wet sand, weed off the rocks and darker shallows. The dinghy's dye lies down wind of
   it. The waterline is drawn where the chart and the wheels have it, and the sea is the same on
   every graphics setting
+- [Sable at landing speed](docs/sable.md) (`field.gd`, `cladding.gdshader`): laid out to the Class A
+  standard, with nothing but lights and edge boards within 600 ft of the runway's centreline, and
+  nothing through the 1 in 50 approach funnel. Two T2 hangars of the published size, in black
+  corrugated iron, with their doors at the ends towards the apron: six braced leaves under a head,
+  with outriggers. An M2 tractor with three M5 bomb trailers, another tractor and drums stand by
+  them. The grass is worn along the paving, tracks cross it, and the runway drains into catch pits
+  along both edges. The buildings, vehicles and trees take cloud shadows, the storm's darkness and
+  the rain's veil as the ground does
 - Airfield lights for bad weather (`field.gd`, `lamps.gd`), laid out from a wartime RAF note
 - A label for every control (`seats.gd`). Prompts show keys, or the buttons of the gamepad in use.
   There is a labelled picture of the gamepad, and a list of the actions at each seat
@@ -117,18 +125,23 @@ Not done, or weak:
   about 2.9 and 1.9. Moving station 5 means planning both rooms again
 - **Drawing cost on weak graphics.** At 1280x720 the integrated graphics of a Ryzen 7 9800X3D need
   13 to 17 ms for the fixed test views on Low and 20 to 25 on High, against 12 to 21 for `213da25`.
-  The sea added up to 0.45 ms on Low and 1.8 on High, the most inside the storm, where Low now takes
-  16.8 ms. Medium took 18 to 22 before the sea. Flying through a bank, 95% of frames took up to
-  21 ms on Low, 31 on High and 37 on Ultra before the sea, so no setting holds 60 frames a second in
-  cloud and Ultra doesn't hold 30. A Radeon RX 9070 XT needed 1.6 to 2.1 ms at 2560x1440 in the
-  fixed views before the sea, and up to 4 in cloud. The README has the tables
+  The sea added up to 0.45 ms on Low and 1.8 on High, the most inside the storm, where Low takes
+  about 16.7 ms. Sable added up to 0.3 ms on Low and 0.4 on High to the views that look at it. Two
+  views that show only a corner of the taxiway took 0.2 to 0.3 ms less, about half of it because the
+  lawn is now worked out only where there is lawn. Medium took 18 to 22 before the sea. Flying
+  through a bank, 95% of frames took up to 21 ms on Low, 31 on High and 37 on Ultra before the sea,
+  so no setting holds 60 frames a second in cloud and Ultra doesn't hold 30. A Radeon RX 9070 XT
+  needed 1.6 to 2.1 ms at 2560x1440 in the fixed views before the sea, and up to 4 in cloud. The
+  README has the tables
 - **Cumulus is smooth and dry.** No bumps, rain or icing in a bank, no thunderstorms outside the
   front, nothing drawn beyond 23 km, and the sea doesn't reflect the banks
 - **The sea has no swell,** and its waves don't rise and fall or move anything: the aircraft, the
   dinghy and a ditching feel none. Gusts don't show on it, there is no spray or wake, and the dye
   doesn't spread or fade
+- **Sable's hangars are closed and empty, and nothing on the field moves.** No dispersal pans, bomb
+  store or technical site, and the grass doesn't get wet or muddy in the rain
 - No packaged build or GitHub release
-- No CI. Twenty-two scripted checks, the cloud route and the sea route report a pass or failure.
+- No CI. Twenty-three scripted checks and the cloud, sea and Sable routes report a pass or failure.
   Someone has to look at the tour pictures
 - The outer markings are low resolution: they are the original model's own sheet
 - No crew figures at unmanned stations
@@ -183,21 +196,24 @@ Not done, or weak:
 20. The sea and coast, the second part of the graphics plan: waves and whitecaps from the flight's
     surface wind, fitted to published measurements, surf, wet sand, weed and darker shallows, the
     dinghy's dye drawn out down wind, and a flight test past the islands and out to the dinghy
+21. Sable at landing speed, the third part of the graphics plan: the layout held to the Class A
+    standard, which moved the wind sock and the fire tender out of the way, T2 hangars with their
+    doors at the ends, apron equipment, worn ground, tracks and drains, and a flight test that taxis
+    past the hangars and lands in clear air and in rain
 
 ## Next steps
 
 Suggested order. Ask Ryan before starting something large.
 
-1. **Fly the storm mission and the cloud flight by hand,** alone and then with a crew, and adjust
-   them. So far a scripted pilot's results have set the weather, the search and the static. Can a
-   player find the runway, and the dinghy's dye, by eye? Can a navigator tell Gate Island and Fish
-   Hook apart through the port window? Is the radio operator busy for long enough? Does a bank read
-   as cloud at speed, and is the aircraft easy to fly on the gauges inside it?
-2. **The rest of the graphics plan.** After the sky and the sea it goes on to Sable at landing speed
-   (worn grass, drainage, hangars with ribbed roofs), the aircraft's finish (markings drawn apart
-   from the metal, exhaust stains and wear from photographs), and the crew in period flying gear.
-   Give each a flight test the crew can fly, as `cloud_route.gd` and `sea_route.gd` do, and time it
-   in motion on integrated graphics
+1. **Fly the storm mission and the cloud flight by hand, and land at Sable,** alone and then with a
+   crew, and adjust them. So far a scripted pilot's results have set the weather, the search and the
+   static. Can a player find the runway, and the dinghy's dye, by eye? Can a navigator tell Gate
+   Island and Fish Hook apart through the port window? Is the radio operator busy for long enough?
+   Does a bank read as cloud at speed, and is the aircraft easy to fly on the gauges inside it?
+2. **The rest of the graphics plan.** After the sky, the sea and Sable it goes on to the aircraft's
+   finish (markings drawn apart from the metal, exhaust stains and wear from photographs), and the
+   crew in period flying gear. Give each a flight test the crew can fly, as `cloud_route.gd`,
+   `sea_route.gd` and `sable_route.gd` do, and time it in motion on integrated graphics
 3. **Navigation stage 2:** a drift meter, a wind triangle and magnetic variation. The wind is there
    (`weather.gd`). Test that a crosswind carries the bomber off course and the navigator can use
    observations to improve the next leg. [Later stages](docs/navigator.md#later-stages) cover
@@ -209,7 +225,7 @@ Suggested order. Ask Ryan before starting something large.
    there to build on.
 6. **Try a real flight stick,** and add cockpit switches for the ground controls and wipers.
 7. **Bring the drawing cost down** on integrated graphics. In cloud, no setting holds 60 frames a
-   second, and Ultra doesn't hold 30. Inside the storm, Low now takes 16.8 ms, and the waves and
+   second, and Ultra doesn't hold 30. Inside the storm, Low takes about 16.7 ms, and the waves and
    whitecaps near the aircraft are about half a millisecond of that. Inside the aircraft, Low takes
    5 to 6 ms less than Medium. It leaves out MSAA and SSAO and steps the clouds more coarsely. How
    that splits hasn't been measured.
@@ -308,11 +324,22 @@ godot --path . --resolution 1280x720 --disable-vsync -s res://tools/sea_check.gd
 # and save 10 pictures to _shots/sea_route/, or to a folder given after --. Needs a display
 godot --path . --resolution 1280x720 --disable-vsync -s res://tools/sea_route.gd
 
+# Sable against the Class A standard and the T2's published size: the hangars and their doors, the
+# equipment, nothing but lights and boards beside the runway or through the approach funnel, the
+# drains and the tracks. No display
+godot --headless --path . -s res://tools/field_check.gd
+
+# A cold start on Sable's apron, a slow taxi past the hangars, then landings in clear air and in the
+# storm's rain. Times the GPU in motion and saves 15 pictures to _shots/sable_route/, or to a folder
+# given after --. Needs a display
+godot --path . --resolution 1280x720 --disable-vsync --fixed-fps 60 -s res://tools/sable_route.gd
+
 # The whole storm mission alone, from the orders to the report. Omit --headless for pictures
 godot --headless --path . --fixed-fps 60 -s res://tools/mission_check.gd
 
-# Does the runway shimmer as the camera creeps along it, and are its boards painted where the solid
-# ones stand? Needs a display
+# Does the runway shimmer as the camera creeps along it, or Sable as it taxis past the hangars and
+# flies low over the tracks? Are the boards, drains, catch pits, tracks and worn ground painted where
+# field.gd has them, and is the iron ribbed up close? Needs a display. -- --shots saves pictures
 godot --path . --resolution 1280x720 -s res://tools/ground_view_check.gd
 
 # Click the switches, drag the throttles, fly two bomb runs. Same about the display
@@ -450,6 +477,11 @@ item has to be seen and reached from the way through. Add new equipment to `prop
   O'Muircheartaigh (1980) for how much of the sea whitecaps cover.
   [Its guide](docs/sea.md#whats-real-and-what-isnt) says what else came from where, and what is
   made up.
+- **Sable:** the Class A standard as Wikipedia gives it (the landing strip, the cleared ground and the
+  1 in 50 funnel), the T2's published size, TM 9-760 for the M5 bomb trailer, and USAAF photographs
+  from the air of RAF Barkston Heath and RAF Honington in 1944 for the worn ground.
+  [Its guide](docs/sable.md#whats-real-and-what-isnt) lists each source and the estimates: no source
+  gave the drain's width or how far apart its catch pits were.
 - **Astrodome:** Hangar Thirteen for which blocks had one. Its place and size come from the
   three-view drawing mentioned below, which is only good to a few percent, and its shape from
   photographs.
@@ -498,7 +530,9 @@ are visual. Four of the README's pictures are its stops `11_side`, `02_cockpit`,
 `airfield_check.gd`, and its `gamepad.png` is `pad_air` from `pad_check.gd`. The interior guide uses
 `waist_fwd`, `dome_out` and `oxygen` from `cabin_views.gd`. The sky guide's `sky-bank.png` and
 `sky-inside.png` are `03_towards` and `05_inside` from `cloud_route.gd`. The sea guide's
-`sea-shore.png` and `sea-dye.png` are `shore_windward` and `dye_above` from `sea_check.gd`.
+`sea-shore.png` and `sea-dye.png` are `shore_windward` and `dye_above` from `sea_check.gd`. The Sable
+guide's `sable-taxi.png` and `sable-approach.png` are `04_taxi_chase` and `06_clear_half` from
+`sable_route.gd`, and its `sable-doors.png` is `ground_doors` from `ground_view_check.gd -- --shots`.
 
 After touching `net.gd`, `combat.gd`, `bomber.gd`, `weather.gd` or the stations, run all five
 co-op checks, the landing in the storm and the lag test too. Tours skip screenshots headless.
@@ -525,6 +559,7 @@ Lag test results on the B-17 so far:
   (both 39%)
 - With the sky, one run: 24 kills with 120 hits from 298 shots (40%)
 - With the sea, one run: 29 kills with 145 hits from 361 shots (40%)
+- With Sable, two runs: 28 kills with 140 hits from 327 shots (43%), and 22 with 111 from 281 (40%)
 
 Single runs vary a lot, so compare several, and compare hit rates (37 to 46% in all of these with
 lag compensation on, 6% without) before kills.
@@ -592,8 +627,24 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
   the place before.
 - **Wheel contact is our own code,** not Godot's physics, so that prediction can replay it.
 - **The airfield is described twice:** `field.gd` and `airfield.gdshaderinc` (its mown area and the
-  boards along the runway are in `ocean.gdshader`). Change them together. `airfield_check.gd` checks
-  that it's all on dry land, and `ground_view_check.gd` that the boards line up.
+  boards along the runway are in `ocean.gdshader`). Change them together. That includes the hangars'
+  places and aprons, the drains and the tracks: `HANGARS`, `HANGAR_APRON`, `DRAIN`, `PIT_EVERY` and
+  `TRACKS` in `field.gd` are `HANGAR_0`, `HANGAR_1`, `HANGAR_APRON`, `DRAIN`, `PIT_EVERY` and
+  `field_tracks()` in the shader, and the 337 that places the hangars' aprons across is `DOORS` less
+  `HANGAR_APRON.y`. `field_tracks()` draws nothing outside one box round the tracks, so a new track
+  may need a bigger box. `airfield_check.gd` checks that it's all on dry land, and
+  `ground_view_check.gd` that the boards line up and the paint is where `field.gd` says.
+- **Anything solid on the field goes in `BUILDINGS` or through `_obstacle()`** in `field.gd`, so that
+  `surface()` stops the wheels on it and `field_check.gd` can tell whether it breaks the landing strip
+  or the approach funnel (`funnel_limit()`). Keep it off the paving the aircraft use and out of
+  `cold()`'s taxi route in `airfield_check.gd`.
+- **Sable's buildings, vehicles and trees use `field.gdshader` and `cladding.gdshader`,** not standard
+  materials, so that cloud shadows, the storm's darkness and the rain's veil fall on them as on the
+  ground. `field_shade.gdshaderinc` repeats the sea shader's sums for those, so change both together.
+  They take the cloud tile from the sea's material in `field.setup()`, after `storm.setup()` has put
+  it there.
+- **The hangars' iron draws its ribs only as far as a pixel can show them** (`cladding.gdshader`).
+  Past that the slopes go into the roughness, as the sea's waves do, or the walls shimmer.
 - **Thrust and drag are fitted together** (`THRUST` to `INDUCED` in `bomber.gd`). Run
   `ground_check.gd` after touching them. Cruise has to stay at 235 mph for the navigator's log.
 - **Checks don't read or save joystick or graphics settings.** `sticks.gd` skips `user://sticks.cfg`

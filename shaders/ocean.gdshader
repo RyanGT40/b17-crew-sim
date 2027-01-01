@@ -202,8 +202,31 @@ void fragment() {
 	vec2 q = field_local(ground - field_centre);
 	vec2 w = max(abs(field_local(dx)) + abs(field_local(dy)), vec2(0.01));
 	float mown = field_box(q, vec2(0.0), vec2(1120.0, 400.0));
-	vec3 lawn = vec3(0.23, 0.36, 0.13) * (0.94 + 0.06 * marks(q.y + 6.0, 24.0, 12.0, w.y)) * mix(1.0, 0.7 + 0.6 * blades, near);
-	lc = mix(lawn, lc, smoothstep(-15.0, 15.0, mown));
+	vec2 drain = vec2(0.0);
+	// Only the mown ground pays for what follows: everything in it is exactly nothing further out.
+	if (mown < 30.0) {
+		// Mown in stripes, and patchy, as wartime photographs of airfields show it.
+		float clump = textureGrad(detail, s / 170.0, dx / 170.0, dy / 170.0).r;
+		vec3 lawn = vec3(0.23, 0.36, 0.13) * (0.94 + 0.06 * marks(q.y + 6.0, 24.0, 12.0, w.y)) * (0.78 + 0.44 * clump) * mix(1.0, 0.7 + 0.6 * blades, near);
+		lc = mix(lawn, lc, smoothstep(-15.0, 15.0, mown));
+		// Worn ground along the taxiway, the apron and the hangars' aprons, and tracks worn across the
+		// grass by vehicles going to and fro: the turf is gone and the sandy soil shows (field.gd).
+		float edge = field_worn_edge(q);
+		float track = field_tracks(q, w);
+		if (edge < 12.0 || track > 0.0) {
+			float soil = textureGrad(detail, s / 9.0, dx / 9.0, dy / 9.0).r;
+			float reach = mix(4.0, 12.0, smoothstep(0.3, 0.75, textureGrad(detail, s / 45.0 + 0.37, dx / 45.0, dy / 45.0).r));
+			float worn = (1.0 - smoothstep(0.5 * reach, reach, edge)) * (0.55 + 0.45 * soil);
+			lc = mix(lc, mix(vec3(0.43, 0.38, 0.26), vec3(0.31, 0.32, 0.18), soil), worn);
+			lc = mix(lc, vec3(0.35, 0.31, 0.21) * (0.9 + 0.2 * soil), 0.85 * track);
+		}
+		// The drain along each edge of the runway: porous tarmac, and the gratings of its catch pits.
+		drain = field_drain(q, w);
+		if (drain.x > 0.0) {
+			vec3 tar = vec3(0.085, 0.084, 0.078) * (0.85 + 0.3 * textureGrad(detail, s / 3.0, dx / 3.0, dy / 3.0).r) * (1.0 - 0.3 * wet);
+			lc = mix(mix(lc, tar, drain.x), vec3(0.028, 0.028, 0.027), drain.y);
+		}
+	}
 	// White boards along both edges, painted where field.gd stands real ones up close by.
 	lc = mix(lc, vec3(0.80, 0.79, 0.74), marks(q.x + RUNWAY_HALF, RUNWAY_HALF / 18.0, 1.6, w.x) * band(abs(q.y) - 26.0, 0.4, w.y) * band(q.x, RUNWAY_HALF + 1.0, w.x));
 	float paving = field_paving(q, w);
@@ -225,7 +248,7 @@ void fragment() {
 	lc = mix(lc, vec3(dot(lc, vec3(0.3, 0.55, 0.15))), 0.35 * deep_in) * (1.0 - 0.3 * deep_in);
 	ALBEDO = mix(col, lc, land);
 	// Rain makes the concrete shine, more so where it stands.
-	float sheen = wet * paving;
+	float sheen = wet * max(paving, drain.x);
 	float pool = smoothstep(0.25, 0.85, 0.6 * texture(detail, s / 120.0).r + 0.4 * texture(detail, s / 30.0).r);
 	float alpha = 1.24 * sqrt(slope_variance(u) * (1.0 - resolved));   // GGX with the same spread as Cox and Munk's slopes
 	float water = mix(sqrt(alpha), 0.9, max(cap, surf));

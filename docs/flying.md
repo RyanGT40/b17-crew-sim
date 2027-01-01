@@ -108,7 +108,8 @@ The bomber's old thrust would have lifted it off in an estimated 1,300 ft.
 
 The scan is small, so a digit could be misread. The speeds in the steps above come from the
 [wartime training manual](https://archive.org/details/50-13). Steering, bounces, damage limits,
-crosswind handling and the ten-second starter are tuned by feel. Sable itself is fictional. The
+crosswind handling and the ten-second starter are tuned by feel. Sable itself is fictional, but
+[laid out to the wartime standard](sable.md). The
 tyres, struts and brakes have no temperature or pressure, and one throttle moves all four engines.
 
 ## Adding flights and missions

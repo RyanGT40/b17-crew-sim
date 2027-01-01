@@ -125,6 +125,12 @@ see [Testing](#testing).
 - **An airfield lit from a wartime note.** An RAF document gives the spacing of the lights that
   brought bombers home in bad weather. Laid out to those measurements, they work: leave the outer
   ring where two lights stand together, hold 20° of bank, and you come out facing the runway.
+- **An airfield built to the wartime standard.** [Sable](docs/sable.md) follows the Air Ministry's
+  Class A rules: nothing but lights and edge boards within 600 ft of the runway's centreline, and
+  nothing through the funnel that climbs 1 in 50 from each end. Its two T2 hangars are the published
+  size, in black corrugated iron, with six-leaf doors on outriggers as photographs show them. The
+  grass is worn where people and vehicles step off the paving, and the runway drains into catch pits
+  along its edges.
 - **Labels that can't disagree with the buttons.** One table says what every control does at every
   seat. The gamepad, the prompts, the labelled picture of the controller and the list of actions all
   read it. Prompts change between keys and the names printed on your own gamepad.
@@ -236,6 +242,10 @@ godot --headless --path . -s res://tools/ground_check.gd
 # Take off from Sable, land, lose an engine, cold start and taxi. Omit --headless for pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/airfield_check.gd
 
+# Sable against the Class A standard and the T2's published size: the hangars, the equipment, the
+# landing strip and funnel, the drains and the tracks. No display.
+godot --headless --path . -s res://tools/field_check.gd
+
 # Press every gamepad button in every seat, and check that each has a label. Omit --headless
 # for pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/pad_check.gd
@@ -261,10 +271,15 @@ godot --path . --resolution 1280x720 --disable-vsync -s res://tools/sea_check.gd
 # display.
 godot --path . --resolution 1280x720 --disable-vsync -s res://tools/sea_route.gd
 
+# Start cold on Sable's apron, taxi past the hangars, then land in clear air and in the storm's rain,
+# timing the GPU. Needs a display.
+godot --path . --resolution 1280x720 --disable-vsync --fixed-fps 60 -s res://tools/sable_route.gd
+
 # Fly the whole storm mission, from the orders to the report. Omit --headless for pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/mission_check.gd
 
-# Does the runway shimmer? Compares frames as the camera creeps along it. Needs a display.
+# Does the ground shimmer? Compares frames as the camera creeps along the runway, taxis past the
+# hangars and flies low over the tracks. Needs a display.
 godot --path . --resolution 1280x720 -s res://tools/ground_view_check.gd
 
 # Plot and fly two legs, record sightings and pass the chart on. Omit --headless for pictures.
@@ -408,6 +423,36 @@ Low the view inside the storm now takes 16.8 ms. Flying `sea_route.gd` to the di
 95% of frames took no longer than 19.8 ms on Low, against 19.6 before, and 28.1 ms on High, against
 26.0.
 
+### What Sable costs
+
+[Sable](docs/sable.md) was timed the same way on Low and High, against the build before it
+(`7a234c1`), two runs of each alternating. On Low the two runs of each view differed by 0.05 ms at
+most, and on High by 0.35 ms. Compare figures within one table: this time the build before Sable
+took up to 0.2 ms less on Low, and 0.5 on High, than when the sea was timed.
+
+| View | Low before | Low after | High before | High after |
+|---|---:|---:|---:|---:|
+| Chase | 14.8 | 14.8 | 21.9 | 22.0 |
+| Cockpit | 16.3 | 16.3 | 24.6 | 24.6 |
+| Inside the aircraft, three places | 13.4 to 14.2 | 13.4 to 14.2 | 20.6 to 22.6 | 20.8 to 22.7 |
+| Cockpit, fine weather, three places | 13.3 to 13.5 | 13.2 to 13.6 | 19.6 to 19.8 | 19.5 to 20.1 |
+| Cockpit, the front ahead | 15.1 | 15.0 | 22.0 | 21.7 |
+| Cockpit, inside the storm | 16.7 | 16.7 | 24.2 | 24.3 |
+| Cockpit, storm approach | 16.3 | 16.5 | 23.6 | 23.8 |
+
+Sable's buildings and vehicles are in sight from four of the views: the approach, and the place
+inside the storm's path, in fine weather and in the storm. On the approach Sable adds 0.3 ms on Low
+and 0.4 on High in fine weather, and 0.2 in the storm. From the place ahead of the front only a
+corner of the taxiway shows, and those two views took 0.2 to 0.3 ms less. About half of that came
+with working out the lawn only where there is lawn, judging by an earlier run without that change.
+The rest hasn't been traced. The buildings and vehicles are merged into one mesh for each material,
+and the views that see them draw 37 fewer objects.
+
+Taxiing past the hangars in `sable_route.gd`, half the frames took no longer than 13.5 ms on Low and
+95% no longer than 17.2, against 13.2 and 17.0 before. On High they took 19.8 and 23.5, against 19.5
+and 23.2. Landing, in clear air and in rain, the medians rose by about 0.2 ms, and the 95th
+percentiles were 0.1 to 0.2 ms lower. Those were single runs.
+
 ## Code
 
 | File | What it does |
@@ -416,7 +461,7 @@ Low the view inside the storm now takes 16.8 ms. Flying `sea_route.gd` to the di
 | `scripts/net.gd` | Hosting, joining, prediction, lag compensation and every network message |
 | `scripts/bomber.gd` | Flight model, ground handling, autopilot, turret aiming, damage |
 | `scripts/flights.gd` | Every flight on the title screen: start, wind, weight, fighters and failures |
-| `scripts/field.gd`, `scripts/landing.gd` | Sable airfield and its lights; landing report, tower and advice |
+| `scripts/field.gd`, `scripts/landing.gd` | Sable airfield: its layout, hangars, equipment, trees and lights; landing report, tower and advice |
 | `scripts/weather.gd`, `scripts/storm.gd`, `scripts/cumulus.gd` | The front and the cumulus, worked out from a place and a time; the sun, cloud and rain as drawn |
 | `scripts/mission.gd`, `scripts/orders.gd`, `scripts/dinghy.gd` | The rescue: ground stations, flares and report; the orders sheet; the dinghy |
 | `scripts/seats.gd` | What every control does at every seat |
@@ -434,8 +479,8 @@ Low the view inside the storm now takes 16.8 ms. Flying `sea_route.gd` to the di
 | `scripts/radio_desk.gd`, `scripts/radio_face.gd` | Receiver controls, listening schedule and log, including the set and paper in the cabin |
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
-| `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, sea and coast, islands, cumulus, storm, rain, smoke, lamps and tracers |
-| `tools/` | Walk, cabin item, flight, airfield, storm, cloud, sea, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, model viewer, gun and propeller probe, gear and control-surface check. `clouds.py` builds the cloud tile |
+| `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, sea and coast, islands, the airfield's ground and corrugated iron, cumulus, storm, rain, smoke, lamps and tracers |
+| `tools/` | Walk, cabin item, flight, airfield, storm, cloud, sea, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, flight tests past the islands and at Sable, model viewer, gun and propeller probe, gear and control-surface check. `clouds.py` builds the cloud tile |
 | `tools/blender/` | Builds the aircraft from the original model, and its guns, cabin and textures |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
@@ -445,8 +490,8 @@ Low the view inside the storm now takes 16.8 ms. Flying `sea_route.gd` to the di
 ## Known limits and next steps
 
 - On the integrated GPU tested here, only the Low setting keeps the median time of
-  [the fixed views](#what-the-sea-costs) under the 16.7 ms that 60 frames a second allows, all but
-  the one inside the storm, and none does in motion through cloud.
+  [the fixed views](#what-sable-costs) under the 16.7 ms that 60 frames a second allows, all but
+  the one inside the storm, which is right at it, and none does in motion through cloud.
 - The [cumulus](docs/sky.md#not-there-yet) is smooth and dry: no bumps, rain or icing in a bank.
 - [The sea](docs/sea.md#not-there-yet) has no swell, and its waves don't rise and fall or move
   anything.
@@ -456,6 +501,8 @@ Low the view inside the storm now takes 16.8 ms. Flying `sea_route.gd` to the di
 - Internet play needs port forwarding. A relay or Steam networking would remove that.
 - Fighter AI and the damage model are basic.
 - One airfield, one map and one mission, with the dinghy in the same place every time.
+- [Sable](docs/sable.md#not-there-yet) has no dispersal pans or bomb store, its hangars don't open,
+  and nothing on the field moves.
 - One throttle moves all four engines, and the new ground controls have keys but no switches to click.
 - The [navigator](docs/navigator.md) works in true headings and has no way to measure the wind yet.
   Drift, radio bearings on the chart and star sights are later stages.

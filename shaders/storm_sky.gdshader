@@ -14,7 +14,7 @@ uniform vec3 sunlight = vec3(1.3);
 // slightest change would set them off again.
 uniform vec3 daylight = vec3(0.12, 0.15, 0.18);
 
-const float CEILING = 1500.0;      // as in weather.gd
+const float CEILING = 1500.0;      // as in weather.gd: tools/pairs_check.gd compares them
 const float SCUD = 230.0;
 const float FRINGE = 1100.0;       // how far the ragged face leans out ahead of the edge
 

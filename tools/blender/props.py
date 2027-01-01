@@ -1080,7 +1080,8 @@ def hatch_gun():
             K.lathe("ring_bolt", [(0.005, 0.0045), (0.009, 0.0045), (0.010, 0.0)], tuple(foot + t * q), tuple(n), "steel", seg=6)
 
     # A short chord near the aft rim leaves the breech and the gunner's head
-    # inside the ring as the gun elevates. See hatch_mount in b17_model.gd.
+    # inside the ring as the gun elevates. See hatch_mount in b17_model.gd: tools/pairs_check.gd
+    # compares the lean, the ring's middle and this offset with it.
     offset = 0.24
     half = math.sqrt(r * r - offset * offset)
     hub = c + aft * offset

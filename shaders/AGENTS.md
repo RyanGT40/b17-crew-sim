@@ -1,7 +1,8 @@
 # Shaders
 
 Notes for the shaders in this folder. Several of them repeat a table or a sum from a script, and
-those pairs are listed here. The scripts' notes are in [scripts/AGENTS.md](../scripts/AGENTS.md).
+those pairs are listed here. `tools/pairs_check.gd` compares each one that says so, and fails when
+one side changes alone. The scripts' notes are in [scripts/AGENTS.md](../scripts/AGENTS.md).
 
 ## Everywhere
 
@@ -10,6 +11,7 @@ those pairs are listed here. The scripts' notes are in [scripts/AGENTS.md](../sc
   are measured from this hull, so another one needs new ones.
 - **Global shader uniforms are declared in `project.godot`** (`cloud_origin`, `solar`, `wing_beam`,
   `cabin_light`, `sea_wind` and the storm's). A new one has to go there too.
+  `pairs_check.gd` fails on one that isn't declared there, or is declared with another type.
 - **Graphics settings may change sampling only.** Whatever decides what someone can see goes through
   `in_sight()` in `main.gd`, which reads the weather on the CPU. `cloud_view_check.gd` hides a target
   behind a bank on all four settings, and `coop_check.gd` checks that a late guest has the host's
@@ -35,8 +37,10 @@ those pairs are listed here. The scripts' notes are in [scripts/AGENTS.md](../sc
   145 as cloud, and both fade the banks out between 1,500 m ahead of the front's edge and 200 m
   behind it. Change one and the other has to follow, or the crew sees cloud where the game says the
   air is clear. `cloud_origin` is the eye's place in the moving air, already wrapped to the tile.
+  `pairs_check.gd` compares the bytes, the fade, the tile's size and how `tools/clouds.py` packs it.
 - **The front is described in `weather.gd` and `storm.gdshaderinc`.** Its cloud base is repeated in
   `storm_sky.gdshader` (`CEILING` and `SCUD`) and in `ceiling_density()` in `banks.gdshaderinc`.
+  `pairs_check.gd` compares the cloud base in all three.
 - **Setting any uniform of `storm_sky.gdshader` has Godot redo the sky's reflections,** and so does
   reading `LIGHT0` in it. Three times a second cost 3 ms on integrated graphics, so `storm.gd` sets
   `daylight` every 1.5 s and the rest at the start of a flight.
@@ -76,9 +80,11 @@ those pairs are listed here. The scripts' notes are in [scripts/AGENTS.md](../sc
   `HANGAR_APRON.y`. `field_tracks()` draws nothing outside one box round the tracks, so a new track
   may need a bigger box. `airfield_check.gd` checks that it's all on dry land, and
   `ground_view_check.gd` that the boards line up and the paint is where `field.gd` says.
+  `pairs_check.gd` compares the constants, the tracks and their box, the mown area and the boards.
 - **Sable's buildings, vehicles and trees use `field.gdshader` and `cladding.gdshader`,** not standard
   materials, so that cloud shadows, the storm's darkness and the rain's veil fall on them as on the
   ground. `field_shade.gdshaderinc` repeats the sea shader's sums for those, so change both together.
+  `pairs_check.gd` compares them.
   They take the cloud tile from the sea's material in `field.setup()`, after `storm.setup()` has put
   it there.
 - **The hangars' iron draws its ribs only as far as a pixel can show them** (`cladding.gdshader`).
@@ -103,4 +109,4 @@ those pairs are listed here. The scripts' notes are in [scripts/AGENTS.md](../sc
   reads the markings from that rather than from lit colours, because in daylight black paint mirrors
   the sky and looks as blue as Insignia Blue.
 - **The dial sheet and `instruments.gdshader` share cell numbers.** Move a gauge in one and the
-  other has to follow.
+  other has to follow. No check compares them.

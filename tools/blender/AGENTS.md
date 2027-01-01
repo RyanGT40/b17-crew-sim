@@ -81,19 +81,23 @@ The Wikimedia three-view drawing (Kaboldy, CC BY-SA) is not a good reference. It
 - **Gear, flap and control surface nodes** (`Gear_*`, `Ctl_*`) have their origins on their
   pivots. For flaps and control surfaces, the local X axis is the hinge. The main gear folds as a
   two-link chain (drag brace and link, meeting at `Gear_?_knee`). The same maths is in
-  `pose_preview.py` and `b17_model.gd`, so change both together.
+  `pose_preview.py` and `b17_model.gd`, so change both together. No check compares them:
+  `parts_check.gd` prints which way each part moves.
 - **The hatch gun's mount is described twice.** `hatch_gun` in `props.py` and `hatch_mount()` in
   `b17_model.gd` both put the gun 0.24 m aft on a track that slopes 16.3° down towards the tail.
-  Change them together. Its 20° to 32° of elevation is what clears the roof, the mount and the
+  Change them together: `pairs_check.gd` compares the lean, the ring's middle and the offset.
+  Its 20° to 32° of elevation is what clears the roof, the mount and the
   view past the ammunition chute. `hatch_masked()` in `main.gd` holds fire near the fin and
   aerials.
 - **`hull.py` reads `SEGS`, `LINTELS`, `LANE`, `DUCK` and `STATIONS` out of `main.gd`.** After
   you change any of them, rebuild the interior so the floors and checks follow. It also repeats
   the sums in `ceiling_at()` (`main.gd`) and the eye height in `crew.gd`, so change those
-  together. `Solid_*` nodes in the interior become collision boxes in the walking proxy
+  together. `pairs_check.gd` compares the eye's numbers, and the station and lintel counts that
+  `hull.py` expects. `Solid_*` nodes in the interior become collision boxes in the walking proxy
   (`_build_proxy`).
 - **Moving a bulkhead** means `AFT` in `cabin.py`, `ENDS` in `cabin.gdshaderinc`, and `SEGS`,
-  `LINTELS`, `STATIONS` and the zone limits in `main.gd`.
+  `LINTELS`, `STATIONS` and the zone limits in `main.gd`. `pairs_check.gd` fails while `ENDS`,
+  `LINTELS` or a zone limit lies outside a bulkhead as `cabin.py` builds it.
 - **Items are named `Item_<kind>_<place>`,** and `items.gd` sorts them by name. Their brackets are
   separate and stay behind. `REACH` is read by the interior's builder too.
 - **`cut()` in `airframe.py` stops the build if any skin is left across an opening.** Long thin

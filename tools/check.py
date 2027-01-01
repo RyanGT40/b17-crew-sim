@@ -113,6 +113,8 @@ CHECKS = [
           failures("NAV TUTORIAL"), "The whole navigator tutorial, with real mouse and key input"),
     Check("radio", "quick", f"{HEADLESS} {FIXED} -s res://tools/radio_check.gd", failures("RADIO"),
           "Copy, log and pass a message, then shoot down the fighter"),
+    Check("pairs", "quick", f"{HEADLESS} -s res://tools/pairs_check.gd", failures("PAIRS"),
+          "Where two files describe the same thing, such as field.gd and its shader, they agree"),
 
     Check("cloud_view", "display", f"{DISPLAY} -s res://tools/cloud_view_check.gd", failures("CLOUD VIEW"),
           "A target behind a bank is hidden on every graphics setting; smoke, the origin shift and the storm"),
@@ -168,6 +170,9 @@ NOT_CHECKS = {"model_view.gd"}
 # landing in the storm and the lag test too.
 NETWORKED = ["scripts/net.gd", "scripts/combat.gd", "scripts/bomber.gd", "scripts/weather.gd",
              "scripts/main.gd", "scripts/crew.gd"]
+# Files outside scripts/ and shaders/ that tools/pairs_check.gd compares with them.
+PAIRED = ["tools/blender/instruments.py", "tools/blender/props.py", "tools/blender/cabin.py",
+          "tools/blender/hull.py", "tools/clouds.py", "project.godot"]
 
 
 def wanted_for(changed):
@@ -191,6 +196,9 @@ def wanted_for(changed):
         add("display", f"changed {(look or code)[0]}")
     if net:
         add("coop", f"changed {net[0]}")
+    paired = [p for p in changed if p in PAIRED]
+    if paired:
+        add(["pairs"], f"changed {paired[0]}")
     if own:
         add(own, "changed their own scripts")
     return names, why
@@ -301,16 +309,20 @@ def judge(check, runs, timed_out, stopped, root, began_wall):
     if errors:
         return False, errors[0][:200] + (" (stopped)" if stopped else ""), ""
     bad = [r for r in runs if r["code"] != 0]
-    if bad:
+    if bad and not check.verdict:
         return False, f"exit code {bad[0]['code']}", ""
     if check.verdict:
         found = [m for m in (check.verdict.match(l) for l in out) if m]
         if not found:
-            return False, "no verdict printed", ""
+            return False, "no verdict printed" + (f", exit code {bad[0]['code']}" if bad else ""), ""
         last = found[-1]
         line = last.string
         value = last.group("v")
-        return (value in PASSED), ("" if value in PASSED else "verdict says it failed"), line
+        if value not in PASSED:
+            return False, f"verdict says it failed: {line}", line
+        if bad:
+            return False, f"exit code {bad[0]['code']} after a passing verdict", line
+        return True, "", line
     if check.kind == "tour":
         return judge_tour(root, began_wall)
     if check.kind == "lag":
@@ -443,6 +455,8 @@ def main():
         print(f"FAIL  tools/{name} is not in tools/check.py's table")
     results["unregistered"] = missing_from_table
     (logs / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
+    if opts.copy:
+        shutil.rmtree(root, ignore_errors=True)
     ran = [r for r in results["checks"].values() if r["status"] != "skipped"]
     print(f"\ncheck: {len(ran) - sum(r['status'] == 'fail' for r in ran)} of {len(ran)} passed"
           f" on {results['revision']}" + (f", {failed} failed" if failed else "") + f". Logs in {logs}")

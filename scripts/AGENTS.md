@@ -32,7 +32,7 @@ rules that hold everywhere, such as where simulation and drawing go and what goe
 - **Station numbers travel over the network.** Append to `STATIONS` in `main.gd` rather than
   renumbering seats. The navigator is `NAV` (7). `_per_station()` sizes the arrays, including
   `st_lag` in `net.gd`. Only gun stations go in `TURRET_ORDER`. Update the number of station
-  and exit points checked in `hull.py` too.
+  and exit points checked in `hull.py` too: `pairs_check.gd` fails until you do.
 - **The top turret's exit has to be within 0.41 m of its station and the pilot's outside that,** or
   there is no prompt at one, or an unwanted one at the other. `walk_check.gd` tests the first.
 
@@ -50,7 +50,7 @@ rules that hold everywhere, such as where simulation and drawing go and what goe
 - **Adding a cockpit switch** means the same name in four files: `SWITCHES` in `instruments.py`,
   `KEYS` and `LABELS` in `cockpit.gd`, `operate()` in `bomber.gd` and `switches()` in
   `b17_model.gd`. Then rebuild the `instruments` texture and the parts file. The sheet has room
-  for 32 placards and uses 21.
+  for 32 placards and uses 21. `pairs_check.gd` fails until all four have the name.
 
 ## Navigator and radio
 
@@ -103,7 +103,7 @@ rules that hold everywhere, such as where simulation and drawing go and what goe
 - `SEGS`, `LINTELS`, `LANE`, `DUCK` and `STATIONS` in `main.gd` are read by `hull.py`, and moving a
   bulkhead touches `cabin.py` and `cabin.gdshaderinc` as well. See
   [the Blender notes](../tools/blender/AGENTS.md).
-- `b17_model.gd` repeats the gear's sums from `pose_preview.py` and the hatch gun's mount from
-  `props.py`. The same notes cover both.
+- `b17_model.gd` repeats the gear's sums from `pose_preview.py`, which no check compares, and the
+  hatch gun's mount from `props.py`, which `pairs_check.gd` does. The same notes cover both.
 - `field.gd`, `weather.gd`, `cumulus.gd`, and `_sea()`, `_camera()`, `_world()` and `in_sight()` in
   `main.gd` each have a partner in the shaders. See [the shaders' notes](../shaders/AGENTS.md).

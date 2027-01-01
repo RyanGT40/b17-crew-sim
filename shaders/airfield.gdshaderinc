@@ -1,4 +1,5 @@
-// Sable airfield, painted on the flat ground. The numbers are those in scripts/field.gd.
+// Sable airfield, painted on the flat ground. The numbers are those in scripts/field.gd, and
+// tools/pairs_check.gd compares them.
 // q: metres along the runway from its middle, and to the right of it. w: how much ground one
 // pixel covers in each of those directions. Everything here is averaged over the pixel, so
 // that lines too fine to draw fade to the right shade instead of flickering.

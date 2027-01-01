@@ -77,8 +77,8 @@ Suggested order. Ask Ryan before starting something large.
 13. **Radio stage 2:** transmitting, position reports and radio silence. See the
     [later stages](docs/radio.md#later-stages).
 
-The split of this handoff by folder has two more stages, agreed with Ryan: checks in place of the
-rules that say to change two files together, and `main.gd` split along its seams.
+The split of this handoff by folder has one more stage, agreed with Ryan: `main.gd` split along
+its seams.
 
 Open decision for Ryan: whether to buy a better aircraft model. Two were shortlisted on
 CGTrader: [a detailed exterior](https://www.cgtrader.com/3d-models/aircraft/historic-aircraft/boeing-b-17-flying-fortress-ww2)
@@ -149,6 +149,8 @@ co-op checks, the landing in the storm and the lag test too: `python tools/check
   origin moves separately.
 - **Snapshots must stay under about 1,400 bytes**, or packets get split. With five fighters one
   is about 650.
+- **Where two files keep a copy of the same numbers,** `tools/pairs_check.gd` compares them. Add
+  each new pair to it rather than a rule to remember.
 
 ## Ground rules
 

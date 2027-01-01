@@ -11,7 +11,8 @@ float clearance(vec3 p) {
 	return textureLod(banks, p.xzy / vec3(25600.0, 25600.0, 3200.0), 0.0).r * 2040.0 - 1024.0;
 }
 
-// Same two byte values (124, 145) as Cumulus.density(). Fine noise changes
+// Same two byte values (124, 145) as Cumulus.density(), which tools/pairs_check.gd compares,
+// with the fade at the front's edge. Fine noise changes
 // the light, never whether the crew can see a target near the edge.
 float bank_density(float raw, vec2 from_eye) {
 	return smoothstep(-32.0, 136.0, raw) * (1.0 - smoothstep(-1500.0, 200.0, storm_behind(from_eye)));

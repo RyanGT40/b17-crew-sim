@@ -133,7 +133,7 @@ Playable prototype. The host/client game has only been tested on one PC, with si
 - **Sable's hangars are closed and empty, and nothing on the field moves.** No dispersal pans, bomb
   store or technical site, and the grass doesn't get wet or muddy in the rain
 - No packaged build or GitHub release
-- No CI. Twenty-four scripted checks and the cloud, sea, Sable and finish routes report a pass or
+- No CI. Twenty-five scripted checks and the cloud, sea, Sable and finish routes report a pass or
   failure, and `tools/check.py` runs them and says which passed. Someone has to look at the tour
   pictures
 - **Apart from the markings, the outside is still the original sheet,** at about 40 pixels a metre.

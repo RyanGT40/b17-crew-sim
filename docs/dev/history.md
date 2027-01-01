@@ -57,3 +57,6 @@
     `tools/` and `tools/blender/`, and the status, history, sources and test history in `docs/dev/`
 24. A check runner, `tools/check.py`, in place of the list of commands: groups, verdicts, time
     limits, the checks a change calls for, and a fresh copy to check
+25. `tools/pairs_check.gd`, which compares the numbers and names that two files each keep a copy
+    of: the airfield, the cumulus, the storm's cloud base, Sable's shading, the cockpit switches,
+    the hatch gun's mount, the bulkheads, the station count, the global uniforms and the walking eye

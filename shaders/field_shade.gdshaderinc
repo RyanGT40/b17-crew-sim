@@ -2,7 +2,8 @@
 // a bank of cumulus the sun is cut off, worked out from the same tile as the ground's shadows and
 // tinted the same way. Deeper under the storm than the eye they are darker, and beyond what the
 // engine's fog takes away, the rain hides them as it hides the ground. Per vertex is enough: a
-// shadow's edge is hundreds of metres across, and so is the veil's.
+// shadow's edge is hundreds of metres across, and so is the veil's. tools/pairs_check.gd compares
+// the sums with the sea's.
 #include "res://shaders/storm.gdshaderinc"
 #include "res://shaders/banks.gdshaderinc"
 

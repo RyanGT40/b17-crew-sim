@@ -46,7 +46,8 @@ const HANGAR_APRON := Vector2(20.0, 17.0) # half the paving in front of each, ou
 const DRAIN := 1.8288                    # 6 ft
 const PIT_EVERY := 30.48                 # 100 ft
 ## Tracks worn across the grass by vehicles going to and fro, from and to, in metres along the
-## runway and across it. airfield.gdshaderinc draws the same ones.
+## runway and across it. airfield.gdshaderinc draws the same ones, and tools/pairs_check.gd
+## compares the two.
 const TRACKS := [
 	[Vector2(252, 372), Vector2(224, 322)],    # the huts to the apron
 	[Vector2(64, 362), Vector2(214, 376)],     # the hangars to the huts, behind the tower

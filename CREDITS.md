@@ -31,17 +31,22 @@ Changes: `models/b17/b17_parts.gltf` is a modified copy, made by
 
 At load time the game also splits the propellers and the chin and top turret housings into
 moving parts, and draws the skin with its own shader, which adds metal, panel seams and rivets
-to the original colours and markings, corrects the olive paint, and redraws the edge of the
-anti-glare panel on the nose. The original files are in `models/b17/` (`scene.gltf`,
-`scene.bin`, `textures/`), unchanged, with the author's `license.txt`.
+to the original colours, corrects the olive paint, redraws the edge of the anti-glare panel on the
+nose, and draws the markings, soot and oil. For that it reads `models/textures/exterior.png`, a
+modified copy of the original sheet (`textures/DefaultWhite_texture.png_baseColor.png`) made by
+`tools/blender/textures.py`: the national insignia, the codes, the fin's markings and the wing's
+triangle are painted out of it, each filled from the paint or metal round it. The markings are
+redrawn from `models/textures/markings.png`, which the same script draws from the sizes in
+`scripts/markings.gd`. The original files are in `models/b17/` (`scene.gltf`, `scene.bin`,
+`textures/`), unchanged, with the author's `license.txt`.
 
 ## Guns, cabin and added textures
 
 `models/guns/`, `models/interior/` and `models/textures/` are made for this project by the
-scripts in `tools/blender/`. The models contain no third-party parts. The lettering is drawn stroke
-by stroke in code, without fonts. Published drawings, manuals and photographs were used as reference
-for sizes, layout and wording; [AGENTS.md](AGENTS.md) and [the interior guide](docs/interior.md)
-list them.
+scripts in `tools/blender/`, apart from `exterior.png` above. The models contain no third-party
+parts. The lettering is drawn stroke by stroke in code, without fonts. Published drawings, manuals
+and photographs were used as reference for sizes, layout and wording; [AGENTS.md](AGENTS.md),
+[the interior guide](docs/interior.md) and [the guide to the finish](docs/finish.md) list them.
 
 Most of the textures are generated from noise and simple shapes. The grain of some surfaces comes
 from photographs of real materials, all released under

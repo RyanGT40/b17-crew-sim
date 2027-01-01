@@ -13,6 +13,7 @@ const AIRFRAME = preload("res://shaders/airframe.gdshader")
 const GLASS = preload("res://shaders/glass.gdshader")
 const PROPELLER = preload("res://shaders/propeller.gdshader")
 const INSTRUMENTS = preload("res://shaders/instruments.gdshader")
+const Markings = preload("res://scripts/markings.gd")
 const TEX := "res://models/textures/"
 
 
@@ -77,6 +78,8 @@ static func _swap(m: BaseMaterial3D) -> Material:
 
 static func _skin(out: ShaderMaterial, sheet: Texture2D, hull: bool) -> void:
 	out.shader = AIRFRAME
+	if sheet and sheet.resource_path.get_file() == "DefaultWhite_texture.png_baseColor.png":
+		sheet = load(TEX + "exterior.png")     # the same sheet with its markings painted out
 	if sheet:
 		out.set_shader_parameter("sheet", sheet)
 	out.set_shader_parameter("plain", 0.0 if sheet else 1.0)
@@ -84,6 +87,7 @@ static func _skin(out: ShaderMaterial, sheet: Texture2D, hull: bool) -> void:
 	out.set_shader_parameter("tone", load(TEX + "panel.jpg"))
 	out.set_shader_parameter("relief", load(TEX + "panel_n.png"))
 	out.set_shader_parameter("gloss", load(TEX + "panel_r.jpg"))
+	Markings.apply(out)
 
 
 ## The skin for a part that isn't in the hull's own axes: turret housings, propeller blades,
@@ -99,8 +103,10 @@ static func loose(m: Material, kind := "metal") -> Material:
 		for p in ["sheet", "tone", "relief", "gloss", "plain"]:
 			out.set_shader_parameter(p, m.get_shader_parameter(p))
 		out.set_shader_parameter("hull", false)
+		out.set_shader_parameter("loose", true)
 		out.set_shader_parameter("detail", 1.0 if kind == "metal" else 0.0)
 		out.set_shader_parameter("cloth", 1.0 if kind == "cloth" else 0.0)
+		Markings.apply(out)
 		m.set_meta(kind, out)
 	return m.get_meta(kind)
 

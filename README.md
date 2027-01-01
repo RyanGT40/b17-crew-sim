@@ -131,6 +131,12 @@ see [Testing](#testing).
   size, in black corrugated iron, with six-leaf doors on outriggers as photographs show them. The
   grass is worn where people and vehicles step off the paving, and the runway drains into catch pits
   along its edges.
+- **Markings from the group's own records.** [The bomber](docs/finish.md) is 42-97385, *Shady Lady*
+  of the 398th Bomb Group, as she flew in August 1944: star and bars, 3O-X on the fuselage, the
+  Triangle W and her serial on a red tail. The markings are drawn from distance fields laid flat on
+  the skin, so their edges stay sharp up close, in paints converted from the Munsell notations of the
+  1943 paint standard. Soot trails back from each turbo under the wing, and oil from each engine
+  over it.
 - **Labels that can't disagree with the buttons.** One table says what every control does at every
   seat. The gamepad, the prompts, the labelled picture of the controller and the list of actions all
   read it. Prompts change between keys and the names printed on your own gamepad.
@@ -274,6 +280,13 @@ godot --path . --resolution 1280x720 --disable-vsync -s res://tools/sea_route.gd
 # Start cold on Sable's apron, taxi past the hangars, then land in clear air and in the storm's rain,
 # timing the GPU. Needs a display.
 godot --path . --resolution 1280x720 --disable-vsync --fixed-fps 60 -s res://tools/sable_route.gd
+
+# Every marking where the 398th's records put it, its edge at 3 m, the soot and oil, and the gauges
+# in a turn in sun and in shade. Needs a display.
+godot --path . --resolution 1280x720 --disable-vsync -s res://tools/finish_check.gd
+
+# Fly a turn out of a bank's shadow into the sun, timing the GPU. Needs a display.
+godot --path . --resolution 1280x720 --disable-vsync --fixed-fps 60 -s res://tools/finish_route.gd
 
 # Fly the whole storm mission, from the orders to the report. Omit --headless for pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/mission_check.gd
@@ -453,6 +466,28 @@ Taxiing past the hangars in `sable_route.gd`, half the frames took no longer tha
 and 23.2. Landing, in clear air and in rain, the medians rose by about 0.2 ms, and the 95th
 percentiles were 0.1 to 0.2 ms lower. Those were single runs.
 
+### What the finish costs
+
+[The finish](docs/finish.md) was timed the same way on Low and High, against the build before it
+(`45f2b99`), two runs of each alternating. On Low the two runs of each view differed by up to
+0.2 ms, and on High by up to 0.3.
+
+| View | Low before | Low after | High before | High after |
+|---|---:|---:|---:|---:|
+| Chase | 14.9 | 14.9 | 22.1 | 22.2 |
+| Cockpit | 16.4 | 16.4 | 24.6 | 24.7 |
+| Inside the aircraft, three places | 13.5 to 14.3 | 13.5 to 14.3 | 20.9 to 22.7 | 20.9 to 22.8 |
+| Cockpit, fine weather, three places | 13.3 to 13.6 | 13.3 to 13.6 | 19.6 to 20.2 | 19.6 to 20.2 |
+| Cockpit, the front ahead | 15.0 | 15.0 | 21.9 | 21.8 |
+| Cockpit, inside the storm | 16.7 | 16.7 | 24.3 | 24.4 |
+| Cockpit, storm approach | 16.5 | 16.6 | 23.8 | 24.0 |
+
+On Low no view changed by more than 0.1 ms. On High most took up to 0.1 ms more, and the cockpit on
+the storm approach 0.2 ms more: both of its runs were slower than both runs of the build before.
+Flying the turn under the banks in `finish_route.gd`, half the frames took no longer than 20.4 ms on
+Low and 95% no longer than 21.8, against 20.3 and 21.8 before. On High they took 28.6 and 30.4, as
+before. Those were single runs.
+
 ## Code
 
 | File | What it does |
@@ -468,7 +503,7 @@ percentiles were 0.1 to 0.2 ms lower. Those were single runs.
 | `scripts/sticks.gd`, `scripts/glyphs.gd`, `scripts/guide.gd` | Joysticks and gamepads; key and button labels; controller picture and list of actions |
 | `scripts/b17_model.gd` | Loads the B-17, separates its moving parts, guns and chutes, hit volumes |
 | `scripts/items.gd` | The loose things in the cabin: what each is for, and which one a player is looking at |
-| `scripts/finish.gd` | Gives the aircraft its shaders |
+| `scripts/finish.gd`, `scripts/markings.gd` | Gives the aircraft its shaders; where each marking goes, its size and its paints |
 | `scripts/crew.gd` | Walking inside the aircraft |
 | `scripts/cockpit.gd` | Clicking and dragging the pilot's controls |
 | `scripts/norden.gd` | The bombsight: marking, steering and release |
@@ -479,8 +514,8 @@ percentiles were 0.1 to 0.2 ms lower. Those were single runs.
 | `scripts/radio_desk.gd`, `scripts/radio_face.gd` | Receiver controls, listening schedule and log, including the set and paper in the cabin |
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
-| `shaders/` | Bare-metal skin, cabin daylight, glass, propellers, sea and coast, islands, the airfield's ground and corrugated iron, cumulus, storm, rain, smoke, lamps and tracers |
-| `tools/` | Walk, cabin item, flight, airfield, storm, cloud, sea, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, flight tests past the islands and at Sable, model viewer, gun and propeller probe, gear and control-surface check. `clouds.py` builds the cloud tile |
+| `shaders/` | Bare-metal skin with its markings, soot and oil, cabin daylight, glass, propellers, sea and coast, islands, the airfield's ground and corrugated iron, cumulus, storm, rain, smoke, lamps and tracers |
+| `tools/` | Walk, cabin item, flight, airfield, storm, cloud, sea, finish, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, flight tests past the islands, at Sable and through a bank's shadow, model viewer, gun and propeller probe, gear and control-surface check. `clouds.py` builds the cloud tile |
 | `tools/blender/` | Builds the aircraft from the original model, and its guns, cabin and textures |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
@@ -490,12 +525,14 @@ percentiles were 0.1 to 0.2 ms lower. Those were single runs.
 ## Known limits and next steps
 
 - On the integrated GPU tested here, only the Low setting keeps the median time of
-  [the fixed views](#what-sable-costs) under the 16.7 ms that 60 frames a second allows, all but
-  the one inside the storm, which is right at it, and none does in motion through cloud.
+  [the fixed views](#what-the-finish-costs) under the 16.7 ms that 60 frames a second allows, all but
+  the one inside the storm, which is right at it, and none does in motion through cloud, or in a
+  turn under it.
 - The [cumulus](docs/sky.md#not-there-yet) is smooth and dry: no bumps, rain or icing in a bank.
 - [The sea](docs/sea.md#not-there-yet) has no swell, and its waves don't rise and fall or move
   anything.
-- The markings on the outside are low resolution.
+- The markings are sharp, but the rest of the outside is still the original model's sheet, at about
+  40 pixels a metre, and it shows [no wear](docs/finish.md#not-there-yet).
 - The cabin's loose equipment can't be picked up yet, and the bomb bay is
   [shorter than a real one](docs/interior.md#what-isnt-right).
 - Internet play needs port forwarding. A relay or Steam networking would remove that.

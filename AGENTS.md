@@ -62,6 +62,12 @@ Working:
   them. The grass is worn along the paving, tracks cross it, and the runway drains into catch pits
   along both edges. The buildings, vehicles and trees take cloud shadows, the storm's darkness and
   the rain's veil as the ground does
+- [The aircraft's finish](docs/finish.md) (`markings.gd`, `airframe.gdshader`): the markings of
+  42-97385 as the 398th's own records place them, in paints from the Munsell notations of ANA
+  Bulletin 157. They are drawn from distance fields (`models/textures/markings.png`) laid flat on the
+  skin, over the original sheet with its own markings painted out (`exterior.png`), so the edges stay
+  sharp up close. The 1st Combat Wing's red covers the fin, rudder, tailplanes, elevators and wing
+  tips. Soot trails back from each turbo under the wing, and oil from each engine over it
 - Airfield lights for bad weather (`field.gd`, `lamps.gd`), laid out from a wartime RAF note
 - A label for every control (`seats.gd`). Prompts show keys, or the buttons of the gamepad in use.
   There is a labelled picture of the gamepad, and a list of the actions at each seat
@@ -128,7 +134,9 @@ Not done, or weak:
   The sea added up to 0.45 ms on Low and 1.8 on High, the most inside the storm, where Low takes
   about 16.7 ms. Sable added up to 0.3 ms on Low and 0.4 on High to the views that look at it. Two
   views that show only a corner of the taxiway took 0.2 to 0.3 ms less, about half of it because the
-  lawn is now worked out only where there is lawn. Medium took 18 to 22 before the sea. Flying
+  lawn is now worked out only where there is lawn. The finish changed no view by more than 0.1 ms
+  on Low, and added up to 0.2 ms on High. In a turn under the banks, half the frames took no longer
+  than 20.4 ms on Low and 28.6 on High. Medium took 18 to 22 before the sea. Flying
   through a bank, 95% of frames took up to 21 ms on Low, 31 on High and 37 on Ultra before the sea,
   so no setting holds 60 frames a second in cloud and Ultra doesn't hold 30. A Radeon RX 9070 XT
   needed 1.6 to 2.1 ms at 2560x1440 in the fixed views before the sea, and up to 4 in cloud. The
@@ -141,9 +149,12 @@ Not done, or weak:
 - **Sable's hangars are closed and empty, and nothing on the field moves.** No dispersal pans, bomb
   store or technical site, and the grass doesn't get wet or muddy in the rain
 - No packaged build or GitHub release
-- No CI. Twenty-three scripted checks and the cloud, sea and Sable routes report a pass or failure.
-  Someone has to look at the tour pictures
-- The outer markings are low resolution: they are the original model's own sheet
+- No CI. Twenty-four scripted checks and the cloud, sea, Sable and finish routes report a pass or
+  failure. Someone has to look at the tour pictures
+- **Apart from the markings, the outside is still the original sheet,** at about 40 pixels a metre.
+  No wear and no de-icer boots: no photograph found shows either on 42-97385
+- **The gauges are drawn unlit** (`instruments.gdshader` is `unshaded`), so they read the same in
+  sun, shade and storm. Lighting them needs panel lamps first
 - No crew figures at unmanned stations
 - No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle
 - Internet play needs UDP port 24829 forwarded
@@ -200,6 +211,10 @@ Not done, or weak:
     standard, which moved the wind sock and the fire tender out of the way, T2 hangars with their
     doors at the ends, apron equipment, worn ground, tracks and drains, and a flight test that taxis
     past the hangars and lands in clear air and in rain
+22. The aircraft's finish, the fourth part of the graphics plan: 42-97385's markings redrawn from
+    the 398th's records apart from the metal, the 1st Combat Wing's red on the whole tail, soot and
+    oil from wartime photographs, and a flight test that turns out of a bank's shadow into the sun
+    with the gauges measured
 
 ## Next steps
 
@@ -210,10 +225,11 @@ Suggested order. Ask Ryan before starting something large.
    static. Can a player find the runway, and the dinghy's dye, by eye? Can a navigator tell Gate
    Island and Fish Hook apart through the port window? Is the radio operator busy for long enough?
    Does a bank read as cloud at speed, and is the aircraft easy to fly on the gauges inside it?
-2. **The rest of the graphics plan.** After the sky, the sea and Sable it goes on to the aircraft's
-   finish (markings drawn apart from the metal, exhaust stains and wear from photographs), and the
-   crew in period flying gear. Give each a flight test the crew can fly, as `cloud_route.gd`,
-   `sea_route.gd` and `sable_route.gd` do, and time it in motion on integrated graphics
+2. **The rest of the graphics plan.** After the sky, the sea, Sable and the aircraft's finish it
+   goes on to the crew in period flying gear. Give it a flight test the crew can fly, as
+   `cloud_route.gd`, `sea_route.gd`, `sable_route.gd` and `finish_route.gd` do, and time it in
+   motion on integrated graphics. Wear on the skin and de-icer boots wait for photographs of this
+   aircraft that show them
 3. **Navigation stage 2:** a drift meter, a wind triangle and magnetic variation. The wind is there
    (`weather.gd`). Test that a crosswind carries the bomber off course and the navigator can use
    observations to improve the next leg. [Later stages](docs/navigator.md#later-stages) cover
@@ -333,6 +349,17 @@ godot --headless --path . -s res://tools/field_check.gd
 # storm's rain. Times the GPU in motion and saves 15 pictures to _shots/sable_route/, or to a folder
 # given after --. Needs a display
 godot --path . --resolution 1280x720 --disable-vsync --fixed-fps 60 -s res://tools/sable_route.gd
+
+# Every marking where the 398th's records put it, drawn by what paints it: the insignia, the codes,
+# the fin's triangle, serial and letter, and the red. Then an edge at 3 m, the soot and oil against
+# the same skin without them, and the gauges in a turn in sun and in shade. Needs a display.
+# -- --shots saves pictures to _shots/finish/, or to a folder given after it
+godot --path . --resolution 1280x720 --disable-vsync -s res://tools/finish_check.gd
+
+# A 30 degree turn out of a bank's shadow into the sun with a simulated joystick: the gauges and the
+# cabin's light in both, pictures round the aircraft, and the GPU timed in motion. Saves 8 pictures
+# to _shots/finish_route/, or to a folder given after --. Needs a display
+godot --path . --resolution 1280x720 --disable-vsync --fixed-fps 60 -s res://tools/finish_route.gd
 
 # The whole storm mission alone, from the orders to the report. Omit --headless for pictures
 godot --headless --path . --fixed-fps 60 -s res://tools/mission_check.gd
@@ -482,6 +509,11 @@ item has to be seen and reached from the way through. Add new equipment to `prop
   from the air of RAF Barkston Heath and RAF Honington in 1944 for the worn ground.
   [Its guide](docs/sable.md#whats-real-and-what-isnt) lists each source and the estimates: no source
   gave the drain's width or how far apart its catch pits were.
+- **The finish:** the 398th Bomb Group Memorial Association's page on 42-97385 and its account of
+  the group's markings, Mikesh's *Bars for the Star* for the insignia, ANA Bulletin 157's Munsell
+  notations for the paints, and modellers' notes from wartime photographs for the soot and oil.
+  [Its guide](docs/finish.md#whats-real-and-what-isnt) lists each source and the estimates: the
+  lettering's shapes, and how dark and long the stains are.
 - **Astrodome:** Hangar Thirteen for which blocks had one. Its place and size come from the
   three-view drawing mentioned below, which is only good to a few percent, and its shape from
   photographs.
@@ -533,6 +565,8 @@ are visual. Four of the README's pictures are its stops `11_side`, `02_cockpit`,
 `sea-shore.png` and `sea-dye.png` are `shore_windward` and `dye_above` from `sea_check.gd`. The Sable
 guide's `sable-taxi.png` and `sable-approach.png` are `04_taxi_chase` and `06_clear_half` from
 `sable_route.gd`, and its `sable-doors.png` is `ground_doors` from `ground_view_check.gd -- --shots`.
+The finish guide's `finish-tail.png` and `finish-under.png` are `red_tail_left` and `under_wing` from
+`finish_check.gd -- --shots`.
 
 After touching `net.gd`, `combat.gd`, `bomber.gd`, `weather.gd` or the stations, run all five
 co-op checks, the landing in the storm and the lag test too. Tours skip screenshots headless.
@@ -560,6 +594,7 @@ Lag test results on the B-17 so far:
 - With the sky, one run: 24 kills with 120 hits from 298 shots (40%)
 - With the sea, one run: 29 kills with 145 hits from 361 shots (40%)
 - With Sable, two runs: 28 kills with 140 hits from 327 shots (43%), and 22 with 111 from 281 (40%)
+- With the finish, one run: 25 kills with 126 hits from 315 shots (40%)
 
 Single runs vary a lot, so compare several, and compare hit rates (37 to 46% in all of these with
 lag compensation on, 6% without) before kills.
@@ -731,6 +766,23 @@ and its `AudioStreamGeneratorPlayback`. No effect on play observed so far.
   separate and stay behind. `REACH` is read by the interior's builder too.
 - **`cut()` in `airframe.py` stops the build if any skin is left across an opening.** Long thin
   triangles used to slip through and leave spikes in the turret wells.
+- **The markings are described once, in `markings.gd`.** `markings()` in `textures.py` reads
+  `DESIGNS` and `SHAPES` out of it as plain literals to paint `markings.png`, and `Markings.apply()`
+  hands `PLACES` and `PAINTS` to every airframe material. After changing a shape or a design's place
+  in the atlas, repaint `markings.png`. `finish_check.gd` reads the same tables.
+- **`exterior.png` is the original sheet with its markings painted out,** region by region, in
+  `exterior()` in `textures.py`. `finish.gd` uses it wherever the model asks for
+  `DefaultWhite_texture.png_baseColor.png`, which stays untouched. Its import compresses it as the
+  original's does, and `markings.png` is kept lossless, since its values are distances.
+- **Control surfaces and other loose parts find their place on the airframe through
+  `cabin_from_world`** (`loose` in `airframe.gdshader`), so that the red, the markings and the stains
+  follow them. A script that moves the bomber and draws at once has to set `cabin_from_world` from
+  the bomber's own transform, as `shot()` in `finish_check.gd` does: the interpolated one lags a
+  teleport until the next tick, and parts placed through it are painted as if they were somewhere
+  else. The ailerons came out red.
+- **`show_paint` in `airframe.gdshader` draws what paints each pixel, unlit.** `finish_check.gd`
+  reads the markings from that rather than from lit colours, because in daylight black paint mirrors
+  the sky and looks as blue as Insignia Blue.
 - **Materials are swapped by name.** `finish.gd` replaces the imported materials with the shaders
   in `shaders/`. The tables in `cabin.gdshaderinc` (hull cross-sections, windows, compartments)
   are measured from this hull, so another one needs new ones.

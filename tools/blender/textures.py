@@ -1027,7 +1027,230 @@ def instruments():
     save("instruments", sheet.col, jpg=False)
 
 
-ALL = {f.__name__: f for f in (skin, strut, panel, ply, fabric, mat, paint, crinkle, canvas, vinyl, rubber, metal, deck, gun, jacket, equip, stores, marks, glass, instruments)}
+def _gd_const(path, name):
+    """A constant dictionary out of a GDScript file, written as plain literals."""
+    import ast
+    import re
+    src = open(path, encoding="utf-8").read()
+    start = src.index(f"const {name} := ") + len(f"const {name} := ")
+    depth, end = 0, start
+    for i, ch in enumerate(src[start:], start):
+        depth += ch in "{["
+        depth -= ch in "}]"
+        if depth == 0:
+            end = i + 1
+            break
+    body = re.sub(r"#[^\n]*", "", src[start:end])
+    return ast.literal_eval(body)
+
+
+def _sd_box(px, py, cx, cy, hx, hy):
+    dx = np.abs(px - cx) - hx
+    dy = np.abs(py - cy) - hy
+    return np.hypot(np.maximum(dx, 0), np.maximum(dy, 0)) + np.minimum(np.maximum(dx, dy), 0)
+
+
+def _sd_rbox(px, py, x0, x1, y0, y1, r):
+    return _sd_box(px, py, (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2 - r, (y1 - y0) / 2 - r) - r
+
+
+def _sd_polygon(px, py, pts):
+    """Exact signed distance to a polygon (negative inside)."""
+    v = np.asarray(pts, np.float64)
+    d = (px - v[0, 0]) ** 2 + (py - v[0, 1]) ** 2
+    s = np.ones_like(px)
+    j = len(v) - 1
+    for i in range(len(v)):
+        ex, ey = v[j, 0] - v[i, 0], v[j, 1] - v[i, 1]
+        wx, wy = px - v[i, 0], py - v[i, 1]
+        t = np.clip((wx * ex + wy * ey) / (ex * ex + ey * ey), 0.0, 1.0)
+        d = np.minimum(d, (wx - ex * t) ** 2 + (wy - ey * t) ** 2)
+        c1 = py >= v[i, 1]
+        c2 = py < v[j, 1]
+        c3 = ex * wy > ey * wx
+        flip = (c1 & c2 & c3) | (~c1 & ~c2 & ~c3)
+        s = np.where(flip, -s, s)
+        j = i
+    return s * np.sqrt(d)
+
+
+def _sd_stroke(px, py, a, b, w):
+    """A straight stroke of width w from a to b, its ends cut square to it."""
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    n = math.hypot(dx, dy)
+    ux, uy = dx / n, dy / n
+    lx = (px - ax) * ux + (py - ay) * uy - n / 2
+    ly = -(px - ax) * uy + (py - ay) * ux
+    return _sd_box(lx, ly, 0.0, 0.0, n / 2, w / 2)
+
+
+def _glyph(ch, px, py, x0, x1, y0, y1, s):
+    """Block capitals and numerals of constant stroke s in the box x0..x1, y0..y1: bars and
+    strokes, with the outer corners of the round ones eased. An estimate of the style: the
+    398th's account of its markings says their order, size and letter shape were not standard."""
+    xm, ym = (x0 + x1) / 2, (y0 + y1) / 2
+    w = x1 - x0
+
+    def bar(xa, xb, ya, yb):
+        return _sd_box(px, py, (xa + xb) / 2, (ya + yb) / 2, (xb - xa) / 2, (yb - ya) / 2)
+
+    top, bottom, middle = bar(x0, x1, y1 - s, y1), bar(x0, x1, y0, y0 + s), bar(x0, x1, ym - s / 2, ym + s / 2)
+    left, right = bar(x0, x0 + s, y0, y1), bar(x1 - s, x1, y0, y1)
+    upper_left, lower_left = bar(x0, x0 + s, ym, y1), bar(x0, x0 + s, y0, ym)
+    upper_right, lower_right = bar(x1 - s, x1, ym, y1), bar(x1 - s, x1, y0, ym)
+    box = bar(x0, x1, y0, y1)
+    ease = _sd_rbox(px, py, x0, x1, y0, y1, 0.3 * w)
+    if ch == "O":
+        inner = _sd_rbox(px, py, x0 + s, x1 - s, y0 + s, y1 - s, max(0.3 * w - s, 0.02 * w))
+        return np.maximum(ease, -inner)
+    if ch == "-":
+        return bar(x0, x1, ym - s / 2, ym + s / 2)
+    if ch == "X":
+        a = _sd_stroke(px, py, (x0 + 0.5 * s, y1), (x1 - 0.5 * s, y0), s * 1.1)
+        b = _sd_stroke(px, py, (x1 - 0.5 * s, y1), (x0 + 0.5 * s, y0), s * 1.1)
+        return np.maximum(np.minimum(a, b), box)
+    if ch == "W":
+        t, u = y1, y0
+        k = 0.5 * s / 0.95                      # keep the outer strokes inside the box
+        pts = [(x0 + k, t), (xm - 0.25 * w, u), (xm, y0 + 0.68 * (y1 - y0)), (xm + 0.25 * w, u), (x1 - k, t)]
+        d = np.minimum.reduce([_sd_stroke(px, py, pts[i], pts[i + 1], s) for i in range(4)])
+        return np.maximum(d, box)
+    if ch == "7":
+        d = np.minimum(top, _sd_stroke(px, py, (x1 - 0.5 * s, y1 - s), (x0 + 0.35 * w, y0), s * 1.1))
+        return np.maximum(d, box)
+    parts = {
+        "2": [top, upper_right, middle, lower_left, bottom],
+        "3": [top, right, bar(x0 + 0.3 * w, x1, ym - s / 2, ym + s / 2), bottom],
+        "5": [top, upper_left, middle, lower_right, bottom],
+        "8": [top, middle, bottom, left, right],
+        "9": [top, upper_left, middle, right, bottom],
+    }[ch]
+    return np.maximum(np.minimum.reduce(parts), ease)
+
+
+def _text(px, py, s, boxes, y0, y1, stroke):
+    return np.minimum.reduce([_glyph(ch, px, py, b[0], b[1], y0, y1, stroke) for ch, b in zip(s, boxes)])
+
+
+def markings():
+    """The aircraft's markings as distance fields, one paint to a channel, for
+    airframe.gdshader. Designs, their places in the sheet and their sizes come from
+    scripts/markings.gd; 0.5 is the paint's edge and SPREAD texels either side are kept."""
+    gd = os.path.join(OUT, "..", "..", "scripts", "markings.gd")
+    designs = _gd_const(gd, "DESIGNS")
+    shapes = _gd_const(gd, "SHAPES")
+    SPREAD = 8.0
+    sheet = np.zeros((512, 1024, 3), np.float32)
+    for name, d in designs.items():
+        x, y, w, h = d["rect"]
+        k = d["scale"]
+        px, py = np.meshgrid((np.arange(w) + 0.5 - w / 2) / k, (h / 2 - (np.arange(h) + 0.5)) / k)
+        S = shapes[name]
+        if name == "insignia":
+            # the star's points touch the circle; its side points' top edges are at sin 18 deg
+            star = []
+            for i in range(10):
+                a = math.radians(90 + 36 * i)
+                r = 1.0 if i % 2 == 0 else math.sin(math.radians(18)) / math.sin(math.radians(126))
+                star.append((r * math.cos(a), r * math.sin(a)))
+            tip = math.cos(math.radians(18))
+            top = math.sin(math.radians(18))
+            bars = np.minimum(_sd_box(px, py, tip + S["bar"] / 2 - 0.25, top - S["depth"] / 2, S["bar"] / 2 + 0.25, S["depth"] / 2),
+                              _sd_box(px, py, -tip - S["bar"] / 2 + 0.25, top - S["depth"] / 2, S["bar"] / 2 + 0.25, S["depth"] / 2))
+            disc = np.hypot(px, py) - S["radius"]
+            field_ = [np.minimum(disc, bars) - S["border"], np.minimum(_sd_polygon(px, py, star), np.maximum(bars, -disc)), np.full_like(px, 1.0)]
+        elif name == "fin":
+            t = S["triangle"]
+            hw = t["width"] / 2
+            tri = _sd_polygon(px, py, [(t["x"] - hw, t["base"]), (t["x"] + hw, t["base"]), (t["x"], t["base"] + hw * math.sqrt(3))])
+            wv = S["w"]
+            w_ = _glyph("W", px, py, wv["x"] - wv["width"] / 2, wv["x"] + wv["width"] / 2, wv["y"] - wv["height"] / 2, wv["y"] + wv["height"] / 2, wv["stroke"])
+            yellow = []
+            for part in ("serial", "letter"):
+                q = S[part]
+                n = len(q["text"])
+                gap = 0.34 * q["height"] if n > 1 else 0.0
+                cw = (q["width"] - gap * (n - 1)) / n
+                boxes = [(q["x"] - q["width"] / 2 + i * (cw + gap), q["x"] - q["width"] / 2 + i * (cw + gap) + cw) for i in range(n)]
+                yellow.append(_text(px, py, q["text"], boxes, q["y"] - q["height"] / 2, q["y"] + q["height"] / 2, q["stroke"]))
+            field_ = [tri, w_, np.minimum(*yellow)]
+        else:
+            field_ = [_text(px, py, S["text"], S["boxes"], S["y"] - S["height"] / 2, S["y"] + S["height"] / 2, S["stroke"]), np.full_like(px, 1.0), np.full_like(px, 1.0)]
+        for c in range(3):
+            sheet[y:y + h, x:x + w, c] = np.clip(0.5 - field_[c] * k / (2 * SPREAD), 0.0, 1.0)
+    save("markings", sheet, jpg=False)
+
+
+def exterior():
+    """The model's own sheet with its national insignia, codes, fin markings and wing triangle
+    painted out, so that markings() can draw them sharp. Each is filled in from the paint or
+    metal round it, a pixel's ring at a time, so a patch of fin fills red and a patch of wing
+    fills with metal. The sheet's red, olive and nose art stay; the regions are where the
+    sheet's own markings lie."""
+    src = os.path.join(OUT, "..", "b17", "textures", "DefaultWhite_texture.png_baseColor.png")
+    im = bpy.data.images.load(src)
+    im.colorspace_settings.name = "Non-Color"
+    w, h = im.size
+    a = np.array(im.pixels[:], np.float32).reshape(h, w, 4)[::-1, :, :3].copy()
+    bpy.data.images.remove(im)
+    c = a * 255.0
+    r, g, b = c[..., 0], c[..., 1], c[..., 2]
+    blue = (np.abs(r - 25) < 40) & (np.abs(g - 46) < 40) & (np.abs(b - 74) < 45) & (b > r + 18)
+    white = (c.min(2) > 200) & (b - r < 22)
+    black = c.max(2) < 60
+    yellow = (r > 150) & (g > 110) & (b < 100)
+    regions = {
+        # x0, y0, x1, y1 on the 1024 sheet, and what to take out there
+        "fuselage star, right side": ((335, 680, 420, 728), blue | white),
+        "fuselage star, left side": ((620, 800, 705, 845), blue | white),
+        "codes, right side": ((212, 686, 332, 728), black),
+        "codes, left side": ((732, 806, 825, 848), black),
+        "star on the left wing": ((85, 325, 180, 380), blue | white),
+        "star under the right wing": ((85, 515, 180, 570), blue | white),
+        "triangle on the right wing": ((765, 525, 835, 585), black | white),
+        "fin, one side": ((85, 742, 182, 885), black | white | yellow),
+        "fin, other side": ((855, 866, 952, 1008), black | white | yellow),
+    }
+    hole = np.zeros((h, w), bool)
+    for name, ((x0, y0, x1, y1), what) in regions.items():
+        m = np.zeros((h, w), bool)
+        m[y0:y1, x0:x1] = what[y0:y1, x0:x1]
+        for _ in range(2):                      # and the soft edge round each
+            m[1:, :] |= m[:-1, :]
+            m[:-1, :] |= m[1:, :]
+            m[:, 1:] |= m[:, :-1]
+            m[:, :-1] |= m[:, 1:]
+        box = np.zeros((h, w), bool)
+        box[max(y0 - 3, 0):y1 + 3, max(x0 - 3, 0):x1 + 3] = True
+        hole |= m & box
+        print(f"    {name}: {int((m & box).sum())} px")
+    known = ~hole
+    out = a.copy()
+    for _ in range(200):
+        if known.all():
+            break
+        s = np.zeros_like(out)
+        n = np.zeros((h, w), np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dx == 0 and dy == 0:
+                    continue
+                k = np.roll(np.roll(known, dy, 0), dx, 1)
+                s += np.roll(np.roll(out, dy, 0), dx, 1) * k[..., None]
+                n += k
+        ring = ~known & (n > 0)
+        out[ring] = s[ring] / n[ring][:, None]
+        known = known | ring
+    # Filling a ring at a time leaves streaks along the diagonals. Relaxing the filled pixels
+    # towards the mean of their four neighbours, with the rest held, smooths them out.
+    for _ in range(300):
+        mean = (np.roll(out, 1, 0) + np.roll(out, -1, 0) + np.roll(out, 1, 1) + np.roll(out, -1, 1)) * 0.25
+        out[hole] = mean[hole]
+    save("exterior", out, jpg=False)
+
+
+ALL = {f.__name__: f for f in (skin, strut, panel, ply, fabric, mat, paint, crinkle, canvas, vinyl, rubber, metal, deck, gun, jacket, equip, stores, marks, glass, instruments, markings, exterior)}
 atlas_file = os.path.join(OUT, "atlas.json")
 if os.path.exists(atlas_file):
     ATLAS.update(json.load(open(atlas_file)))

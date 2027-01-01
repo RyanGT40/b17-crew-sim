@@ -54,12 +54,12 @@ one side changes alone. The scripts' notes are in [scripts/AGENTS.md](../scripts
 - **The sea shader works out from the camera where each pixel meets the ground.** Positions
   interpolated over so large a sheet are up to half a metre out, and the runway shook. Marks on the
   ground are averaged over the pixel (`band()` and `marks()`), or they shimmer.
-- **The sea shows the flight's surface wind.** `_sea()` in `main.gd` sets the global `sea_wind` from
+- **The sea shows the flight's surface wind.** `_sea()` in `views.gd` sets the global `sea_wind` from
   `weather.calm`, or the front's `ahead` and `astern`, so every machine draws the same sea. It also
   sets `wave_offset`, where the floating origin lies in each wind's frame, wrapped to `WAVE_WRAP`
   (2 km). Every wave and foam pattern in `ocean.gdshader` has to divide 2 km, or the sea jumps when
   the offset wraps.
-- **The whitecaps' texture is equalised** (`_foam()` in `main.gd`): its values are spread evenly, so
+- **The whitecaps' texture is equalised** (`_foam()` in `views.gd`): its values are spread evenly, so
   foam drawn above 1 − W covers W of the sea, and `whitecap_cover()` uses Monahan and
   O'Muircheartaigh's figure as it stands. Blurring it loses the small caps first: reading them less
   sharply cut the cover in a 16 mph wind by a quarter. Sharp reads stride across the texture and
@@ -92,7 +92,7 @@ one side changes alone. The scripts' notes are in [scripts/AGENTS.md](../scripts
 
 ## The aircraft and cabin
 
-- **The cabin shader needs `cabin_from_world`** set every frame; `main.gd` does it in `_camera()`.
+- **The cabin shader needs `cabin_from_world`** set every frame; `views.gd` does it in `camera()`.
   Without it, light inside the hull is wrong as soon as the aircraft moves.
 - **The engine applies `NORMAL_MAP` after `fragment()`,** so `cabin.gdshaderinc` works out the bumped
   normal itself before calling `daylight()`. Without that, rivets don't catch the light.

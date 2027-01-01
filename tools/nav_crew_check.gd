@@ -84,13 +84,14 @@ func host() -> void:
 	check(g.nav_time() >= g.nav.find_row(g.nav.order).get("at", 999), "no early turn")
 	check(await until(func(): return g.owners[7] == 0), "navigator leaves")
 	await sit(7)
-	check(g.nav.rows.size() == 3 and g.nav.roger, "relief inherits both legs and the fix, no edits from former navigator")
+	check(g.nav.rows.size() == 4 and g.nav.roger, "relief inherits both legs, the fix and the drift reading, no edits from former navigator")
+	check(g.nav.wind == Vector2i(292, 27) and g.nav.variation == -12, "and the wind and the compass setting: %s, %d" % [g.nav.wind, g.nav.variation])
 	g._key(KEY_SPACE)
 	check(await until(func(): return g.nav.hack > 0), "relief marks time")
 	start_guest("relief")
 	check(await until(func(): return g.avatars.size() >= 2 and g.avatars.values().any(func(a): return a.name == "relief"), 12.0), "fresh connection")
 	await create_timer(1.0).timeout
-	check(g.nav.rows.size() == 3 and g.owners[7] == g.net.me(), "desk remains exclusive")
+	check(g.nav.rows.size() == 4 and g.owners[7] == g.net.me(), "desk remains exclusive")
 	print("NAV CREW host time=%s, %d entries, snapshot=%d bytes" % [g.nav.clock(g.nav_time()), g.nav.rows.size(), var_to_bytes(g.net.snapshot()).size()])
 	g.net.restart()
 	for role in guests:
@@ -102,7 +103,7 @@ func host() -> void:
 		var notes := FileAccess.get_file_as_string("user://nav_%s.txt" % role)
 		print(notes.strip_edges())
 		check(OS.get_process_exit_code(pid) == 0 and notes.contains(role + " failures=0"), role + " report")
-	check(g.nav.rows.is_empty() and not g.nav.order and not g.nav.hack, "mission restart")
+	check(g.nav.rows.is_empty() and not g.nav.order and not g.nav.hack and not g.nav.wind.y and g.compass() == g.heading(), "mission restart")
 
 
 func navigator() -> void:
@@ -132,10 +133,26 @@ func navigator() -> void:
 	check(await until(func(): return g.heading() > 3 and g.heading() < 30, 20.0), "navigator sees pilot turning")
 	g.net.request_nav("fix", Vector2(-80, -900))
 	check(await until(func(): return g.nav.rows.size() == 3), "one observation")
+	# Two quick clicks of the knob: the second goes before the first has come back.
+	g._key(KEY_BRACKETLEFT)
+	g._key(KEY_BRACKETLEFT)
+	check(await until(func(): return g.nav.variation == -12), "both clicks count")
+	g._key(KEY_G)
+	g.look(Vector2(100, 0))
+	g._key(KEY_SPACE)
+	check(await until(func(): return g.nav.rows.size() == 4 and g.nav.rows[3].get("drift") == 5), "a drift reading")
+	g._key(KEY_G)
+	g._key(KEY_W)
+	var pencil := InputEventMouseButton.new()
+	pencil.position = g.desk.computer.to_screen(Vector2(-25, -10))
+	pencil.button_index = MOUSE_BUTTON_LEFT
+	pencil.pressed = true
+	root.push_input(pencil, true)
+	check(await until(func(): return g.nav.wind == Vector2i(292, 27)), "the wind, from the pencil: %s" % g.nav.wind)
 	g._key(KEY_X)
 	g.net.request_nav("fix", Vector2(100, 300))
 	check(await until(func(): return g.nav.hack > 0), "watch handed over")
-	check(g.nav.rows.size() == 3, "released navigator cannot write")
+	check(g.nav.rows.size() == 4, "released navigator cannot write")
 
 
 func pilot() -> void:
@@ -156,11 +173,13 @@ func pilot() -> void:
 	check(await until(func(): return g.heading() > 4 and g.heading() < 15, 4.0), "rudder response")
 	turn.pressed = false
 	Input.parse_input_event(turn)
+	check(await until(func(): return g.nav.variation == -12 and posmod(g.heading() - g.compass(), 360) == 2), "the pilot's compass repeats the navigator's")
 	check(await until(func(): return g.nav.order == 0, 22.0), "restart clears pilot call")
 
 
 func relief() -> void:
-	check(g.nav.rows.size() == 3 and g.nav.roger and g.nav.hack > 0, "one copy of each entry on reconnect")
+	check(g.nav.rows.size() == 4 and g.nav.roger and g.nav.hack > 0, "one copy of each entry on reconnect")
+	check(g.nav.wind.y == 27 and g.nav.variation == -12, "the wind and the compass setting too")
 	check(abs(g.nav_time() - g.nav.hack) <= 10, "boarding does not restart the watch")
 	g._place_at(g.STATIONS[7].exit, 0.0)
 	await create_timer(0.3).timeout

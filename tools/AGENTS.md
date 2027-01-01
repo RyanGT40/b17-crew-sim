@@ -21,7 +21,7 @@ python tools/check.py --list          # every check, its group and what it cover
 
 | Group | Needs | What's in it | Time here |
 |---|---|---|---|
-| `quick` | No display | The load check, the 15 single-player checks and `pairs` | 5 min |
+| `quick` | No display | The load check, the 16 single-player checks and `pairs` | 5 min |
 | `display` | A GPU and a display | The checks that look at pictures, the four flight tests, the GPU timing and the solo tour | 3 min |
 | `coop` | Nothing else hosting. The lag test needs a display | The five co-op checks, the landing in the storm and the lag test | 10 min |
 | `tools` | Run by name only | `probe`, `parts` and `cabin_views` | |
@@ -51,8 +51,9 @@ hands PNG compression to a worker so it doesn't hold up the remote pilot's input
 
 The runner doesn't take pictures where a check takes them only on request:
 
-- `airfield_check.gd`, `pad_check.gd`, `mission_check.gd`, `navigator_check.gd`, `radio_check.gd`,
-  `sim_check.gd` and `instrument_check.gd` save pictures when run without `--headless`
+- `airfield_check.gd`, `pad_check.gd`, `mission_check.gd`, `navigator_check.gd`, `wind_check.gd`,
+  `radio_check.gd`, `sim_check.gd` and `instrument_check.gd` save pictures when run without
+  `--headless`
 - `finish_check.gd` and `ground_view_check.gd` save them with `-- --shots`, and the routes and
   `sea_check.gd` take a folder after `--`. `cabin_views.gd` takes a folder first, then the names of
   the views to take
@@ -73,8 +74,9 @@ The solo tour saves its stops to `_shots/`. Four of the README's pictures are fr
 `08_left_waist_gun`. The fifth is the storm guide's `storm-approach.png`, which is
 `mission_final_3` from `mission_check.gd` at 1280x720. That guide's `storm-radio.png` is
 `mission_static` from the same run. The navigator guide uses `nav_plotter` and `nav_landfall` from
-`navigator_check.gd`, and the radio guide uses `radio_desk` and `radio_hatch` from
-`radio_check.gd`. The flying guide's `lined-up.png` is `field_chase_ground` from
+`navigator_check.gd`, and `wind_eyepiece_301` and `wind_computer` from `wind_check.gd`. The radio
+guide uses `radio_desk` and `radio_hatch` from `radio_check.gd`.
+The flying guide's `lined-up.png` is `field_chase_ground` from
 `airfield_check.gd`, and its `gamepad.png` is `pad_air` from `pad_check.gd`. The interior guide uses
 `waist_fwd`, `dome_out` and `oxygen` from `cabin_views.gd`. The sky guide's `sky-bank.png` and
 `sky-inside.png` are `03_towards` and `05_inside` from `cloud_route.gd`. The sea guide's

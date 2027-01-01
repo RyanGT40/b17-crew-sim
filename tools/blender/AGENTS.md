@@ -89,6 +89,8 @@ The Wikimedia three-view drawing (Kaboldy, CC BY-SA) is not a good reference. It
   Its 20° to 32° of elevation is what clears the roof, the mount and the
   view past the ammunition chute. `hatch_masked()` in `main.gd` holds fire near the fin and
   aerials.
+- **The navigator's drift meter looks down the tube that `props.py` stands on the nose floor.** `AT` in
+  `drift_meter.gd` repeats where that is, and `pairs_check.gd` compares them.
 - **`hull.py` reads `SEGS`, `LINTELS`, `LANE`, `DUCK` and `STATIONS` out of `layout.gd`.** After
   you change any of them, rebuild the interior so the floors and checks follow. It also repeats
   the sums in `ceiling_at()` (`layout.gd`) and the eye height in `crew.gd`, so change those

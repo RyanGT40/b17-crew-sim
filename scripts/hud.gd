@@ -211,7 +211,7 @@ func _draw_instruments(vs: Vector2) -> void:
 	draw_style_box(_panel, Rect2(x, 14, w, 300 if gun else 326))
 	x += 14
 	w -= 28
-	var hdg = g.heading()
+	var hdg = g.compass()
 	_row(x, 40, w, "Airspeed", "%d mph" % roundi(B.speed / 0.44704))
 	_row(x, 62, w, "Altitude", "%s ft" % g.Landing._thousands(maxf(0.0, B.clearance()) / 0.3048))
 	_row(x, 84, w, "Heading", "%03d°" % hdg)

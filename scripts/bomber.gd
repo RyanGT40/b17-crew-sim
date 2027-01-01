@@ -593,13 +593,14 @@ func _roll(dt: float, input: Vector3, brakes: Vector2) -> void:
 
 ## Read the same interpolated attitude as the camera, including on a remote crewman's machine.
 ## The HUD is metric, but these dials are marked in miles per hour, feet and feet/minute.
-func instruments(bt: Transform3D) -> void:
+## compass_error: how much higher the compass reads than the true heading, radians.
+func instruments(bt: Transform3D, compass_error := 0.0) -> void:
 	var panel: ShaderMaterial = parts.instruments
 	var fwd := -bt.basis.z
 	var right_y := bt.basis.x.y
 	var climb := vel.y
 	panel.set_shader_parameter("flight", Vector4(speed / 0.44704, bt.origin.y / 0.3048,
-		climb * 60.0 / 0.3048, atan2(fwd.x, -fwd.z)))
+		climb * 60.0 / 0.3048, atan2(fwd.x, -fwd.z) + compass_error))
 	panel.set_shader_parameter("attitude", Vector4(atan2(right_y, bt.basis.y.y),
 		asin(clampf(fwd.y, -1.0, 1.0)), -_turn_rate(right_y), -_iy))
 	var power := Vector4.ZERO

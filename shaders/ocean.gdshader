@@ -22,6 +22,8 @@ float slope_variance(float u) {
 	return 0.003 + 5.12e-3 * u;
 }
 
+const float CAP_LIFE = 10.0;   // seconds from a wave breaking to the last of its foam
+
 // Monahan and O'Muircheartaigh (1980): the fraction of the sea covered by whitecaps.
 float whitecap_cover(float u) {
 	return 3.84e-6 * pow(u, 3.41);
@@ -55,12 +57,14 @@ void wind_sea(vec2 ground, vec2 offset, vec2 wind, float t, vec2 dx, vec2 dy, fl
 	// Whitecaps in two sizes, in groups, broader across the wind than along it. In a gale the foam
 	// is blown out in streaks. Each leaves a fainter patch of foam down wind of it. Below 3 m/s
 	// they cover less than a twentieth of one per cent.
+	// The waves run on from under the foam: a cap spreads where its wave broke, fades there, and the
+	// next breaks somewhere else. The drift meter is lined up on it, so it mustn't slide over the water.
 	if (u < 3.0) {
 		return;
 	}
 	float streak = u < 12.0 ? 1.0 : (u < 16.0 ? 2.0 : 4.0);
 	vec2 kf = vec2(1.0 / streak, 0.7) / 100.0;
-	vec2 f = vec2(q.x - 0.8 * run, q.y) * kf;
+	vec2 f = q * kf;
 	float lod = log2(max(length(qx * kf), length(qy * kf)) * 512.0);
 	// Once a whitecap is smaller than a pixel, the foam only makes the sea paler, and further off
 	// the foam isn't read at all.
@@ -70,15 +74,25 @@ void wind_sea(vec2 ground, vec2 offset, vec2 wind, float t, vec2 dx, vec2 dy, fl
 		// The large caps are read four times finer than the pixel, so that they keep their edges.
 		// Finer reads stride across the texture and miss the cache. The small ones need more, or
 		// in a light wind too few are left.
-		float big = textureLod(foam, f, max(lod - 2.0, 0.0)).r;
-		float small = textureLod(foam, f * 2.5 + 0.41, max(lod - 2.7, 0.0)).r;
-		float trail = textureLod(foam, f + vec2(0.012, 0.0), max(lod - 2.0, 0.0)).r;
-		float group = 0.35 + 1.3 * textureLod(detail, q / 1000.0 + 0.23, 0.0).r;   // averages 1
-		float cover = whitecap_cover(u) * group;
-		// max() of two evenly spread values is above x with chance 1 - x * x.
-		float edge = sqrt(max(1.0 - cover, 0.0));
-		caps = smoothstep(edge - 0.5 * cover, edge + 0.5 * cover, max(big, small));
-		caps = max(caps, 0.3 * smoothstep(1.0 - 3.0 * cover, 1.0 - cover, trail));
+		float patchy = textureLod(detail, q / 1000.0 + 0.23, 2.0).r;
+		float cover = whitecap_cover(u) * (0.35 + 1.3 * patchy);   // averages 1
+		// Each patch of sea is at its own point in a cap's life, the big ones half a life from the
+		// small. It spreads in the first 15% and shrinks over the rest, and its size averages 1.
+		vec2 age = t / CAP_LIFE + 2.0 * patchy + vec2(0.0, 0.5);
+		vec2 born = floor(age);
+		age -= born;
+		vec2 grown = 2.0 * min(age / 0.15, (1.0 - age) / 0.85);
+		vec2 f1 = f + fract(born.x * vec2(0.618034, 0.754878));
+		vec2 f2 = f * 2.5 + 0.41 + fract(born.y * vec2(0.569840, 0.381966));
+		float big = textureLod(foam, f1, max(lod - 2.0, 0.0)).r;
+		float small = textureLod(foam, f2, max(lod - 2.7, 0.0)).r;
+		float trail = textureLod(foam, f1 + vec2(0.012, 0.0), max(lod - 2.0, 0.0)).r;
+		// Foam where an evenly spread value is above 1 - x covers x of the sea. Two sizes, each with
+		// half as much, overlap a little: together they cover what was asked.
+		vec2 half_each = (1.0 - sqrt(max(1.0 - cover, 0.0))) * grown;
+		vec2 edge = 1.0 - 2.0 * half_each - 1.0e-4;
+		caps = max(smoothstep(edge.x, 1.0, big), smoothstep(edge.y, 1.0, small));
+		caps = max(caps, 0.3 * smoothstep(1.0 - 3.0 * cover * grown.x - 1.0e-4, 1.0 - cover * grown.x, trail));
 	}
 	cap += weight * mix(caps, 1.2 * whitecap_cover(u), far);
 }

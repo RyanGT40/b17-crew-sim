@@ -65,6 +65,11 @@ one side changes alone. The scripts' notes are in [scripts/AGENTS.md](../scripts
   sharply cut the cover in a 16 mph wind by a quarter. Sharp reads stride across the texture and
   miss the cache, so the foam is the largest part of what the sea costs in the storm.
   `sea_check.gd` measures the cover at four winds.
+- **The foam lies still on the water.** Each patch of sea is at its own point in a cap's life
+  (`CAP_LIFE` in `ocean.gdshader`): the cap spreads, fades, and comes back somewhere else while it has
+  no size. The navigator lines the drift meter up on it, so nothing may slide it down wind. When
+  something did, the meter read 4° where the drift was 6. `wind_check.gd -- sea` measures that from
+  two pictures.
 - **Waves and roughness share the slope.** What a pixel can show (`resolved`) is drawn as waves and
   the rest is GGX roughness, so together they spread the glitter as Cox and Munk measured.
   `WAVE_SLOPE` is the measured mean square slope of the two wave layers. Measure it again if the

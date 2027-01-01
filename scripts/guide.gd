@@ -52,7 +52,7 @@ func press(control: String) -> void:
 		"b", "menu": close()
 		"a":
 			var name: String = list[pick][0]
-			if name in ["leave", "picture", "orders", "again", "view", "cabin", "window", "norden", "lean", "take"]:
+			if name in ["leave", "picture", "orders", "again", "view", "cabin", "window", "drift", "computer", "norden", "lean", "take"]:
 				close()   # anything that changes the view; switches leave the list up
 			g.perform(name)
 

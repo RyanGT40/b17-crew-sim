@@ -16,6 +16,7 @@ const Cumulus = preload("res://scripts/cumulus.gd")
 const Weather = preload("res://scripts/weather.gd")
 const Cockpit = preload("res://scripts/cockpit.gd")
 const Model = preload("res://scripts/b17_model.gd")
+const DriftMeter = preload("res://scripts/drift_meter.gd")
 
 const NUMBER := "(?<![\\w.])-?\\d+(?:\\.\\d+)?"
 const TOL := 1e-4
@@ -31,6 +32,7 @@ func _init() -> void:
 	sable_shade()
 	switches()
 	hatch_gun()
+	drift_tube()
 	bulkheads()
 	counts()
 	globals()
@@ -275,6 +277,16 @@ func hatch_gun() -> void:
 	near("the gun sits as far aft on its chord", groups("track\\.z \\* ([\\d.]+)",
 		body("res://scripts/b17_model.gd", "static func hatch_mount(")).back().to_float(),
 		groups("offset = ([\\d.]+)", props)[0].to_float())
+
+
+## The drift meter's eye, under the tube that props.py stands on the floor of the nose.
+func drift_tube() -> void:
+	var tube := RegEx.create_from_string("# drift recorder.*\\n\\s*x, z = (\\S+), (\\S+)").search(text("res://tools/blender/props.py"))
+	if tube == null:
+		fail("props.py doesn't say where the drift recorder stands")
+		return
+	same("the drift meter looks down its tube", [DriftMeter.AT.x, DriftMeter.AT.z],
+		[tube.get_string(1).to_float(), tube.get_string(2).to_float()])
 
 
 ## Where the cabin's bulkheads stand: cabin.py builds them, the shader's ENDS, layout.gd's LINTELS

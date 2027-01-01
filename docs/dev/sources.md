@@ -20,6 +20,9 @@ and what isn't" section with more.
   Group. That block had open waist windows, so ours have no glass.
 - **Tail wheel:** photographs of *Sentimental Journey* (HGR) and of a wreck's tail gear
   (geograph 6134228), both on Wikimedia Commons. One curved arm, on the right side.
+- **The drift meter, flight computer and compass variation:**
+  [the navigator's guide](../navigator.md#whats-real-and-what-isnt) says what came from where. The
+  drift meter's field of view, magnification and scale are made up.
 - **Nose glass:** Hangar Thirteen on the shallower nose and triangular pane fitted from block
   G-15-BO, and the photograph `B-17G Nose in Detail` on Commons.
 - **The mission:** [its guide](../storm.md#whats-real-and-what-isnt) says what came from where.

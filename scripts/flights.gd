@@ -3,7 +3,8 @@ extends RefCounted
 ## starts, the weather, the load and what goes wrong. Nothing else needs to know its name.
 ##
 ## start: "runway" lined up, "apron" at the hangars, "final" six kilometres out, "cruise".
-## height: optional cruise starting altitude in metres above the sea.
+## height: optional cruise starting altitude in metres above the sea. course: the true heading there.
+## variation: what the navigator's compass was left set to, when that isn't right for the strait.
 ## wind: where the air is going, metres a second east and south. load: weight over 55,000 lb.
 ## fighters: seconds of flight above 300 m before the first. Leave it out for none.
 ## fail: an engine stops during the take-off run. cold: engines stopped. coach: show advice.
@@ -60,6 +61,9 @@ const LIST := {
 		"about": "Start the engines on the apron, taxi to the runway and take off. No fighters."},
 	"nav": {"name": "Navigation practice", "start": "cruise",
 		"about": "Two legs across Mercer Strait from the navigator's table. No fighters."},
+	"wind": {"name": "Navigation practice · wind and drift", "start": "cruise", "course": 301.0, "wind": Vector2(12.60, -4.59), "variation": 0,
+		"log": ["Anvil, Fish Hook, Sable", "Left D.P. on 301 true for Anvil.", "No wind known, so none allowed for.", "Set the variation on your compass.", "Read the drift on two headings."],
+		"about": "Three legs in a wind nobody has measured. Find it with the drift meter and allow for it. No fighters."},
 	"radio": {"name": "Radio practice", "start": "cruise", "radio": true,
 		"about": "Copy a message and pass it on. One fighter attacks while you work."},
 }

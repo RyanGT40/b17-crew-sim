@@ -141,12 +141,15 @@ func camera(dt: float) -> void:
 	elif g.optics:
 		g.norden.camera(g, bt)
 		return
+	elif g.mode == "nav" and g.nav_drift:
+		g.drift.camera(bt)
+		return
 	elif g.mode == "gun" and g.cur == g.HATCH:
 		var pivot: Node3D = g.bomber.parts.turrets.radio.pivot
 		g.cam.global_transform = pivot.get_global_transform_interpolated().translated_local(g.STATIONS[g.HATCH].eye)
 		fov = 30.0 if g.zoom else 68.0
 	else:
-		g.bomber.instruments(bt)
+		g.bomber.instruments(bt, deg_to_rad(g.compass_error()))
 		g.bomber.parts.instruments.set_shader_parameter("direction", g.norden.direction)
 		var lp: Vector3
 		var e: Vector3

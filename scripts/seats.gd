@@ -41,7 +41,7 @@ const EVERYWHERE := [
 ]
 const NAMES := {"title": "Title screen", "lost": "Aircraft lost", "ground": "Pilot, on the ground", "air": "Pilot, in flight",
 	"walk": "On foot", "gun": "Gunner", "nose": "Bombardier's guns", "sight": "Norden sight", "chart": "Navigator's table",
-	"window": "Navigator's window", "radio": "Radio desk", "cabin": "Radio room"}
+	"window": "Navigator's window", "drift": "Drift meter", "radio": "Radio desk", "cabin": "Radio room"}
 const SEATS := {
 	"title": POINTER + [
 		["flight_up", "up", KEY_NONE, "", "Flight above"],
@@ -112,6 +112,19 @@ const SEATS := {
 		["home", "rs", KEY_HOME, "Home", "Centre the chart"],
 		["older", "", KEY_PAGEUP, "Page Up", "Older log lines"],
 		["newer", "", KEY_PAGEDOWN, "Page Down", "Newer log lines"],
+		["drift", "", KEY_G, "G", "Drift meter"],
+		["computer", "", KEY_W, "W", "Flight computer, for the wind"],
+		["variation_west", "", KEY_BRACKETLEFT, "[", "Compass variation 1° west"],
+		["variation_east", "", KEY_BRACKETRIGHT, "]", "Compass variation 1° east"],
+	],
+	"drift": [
+		["turn_grid", "right_stick", KEY_NONE, "Mouse", "Turn the grid"],
+		["fine_grid", "left_stick", KEY_NONE, "Arrows", "Turn it slowly"],
+		["zoom", "lt", KEY_NONE, "Right-click", "Magnify"],
+		["take_drift", "a", KEY_SPACE, "Space", "Log the reading"],
+		["drift", "y", KEY_G, "G", "Back to the chart"],
+		["leave", "b", KEY_X, "X", "Leave the table"],
+		["answer_radio", "view", KEY_J, "J", "Answer the radio room"],
 	],
 	"window": [
 		["look", "right_stick", KEY_NONE, "Mouse", "Look round"],

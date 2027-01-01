@@ -84,7 +84,9 @@ After that:
 | Right stick press | Lean in to the panel | Centre the chart | Transmit, while held | |
 | View | Tower. On the ground, parking brake | Answer the radio room | Next band | |
 
-On foot, the sticks walk and look and **A** takes the station beside you.
+On foot, the sticks walk and look and **A** takes the station beside you. At the navigator's drift
+meter the right stick turns the grid, the left stick turns it slowly, **LT** magnifies, **A** logs the
+reading and **Y** goes back to the chart.
 
 **Joystick / gamepad** on the title screen lists what is plugged in and reassigns the main controls
 by moving them. A throttle lever does nothing until you move it. Neither does a wheel or a set of

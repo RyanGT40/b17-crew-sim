@@ -3,13 +3,16 @@ extends Control
 ## page, magnification and a pencil held above the paper belong to the reader.
 const Chart = preload("res://scripts/nav_chart.gd")
 const Nav = preload("res://scripts/navigation.gd")
+const Computer = preload("res://scripts/flight_computer.gd")
 const Wood = preload("res://models/textures/ply.jpg")
 const Seats = preload("res://scripts/seats.gd")
 const BOARD := Vector2(1280, 720)
 const MAP := Rect2(30, 60, 772, 528)
 const LOG := Rect2(846, 244, 400, 162)
 const TOOLS := {KEY_P: "Pencil", KEY_D: "Dividers", KEY_F: "Fix", KEY_R: "D.R.", KEY_E: "Eraser"}
+const ASIDE := {KEY_G: "Drift", KEY_W: "Wind"}   # tabs for the drift meter and the flight computer
 const KEYS := {
+	KEY_BRACKETLEFT: Rect2(975, 114, 24, 24), KEY_BRACKETRIGHT: Rect2(1093, 114, 24, 24),
 	KEY_PAGEUP: Rect2(1160, 185, 40, 30), KEY_PAGEDOWN: Rect2(1205, 185, 40, 30),
 	KEY_T: Rect2(846, 435, 192, 37), KEY_MINUS: Rect2(1052, 435, 39, 37), KEY_EQUAL: Rect2(1206, 435, 39, 37),
 	KEY_SPACE: Rect2(846, 492, 192, 37), KEY_C: Rect2(846, 608, 399, 40),
@@ -24,6 +27,7 @@ const AUTO := Nav.AUTO
 var g
 var nav
 var chart := Chart.new()
+var computer := Computer.new()
 var serif := SystemFont.new()
 var hand := SystemFont.new()
 var tool := KEY_P
@@ -51,6 +55,10 @@ func _ready() -> void:
 	chart.size = MAP.size
 	add_child(chart)
 	chart.setup(nav, g.ocean_mat)
+	computer.g = g
+	computer.position = MAP.position
+	computer.size = MAP.size
+	add_child(computer)
 	get_viewport().size_changed.connect(_fit)
 	g.lesson.visibility_changed.connect(_fit)
 	_fit()
@@ -112,7 +120,7 @@ func _print_log() -> void:
 		var n: int = maxi(0, nav.rows.size() - 12) + i
 		if n < nav.rows.size():
 			var r = nav.rows[n]
-			var line := "%s  %03d°  %3d  %s" % [Nav.clock(r.at), r.course, r.mph, r.kind.to_upper()]
+			var line := "%s  %03d°  %3d  %s" % [Nav.clock(r.at), r.steer, r.gs, r.kind.to_upper()]
 			log_sheet.draw_string(chart.type, Vector2(12, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, LEAD)
 
 
@@ -128,7 +136,11 @@ func _changed(op: String) -> void:
 		chart.mph = 235
 		chart.metres = Chart.METRES
 		chart.pan_to(Chart.INITIAL)
-	if op in ["leg", "fix", "dr", "reset", "erase"]:
+		computer.hide()
+	computer.queue_redraw()
+	if op == "wind":
+		chart.queue_redraw()
+	if op in ["leg", "fix", "dr", "drift", "reset", "erase"]:
 		if op != "erase":
 			page = 0
 		if op in ["leg", "reset"] or nav.find_row(chart.selected).is_empty():
@@ -143,7 +155,7 @@ func _changed(op: String) -> void:
 
 
 func refresh() -> void:
-	visible = g.started and not g.dead and g.mode == "nav" and not g.nav_window
+	visible = g.started and not g.dead and g.mode == "nav" and not g.nav_window and not g.nav_drift
 	if visible:
 		queue_redraw()
 
@@ -192,15 +204,23 @@ func _select(index: int) -> void:
 		if row.kind == "leg":
 			fresh.clear()
 			chart.selected = row.id
-		if not Rect2(Vector2.ZERO, chart.size).has_point(chart.point(row.b)):
+		if row.kind != "drift" and not Rect2(Vector2.ZERO, chart.size).has_point(chart.point(row.b)):
 			chart.pan_to(row.b)
 		chart.queue_redraw()
+		computer.queue_redraw()
 
 
 func key(k: Key) -> void:
 	if k in TOOLS:
 		cancel()
 		tool = k
+		if k != KEY_E:   # the eraser works on the log beside it
+			computer.hide()
+	elif k == KEY_ESCAPE and computer.visible:
+		if g.sticks.on_pad:   # X on a gamepad stands for the right button
+			g.net.request_nav("wind")
+		else:
+			computer.hide()
 	elif k == KEY_ESCAPE:
 		cancel()
 	elif k == KEY_ENTER or k == KEY_KP_ENTER:
@@ -226,17 +246,27 @@ func key(k: Key) -> void:
 	elif k == KEY_MINUS or k == KEY_EQUAL:
 		chart.mph = clampi(chart.mph + (5 if k == KEY_EQUAL else -5), 50, 450)
 		chart.queue_redraw()
+	elif k in [KEY_W, KEY_BRACKETLEFT, KEY_BRACKETRIGHT] and g.lesson.visible:
+		return   # the tutorial is about still air, and doesn't know these
+	elif k == KEY_W:
+		cancel()
+		computer.visible = not computer.visible
+	elif k == KEY_BRACKETLEFT or k == KEY_BRACKETRIGHT:
+		g.net.request_nav("variation", Vector2.ZERO, Vector2.ZERO, 1 if k == KEY_BRACKETRIGHT else -1)
 	queue_redraw()
 
 
 func _tab(i: int) -> Rect2:
-	return Rect2(30 + i * 155, 623, 150, 40)
+	return Rect2(30 + i * 111, 623, 106, 40)
 
 
 func mouse(event: InputEventMouse) -> void:
 	cursor = get_global_transform_with_canvas().affine_inverse() * event.position
 	var p := cursor - MAP.position
 	var inside := MAP.has_point(cursor)
+	if inside and computer.visible:
+		computer.mouse(event, p)
+		return
 	if event is InputEventMouseMotion:
 		if pan.is_finite():
 			chart.pan_to(chart.centre + (pan - p) * chart.metres)
@@ -271,6 +301,10 @@ func mouse(event: InputEventMouse) -> void:
 			for i in TOOLS.size():
 				if _tab(i).has_point(cursor):
 					key(TOOLS.keys()[i])
+			for i in ASIDE.size():
+				if _tab(TOOLS.size() + i).has_point(cursor):
+					g._key(ASIDE.keys()[i])   # the drift meter isn't on the table
+					return
 			for k in KEYS:
 				if KEYS[k].has_point(cursor):
 					key(k)
@@ -320,12 +354,12 @@ func _text(x: float, y: float, s: String, px := 15, col := INK, font: Font = cha
 	draw_string(font, Vector2(x, y), s, HORIZONTAL_ALIGNMENT_CENTER if width > 0 else HORIZONTAL_ALIGNMENT_LEFT, width, px, col)
 
 
-func _button(r: Rect2, text: String, lit := false, enabled := true) -> void:
+func _button(r: Rect2, text: String, lit := false, enabled := true, px := 16) -> void:
 	var hot := enabled and r.has_point(cursor)
 	var color := RED if lit else INK
 	draw_rect(r, color.lightened(0.16) if hot else color if enabled else Color("817e6e"))
 	draw_rect(r.grow(-3), Color(1, 0.95, 0.78, 0.25), false, 1.0)
-	_text(r.position.x, r.get_center().y + 5, text, 16, IVORY, chart.type, r.size.x)
+	_text(r.position.x, r.get_center().y + 5, text, px, IVORY, chart.type, r.size.x)
 
 
 func _screw(p: Vector2) -> void:
@@ -346,19 +380,25 @@ func _draw() -> void:
 		draw_rect(rect.grow(-5), Color("827654"), false, 1.0)
 	_text(34, 45, "MERCER STRAIT", 23, INK, serif)
 	_text(304, 43, "PILOTAGE    /    SHEET 1", 15)
-	_text(590, 43, "TRUE NORTH   ·   " + ("CALM" if g.bomber.wind == Vector2.ZERO else "WINDY"), 16, RED)
+	var head := "TRUE NORTH · " + ("WIND " + Nav.wind_text(nav.wind) if nav.wind.y else "NO WIND NOTED")
+	_text(802 - chart.type.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 43, head, 14, RED)
 	_scale_bar()
 	if measured():
 		var d: Vector2 = chart.tip - chart.pin
-		var seconds := Nav.duration(d, chart.mph)
-		var read := "%03d° T   %.2f mi   %d:%02d" % [Nav.bearing(d), d.length() / Nav.MILE, seconds / 60, seconds % 60]
+		var plan: Vector2i = Nav.allow(Nav.bearing(d), chart.mph, nav.wind)
+		var seconds := Nav.duration(d, maxi(20, plan.y))
+		var steer := "   steer %03d°" % plan.x if nav.wind.y else ""
+		var read := "%03d° T%s   %.2f mi   %d:%02d" % [Nav.bearing(d), steer, d.length() / Nav.MILE, seconds / 60, seconds % 60]
 		var at: int = nav.leg_start(base, now, chart.pin)
-		_text(358, 610, read + ("  {ink} Ink" if locked else "  ETA " + Nav.clock(at + seconds)), 17, RED)
+		_text(310 if nav.wind.y else 358, 610, read + ("  {ink} Ink" if locked else "  ETA " + Nav.clock(at + seconds)), 15 if nav.wind.y else 17, RED)
 	else:
-		_text(370, 610, "One tick: 30 sec at the planned speed", 15)
+		_text(370, 610, "One tick: 30 sec at the ground speed" if nav.wind.y else "One tick: 30 sec at the planned speed", 15)
 	for i in TOOLS.size():
 		var k: int = TOOLS.keys()[i]
-		_button(_tab(i), "%s %s" % [Seats.tag("chart", k), TOOLS[k]], tool == k)
+		_button(_tab(i), "%s %s" % [Seats.tag("chart", k), TOOLS[k]], tool == k, true, 13)
+	for i in ASIDE.size():
+		var k: int = ASIDE.keys()[i]
+		_button(_tab(TOOLS.size() + i), "%s %s" % [Seats.tag("chart", k), ASIDE[k]], k == KEY_W and computer.visible, not g.lesson.visible, 13)
 	_instruments(now)
 	_log(now)
 	if g.lesson.visible:
@@ -372,10 +412,14 @@ func _draw() -> void:
 	var keys := "{zoom_in} zoom · {cancel} pan or cancel · {home} · {window} window · {leave} leave"
 	if g.sticks.on_pad:
 		keys = "{click} draw · {cancel} cancel · {pan} move · {zoom_out}{zoom_in} zoom · {window} window · {leave} leave"
+	if computer.visible:
+		keys = "{click} note the wind · {cancel} rub it out · {leave} leave"
 	_text(1262 - g.glyphs.width(chart.type, keys, 15), 707, keys, 15, IVORY)
 
 
 func _hint() -> String:
+	if computer.visible:
+		return computer.hint()
 	if tool == KEY_E:
 		return "Rub out a mark on the chart or strike its line from the log."
 	if nav.rows.size() >= Nav.MAX_ROWS:
@@ -403,7 +447,7 @@ func _scale_bar() -> void:
 
 
 func _instruments(t: int) -> void:
-	var hdg: int = g.heading()
+	var hdg: int = g.compass()
 	var speed := roundi(g.bomber.speed / 0.44704)
 	draw_rect(Rect2(835, 17, 429, 151), Color("34291e"))
 	draw_rect(Rect2(832, 14, 428, 150), Color("343b35"))
@@ -441,8 +485,14 @@ func _instruments(t: int) -> void:
 		else:
 			_needle(c, speed / 450.0, 40, 3)
 		draw_circle(c, 3.5, Color("bdb393"))
-		var label: String = [Nav.clock(t), "%03d° TRUE" % hdg, "%d MPH" % speed][i]
-		_text(c.x - 62, 153, label, 17, IVORY, chart.type, 124)
+		var label: String = [Nav.clock(t), "%03d°  VAR %s" % [hdg, Nav.variation_text(nav.variation)], "%d MPH" % speed][i]
+		_text(c.x - 64, 153, label, 15 if i == 1 else 17, IVORY, chart.type, 128)
+	# The compass's variation knob, west to one side and east to the other.
+	for k in [KEY_BRACKETLEFT, KEY_BRACKETRIGHT]:
+		var at: Vector2 = KEYS[k].get_center()
+		draw_circle(at + Vector2(1, 2), 12, Color("171911"))
+		draw_circle(at, 11.5, Color("827d6d") if KEYS[k].has_point(cursor) and not g.lesson.visible else Color("5d5a4e"), true, -1, true)
+		_text(at.x - 11.5, at.y + 5, "W" if k == KEY_BRACKETLEFT else "E", 14, IVORY, chart.type, 23)
 
 
 func _needle(c: Vector2, turns: float, length: float, w: float, col := IVORY) -> void:
@@ -455,9 +505,9 @@ func _log(t: int) -> void:
 	_text(1090, 206, "%d / %d" % [page + 1, _pages()], 14)
 	_button(KEYS[KEY_PAGEUP], "<", false, page < _pages() - 1)
 	_button(KEYS[KEY_PAGEDOWN], ">", false, page > 0)
-	var columns := [846, 895, 981, 1039, 1097, 1162, 1246]
-	var titles := ["OBS", "TIME", "°T", "MPH", "MI", "E.T.A."]
-	for i in 6:
+	var columns := [846, 893, 974, 1023, 1072, 1116, 1165, 1246]
+	var titles := ["OBS", "TIME", "TRACK", "STEER", "MPH", "MI", "E.T.A."]
+	for i in 7:
 		_text(columns[i], 237, titles[i], 14, INK, chart.type, columns[i + 1] - columns[i])
 	for i in 7:
 		draw_line(Vector2(846, 244 + 27 * i), Vector2(1246, 244 + 27 * i), Chart.GRID)
@@ -488,10 +538,14 @@ func _log(t: int) -> void:
 			var chosen: bool = r.id == chart.selected
 			if chosen:
 				draw_rect(Rect2(846, y, 400, 27), Color(0.50, 0.23, 0.10, 0.11))
-			var cells := [r.kind.to_upper(), Nav.clock(r.at), "%03d" % r.course, str(r.mph),
-				"%.2f" % (r.a.distance_to(r.b) / Nav.MILE) if leg else "-", Nav.clock(r.eta) if leg else "-"]
-			for j in 6:
-				_text(columns[j], y + 19, cells[j], 15, RED if chosen else LEAD, hand, columns[j + 1] - columns[j])
+			# A leg's speed is over the ground. An observation has the compass and airspeed dial as they read.
+			var far: String = "%.2f" % (r.a.distance_to(r.b) / Nav.MILE) if leg else "-"
+			if r.kind == "drift":
+				far = "0°" if r.drift == 0 else "%d°%s" % [absi(r.drift), "R" if r.drift > 0 else "L"]
+			var cells := [r.kind.to_upper() if r.kind != "drift" else "DFT", Nav.clock(r.at), "%03d" % r.course if leg else "-", "%03d" % r.steer, str(r.gs),
+				far, Nav.clock(r.eta) if leg else "-"]
+			for j in 7:
+				_text(columns[j], y + 19, cells[j], 14, RED if chosen else LEAD, hand, columns[j + 1] - columns[j])
 	_text(846, 427, "OBS TIME   {base}" if tool in [KEY_F, KEY_R] else "LEG START   {base}", 14)
 	_text(1052, 427, "PLANNED SPEED  {slower}{faster}", 14)
 	var source: String = {AUTO: "Join points", 0: "Departure", Nav.NOW: "Now", Nav.WATCH: "Watch mark"}[base]
@@ -509,12 +563,12 @@ func _log(t: int) -> void:
 	_text(846, 565, "INTERPHONE   /   PILOT", 15)
 	var sent: Dictionary = nav.find_row(nav.order)
 	if not sent.is_empty():
-		_text(846, 590, "%03d° T   ETA %s" % [sent.course, Nav.clock(sent.eta)], 17, LEAD)
+		_text(846, 590, "%03d° T   ETA %s" % [sent.steer, Nav.clock(sent.eta)], 17, LEAD)
 		_text(1116, 590, "ROGER" if nav.roger else "NO REPLY", 16, RED)
 	else:
 		_text(846, 590, "Select a leg in the log to call it.", 15, LEAD)
 	var leg: Dictionary = nav.find_row(chart.selected)
 	var label := "{call} Call pilot" if leg.is_empty() else "{call} " + Nav.instruction(leg, t)
 	if not fresh.is_empty():
-		label = "{call} Call %03d° T" % Nav.bearing(fresh.b - fresh.a)
+		label = "{call} Call %03d° T" % Nav.allow(Nav.bearing(fresh.b - fresh.a), chart.mph, nav.wind).x
 	_button(KEYS[KEY_C], label, true, not leg.is_empty() or not fresh.is_empty())

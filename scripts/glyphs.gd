@@ -7,7 +7,7 @@ const FACE := {
 	"sony": {"a": Color("8fb4ff"), "b": Color("ff7d75"), "x": Color("f09ad8"), "y": Color("6fdcb9")},
 	"nintendo": {},
 }
-const CLICKED := ["eraser", "base", "slower", "faster", "older", "newer", "osc", "lamp", "quieter", "louder"]
+const CLICKED := ["eraser", "base", "slower", "faster", "older", "newer", "drift", "computer", "variation_west", "variation_east", "osc", "lamp", "quieter", "louder"]
 const PLASTIC := Color("2a3036")
 const PALE := Color("eef0f2")
 const DARK := Color("171b1f")

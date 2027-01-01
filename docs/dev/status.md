@@ -67,9 +67,14 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   hatch gun, ball turret, left waist, right waist and tail. Players walk between them. The host
   refuses a station that's out of reach. The navigator and bombardier can work in the nose at
   the same time, and so can two people in the radio room
-- [Navigator's table](../navigator.md), stage 1: plot a course, keep a flight log, estimate
+- [Navigator's table](../navigator.md), stages 1 and 2: plot a course, keep a flight log, estimate
   position by dead reckoning and check it against the coast through the port window. The
   navigator calls a timed turn with `C`. The pilot acknowledges with `K` and flies the turn
+- [Finding the wind](../navigator.md#find-the-wind) (`drift_meter.gd`, `flight_computer.gd`): line a
+  grid up on the foam through a drift meter in the floor, on two headings, and cross the readings on
+  the flight computer. Legs inked after that allow for the wind. The compass reads true only once the
+  navigator has set the variation printed on the chart. **Navigation practice · wind and drift** is
+  the exercise, and every other flight starts with the variation set
 - Navigator tutorial (`nav_tutorial.gd`), solo, from the title screen. It uses the real controls,
   holds the flight while the player reads, and ends with the pilot acknowledging the second leg
 - [Radio room](../radio.md), stage 1: tune the receiver, copy timed Morse, log it with `L` and
@@ -104,8 +109,9 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   fighters attack
 - **The brakes, tail wheel lock, starters and wipers have no cockpit switches.** One throttle
   moves all four engines
-- **The navigator can't measure the wind,** though the storm has some. True headings only, and no
-  radio or celestial fixes
+- **The navigator has no radio or celestial fixes,** and the log doesn't allow for turns, which are
+  nearly 2½ miles across at 30° of bank. Nobody has found the wind by hand yet, only the check. The
+  tutorial covers still air only
 - **The radio can send one long dash, not words.** Outside the mission the traffic is a fixed
   schedule of made-up stations, and nobody answers
 - **Nothing to bomb** but sea and islands
@@ -133,7 +139,7 @@ Playable prototype. The host/client game has only been tested on one PC, with si
 - **Sable's hangars are closed and empty, and nothing on the field moves.** No dispersal pans, bomb
   store or technical site, and the grass doesn't get wet or muddy in the rain
 - No packaged build or GitHub release
-- No CI. Twenty-five scripted checks and the cloud, sea, Sable and finish routes report a pass or
+- No CI. Twenty-six scripted checks and the cloud, sea, Sable and finish routes report a pass or
   failure, and `tools/check.py` runs them and says which passed. Someone has to look at the tour
   pictures
 - **Apart from the markings, the outside is still the original sheet,** at about 40 pixels a metre.

@@ -14,6 +14,9 @@ ditched crew's dye lies down wind of their dinghy.
   parts in a thousand of the sea is white, at 25 mph about one and a half in a hundred, and at
   34 mph about four. Each leaves a fainter patch of foam down wind of it. Above about 27 mph the
   foam is blown out in streaks along the wind.
+- **The foam stays where the wave broke.** It spreads, fades and is gone in ten seconds, while the
+  waves run on from under it. So the navigator's [drift meter](navigator.md#find-the-wind) can be
+  lined up on it.
 - **The sun's glitter spreads** as the wind roughens the water: a tight spot on a calm sea, a long
   broad path in a strong breeze.
 - **Surf breaks where the wind blows onto a shore,** in lines rolling in and a wash of foam at the
@@ -21,10 +24,10 @@ ditched crew's dye lies down wind of their dinghy.
   waves.
 
 The wind the sea shows is the flight's own surface wind, the same on every machine and the same
-one the aircraft drifts in. The free flights and the training flights have none, so their sea is
-calm. The crosswind landing has 17 mph. On the storm mission the wind ahead of the front is 6 mph
-from the west-south-west, and behind it 25 mph from a little north of west, so the sea changes
-as you cross the front.
+one the aircraft drifts in. The free flights and most training flights have none, so their sea is
+calm. The crosswind landing has 17 mph, and the wind and drift practice 30. On the storm mission the
+wind ahead of the front is 6 mph from the west-south-west, and behind it 25 mph from a little north
+of west, so the sea changes as you cross the front.
 
 ## The coast
 
@@ -58,11 +61,15 @@ godot --path . --resolution 1280x720 --disable-vsync -s res://tools/sea_check.gd
 godot --path . --resolution 1280x720 --disable-vsync -s res://tools/sea_route.gd
 ```
 
+`wind_check.gd -- sea` photographs the foam through the drift meter at 7,900 ft. It passes at 5.9° and
+96.7 m/s, where the aircraft makes 6.2° and 97.1 m/s over the ground. Before the foam stayed put it
+passed at 4.2°, and a navigator who did everything right would have found too light a wind.
+
 `sea_check.gd` measured this on the current build:
 
 | What | In the game | Measured at sea |
 |---|---|---|
-| Whitecaps at 16, 25 and 34 mph | 0.25%, 1.44% and 4.39% of the sea | 0.29%, 1.37% and 3.93% |
+| Whitecaps at 16, 25 and 34 mph | 0.25%, 1.42% and 4.37% of the sea | 0.29%, 1.37% and 3.93% |
 | Glitter 14° from the centre of the path, at 7, 16 and 25 mph | 0.15, 0.34 and 0.48 of its peak | 0.08, 0.30 and 0.46 |
 | Surf up to 50 yards out from a shore, the wind 25 mph | 32 to 38% white onto it, 5 to 11% off it, as the breakers roll | |
 | Light from the wet sand at the waterline | 0.63 of the dry sand's | |
@@ -75,6 +82,9 @@ test views on Low and up to 1.8 ms on High, the most inside the storm, where the
 whitecaps near the aircraft are drawn. A calm sea adds 0.1 to 0.4 ms. Running in on the dinghy in
 the storm, 95% of frames took no longer than 19.8 ms on Low and 28.1 ms on High, against 19.6 and
 26.0 before. [The README](../README.md#what-the-sea-costs) has the table.
+
+Having the foam stay where the wave broke came later and made no measurable difference. In the eleven
+fixed views on Low, two runs of each build alternating, it took between 0.25 ms less and 0.08 ms more.
 
 ## What's real and what isn't
 

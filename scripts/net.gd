@@ -538,7 +538,7 @@ func _on_nav(who: int, epoch: int, serial: int, op: String, a: Vector2, b: Vecto
 	if who != g.owners[0 if op == "ack" else g.NAV] or serial <= _nav_seen.get(who, 0):
 		return
 	_nav_seen[who] = serial
-	var e: Array = g.nav.edit(op, a, b, value, base, g.nav_time(), g.heading(), roundi(g.bomber.speed / 0.44704))
+	var e: Array = g.nav.edit(op, a, b, value, base, g.nav_time(), g.compass(), roundi(g.bomber.speed / 0.44704))
 	if not e.is_empty():
 		g.nav.apply(e)
 		if online():

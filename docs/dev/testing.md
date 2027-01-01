@@ -29,6 +29,7 @@ Lag test results on the B-17 so far:
 - With the finish, one run: 25 kills with 126 hits from 315 shots (40%)
 - Through `tools/check.py` on `0163a11`, which changed no game code, one run: 27 kills with 137 hits
   from 328 shots (42%)
+- With the drift meter and the compass variation, one run: 24 kills with 127 hits from 320 shots (40%)
 
 Single runs vary a lot, so compare several, and compare hit rates (37 to 46% in all of these with
 lag compensation on, 6% without) before kills.
@@ -54,3 +55,16 @@ walk forward through the crawlway and press `E` at the table on the left. The cl
 at 08:00:00, before you get there. At 235 mph the example route goes north to Gate Island
 at 08:01:20, then 019° true to Fish Hook at 08:02:09. The log assumes straight legs. The
 scripted flight on `2b62ba4` missed those points by 4.8 m and 204.0 m at the planned times.
+
+[Finding the wind](../navigator.md#find-the-wind) hasn't been tried by hand. In `wind_check.gd` the
+scripted navigator turns the grid to match how points of the sea cross the picture, and reads 6° and
+2° where the drift is 6.2° and 2.1°. He finds 249°/29 where the wind is 250°/30:
+
+| Leg | By the wind he found | By the sums for still air |
+|---|---:|---:|
+| D.P. to Anvil, before he knows of any wind | | 0.80 miles out |
+| The rest of the leg to Fish Hook | 0.08 miles out | 0.60 |
+| Home to Sable | 0.10 | 1.01 |
+
+Worth finding out: can you follow the foam by eye, at 1x and magnified? Is there time to do it alone,
+walking back to the cockpit for each turn?

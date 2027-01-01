@@ -16,7 +16,7 @@ const NAMES := {
 	"Curlew": Vector2(-6810, -9020), "West Key": Vector2(-9070, -10520),
 	"The Narrows": Vector2(3330, -7390), "East Bank": Vector2(8240, -6240),
 	"Slate I.": Vector2(3990, -5320), "Middle Sound": Vector2(-4900, -3510),
-	"Sable": Vector2(5300, 850), "Little Gate": Vector2(-2030, -10280),
+	"Sable": Vector2(5300, 850), "Little Gate": Vector2(-2030, -10280), "Anvil": Vector2(-7060, -4980),
 }
 
 var nav
@@ -77,11 +77,16 @@ func to_screen(world: Vector2) -> Vector2:
 	return get_global_transform_with_canvas() * point(world)
 
 
+## The rows of the log that are marks on the paper. A drift reading is an angle, and has no place.
+func placed() -> Array:
+	return nav.rows.filter(func(r): return r.kind != "drift")
+
+
 ## Snap only to the crew's own pinpricks, never to a coastline or the aeroplane.
 func snap(p: Vector2) -> Vector2:
 	var out := ground(p)
 	var best := 8.0
-	for row in nav.rows:
+	for row in placed():
 		for mark in [row.a, row.b]:
 			var d := p.distance_to(point(mark))
 			if d < best:
@@ -97,7 +102,7 @@ func snap(p: Vector2) -> Vector2:
 func nearest(p: Vector2) -> int:
 	var best := 11.0
 	var id := 0
-	for r in nav.rows:
+	for r in placed():
 		var q := point(r.a)
 		if r.kind == "leg":
 			q = Geometry2D.get_closest_point_to_segment(p, q, point(r.b))
@@ -139,6 +144,13 @@ func _rose(c: Vector2) -> void:
 			draw_polyline(PackedVector2Array([c, c - side, end]), ink, 1.0, true)
 		if i % 18 == 0:
 			_label(c + 48 * d, "NESW"[i / 18], 15, ink)
+	# The half-barbed arrow is magnetic north, and the figure is what the compass has to be set to.
+	var north := Nav.toward(Nav.VARIATION)
+	var red := Color(RED, 0.95)
+	draw_line(c, c + 62 * north, red, 1.6, true)
+	draw_line(c + 62 * north, c + 50 * north + 5 * north.orthogonal(), red, 1.6, true)
+	_label(c + Vector2(0, 66), "VAR %s" % Nav.variation_text(Nav.VARIATION), 15, red)
+	_label(c + Vector2(0, 82), "1944", 12, red)
 
 
 func _draw() -> void:
@@ -171,12 +183,12 @@ func _draw() -> void:
 		draw_line(dp - 11 * v, dp + 11 * v, RED, 1.5, true)
 	_label(dp + Vector2(-127 if pin == Vector2.ZERO else -70, 0), "D.P." if nav.ground else "D.P.  0800", 15, RED)
 	_airfield()
-	for r in nav.rows:
+	for r in placed():
 		occupied.append(Rect2(point(r.b) - Vector2(9, 9), Vector2(18, 18)))
-	for r in nav.rows:
+	for r in placed():
 		var a := point(r.a)
 		if r.kind == "leg":
-			_leg(a, point(r.b), r.mph, RED if r.id == selected else LEAD, r.course)
+			_leg(a, point(r.b), r.gs, RED if r.id == selected else LEAD, r.course)
 			continue
 		if r.kind == "fix":
 			draw_circle(a, 7, LEAD, false, 2, true)
@@ -208,7 +220,7 @@ func _leg(a: Vector2, b: Vector2, speed: int, col: Color, course: int) -> void:
 	var mid := (a + b) / 2
 	for signum in [-1, 1]:
 		draw_line(mid, mid - d * 11 + side * signum * 5, col, 2, true)
-	# A tick every half minute at the speed the navigator wrote down, not actual travel.
+	# A tick every half minute at the ground speed the navigator worked out, not actual travel.
 	var step := speed * Nav.MILE / 120 / metres
 	for i in range(1, ceili(a.distance_to(b) / step)):
 		var p := a + d * (step * i)
@@ -250,5 +262,5 @@ func _plotter(a: Vector2, b: Vector2) -> void:
 		draw_circle(joint, 6, brass)
 		draw_line(joint - Vector2(4,1), joint + Vector2(4,1), dark, 2)
 	else:
-		_leg(a, b, mph, RED, Nav.bearing(b - a))
+		_leg(a, b, maxi(20, Nav.allow(Nav.bearing(b - a), mph, nav.wind).y), RED, Nav.bearing(b - a))
 	draw_circle(b, 4, RED, false, 1.5, true)

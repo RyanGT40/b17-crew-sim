@@ -166,7 +166,7 @@ func _initialize() -> void:
 	await frames(60)
 	table()
 	devices()
-	for act in [title, ground, air, walk, guns, chart, radio, mission, transmitting, sheets, moved, unplugged, cold, wrecked, lost]:
+	for act in [title, ground, air, walk, guns, chart, wind, radio, mission, transmitting, sheets, moved, unplugged, cold, wrecked, lost]:
 		await act.call()
 	for seat in Seats.SEATS:
 		for r in Seats.rows(seat):
@@ -491,7 +491,7 @@ func air() -> void:
 	await frames()
 	await press("a")
 	check(g.radio.heard & g.Radio.PILOT, "A answers the radio room")
-	g.nav.apply([g.nav.revision + 1, "leg", Vector2.ZERO, Vector2(0, -8400), 0, 0, 235])
+	g.nav.apply([g.nav.revision + 1, "leg", Vector2.ZERO, Vector2(0, -8400), 0, 0, 235, Vector2i.ZERO])
 	g.nav.apply([g.nav.revision + 1, "call", g.nav.revision])
 	await frames()
 	await press("a")
@@ -688,6 +688,60 @@ func chart() -> void:
 	await sit(g.NAV)
 	await press("b")
 	check(g.mode == "walk", "and the table")
+
+
+## The drift meter and the flight computer have no button of their own at the table. They are in the
+## list, and on the desk to be clicked.
+func wind() -> void:
+	await start("wind")
+	await press("b", true)
+	await sit(g.NAV)
+	var d = g.desk
+	var tab := func(i: int) -> Vector2: return d.get_global_transform_with_canvas() * d._tab(d.TOOLS.size() + i).get_center()
+	await pick("variation_west")
+	check(g.nav.variation == -1 and g.guide.mode == "list", "the variation knob is in the list, which stays up for the next click")
+	await press("menu")
+	await pick("drift")
+	check(g.seat() == "drift" and g.guide.mode == "", "the drift meter is too, and nothing is left in front of it")
+	says(plain(g.hints_text()), "[A] log the reading", "the hint line names the pad's buttons")
+	axis(JOY_AXIS_RIGHT_X, 1.0)
+	await frames(6)
+	axis(JOY_AXIS_RIGHT_X, 0.0)
+	await frames(2)
+	var grid: float = g.drift.grid
+	check(grid > 1.5, "the right stick turns the grid: %.1f" % grid)
+	axis(JOY_AXIS_LEFT_X, -1.0)
+	await frames(6)
+	axis(JOY_AXIS_LEFT_X, 0.0)
+	await frames(2)
+	check(g.drift.grid < grid and g.drift.grid > grid * 0.5, "the left stick turns it slowly: %.1f" % g.drift.grid)
+	hold("lt", true)
+	await frames()
+	check(g.zoom, "LT magnifies")
+	hold("lt", false)
+	await frames()
+	await shot("drift")
+	await press("a")
+	check(g.nav.rows.size() == 1 and g.nav.rows[0].get("drift") == roundi(g.drift.grid), "A logs the reading")
+	await press("view")
+	await press("menu")
+	check(g.guide.mode == "list", "the list works at the drift meter")
+	await press("menu")
+	await press("y")
+	check(g.seat() == "chart", "Y turns back to the table")
+	await point_at(tab.call(1))
+	await press("a")
+	check(d.computer.visible, "the computer, clicked on the desk")
+	await point_at(d.computer.to_screen(Vector2(-25, 10)))
+	await press("a")
+	check(g.nav.wind.y == 27, "A notes the wind: %s" % g.nav.wind)
+	await press("x")
+	check(g.nav.wind.y == 0, "X rubs it out")
+	await point_at(tab.call(0))
+	await press("a")
+	check(g.seat() == "drift", "the drift meter, clicked on the desk")
+	await press("b")
+	check(g.mode == "walk", "B leaves it")
 
 
 func radio() -> void:

@@ -45,7 +45,8 @@ one came through whole and 27 more could be pieced together.
 
 The course is true, and takes no account of the wind. In the storm that blows at 25 mph from a
 little north of west, and harder higher up, so holding the course exactly takes you east of the
-field. Ask again every minute or two and correct.
+field. Ask again every minute or two and correct. Or the navigator can
+[find the wind](navigator.md#find-the-wind) and give the pilot a heading that allows for it.
 
 Thunder takes about five seconds to reach you for each mile.
 
@@ -114,5 +115,4 @@ A mission is one entry in `scripts/flights.gd`: its weather, radio stations and 
 - The dinghy is in the same place every time.
 - Nobody attacks. There are no fighters on this mission.
 - No icing, lightning strikes or turbulence that breaks things.
-- Magnetic variation, and a way to measure drift. Both are the
-  [navigator's next stage](navigator.md#later-stages).
+- Nobody has to set the compass: the variation is set before you start, so it reads true.

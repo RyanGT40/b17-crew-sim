@@ -63,3 +63,6 @@
 26. `main.gd` split along its seams, from 2,264 lines to about 1,170: the cabin's tables in
     `layout.gd`, the world and camera in `views.gd`, the menus in `title.gd`, input in `inputs.gd`,
     sound in `sound.gd` and the scripted tours in `tours.gd`
+27. Navigator stage 2: the drift meter, the flight computer, compass variation and an exercise in a
+    wind nobody is told. The sea's foam now stays where it broke, because a grid lined up on foam that
+    slid down wind read 4° where the drift was 6

@@ -47,16 +47,17 @@ Suggested order. Ask Ryan before starting something large.
    crew, and adjust them. So far a scripted pilot's results have set the weather, the search and the
    static. Can a player find the runway, and the dinghy's dye, by eye? Can a navigator tell Gate
    Island and Fish Hook apart through the port window? Is the radio operator busy for long enough?
-   Does a bank read as cloud at speed, and is the aircraft easy to fly on the gauges inside it?
+   Does a bank read as cloud at speed, and is the aircraft easy to fly on the gauges inside it? Can a
+   navigator line the drift meter up by eye, and find the wind alone with a walk to the cockpit for
+   every turn?
 2. **The rest of the graphics plan.** After the sky, the sea, Sable and the aircraft's finish it
    goes on to the crew in period flying gear. Give it a flight test the crew can fly, as
    `cloud_route.gd`, `sea_route.gd`, `sable_route.gd` and `finish_route.gd` do, and time it in
    motion on integrated graphics. Wear on the skin and de-icer boots wait for photographs of this
    aircraft that show them
-3. **Navigation stage 2:** a drift meter, a wind triangle and magnetic variation. The wind is there
-   (`weather.gd`). Test that a crosswind carries the bomber off course and the navigator can use
-   observations to improve the next leg. [Later stages](docs/navigator.md#later-stages) cover
-   radio and celestial fixes.
+3. **Navigation stage 3:** radio fixes. Beacons to tune in, a loop to turn and bearings to plot, each
+   only as good as the compass it's read against. [Later stages](docs/navigator.md#later-stages) go
+   on to star sights. The tutorial stops at still air, and could cover finding the wind too.
 4. **More missions.** Ryan wants several on different maps, some starting on the runway and some in
    cruise. Something to bomb, with results the crew can see.
 5. **Let the crew pick things up.** Ryan's example is a first aid kit used to heal another player.

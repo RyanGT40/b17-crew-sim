@@ -65,7 +65,7 @@ func unhandled(event: InputEvent) -> void:
 		if g.started and not g.dead and g.radio_desk.visible:
 			g.radio_desk.mouse(event)
 		return
-	if g.mode == "nav" and not g.nav_window and event is InputEventMouse:
+	if g.mode == "nav" and not g.nav_window and not g.nav_drift and event is InputEventMouse:
 		if g.started and not g.dead:
 			g.desk.mouse(event)
 		return
@@ -124,7 +124,7 @@ func seat() -> String:
 		return "lost"
 	match g.mode:
 		"pilot": return "ground" if g.bomber.down else "air"
-		"nav": return "window" if g.nav_window else "chart"
+		"nav": return "window" if g.nav_window else "drift" if g.nav_drift else "chart"
 		"radio": return "radio" if g.radio_desk.visible else "cabin"
 		"gun": return "sight" if g.optics else "nose" if g.STATIONS[g.cur].get("bomb", false) else "gun"
 	return "walk"
@@ -284,14 +284,16 @@ func frame(dt: float) -> void:
 	var act: String = g.sticks.wait(dt)
 	if act != "":
 		perform(act)
-	if here in ["gun", "nose", "sight", "window"]:   # whatever was used last, or letting go of it could be missed
+	if here in ["gun", "nose", "sight", "window", "drift"]:   # whatever was used last, or letting go of it could be missed
 		var closer: bool = g.sticks.value("closer") > 0.4
 		if closer != _pad_zoom:
 			g.zoom = closer
 			_pad_zoom = closer
 	var turn: Vector2 = Vector2(g.sticks.value("look_x"), g.sticks.value("look_y"))
-	if g.mode == "gun":
+	if g.mode == "gun" or here == "drift":
 		turn += Vector2(g.sticks.value("move_x"), g.sticks.value("move_y")) * 0.22
+	if here == "drift":
+		turn.x += (held(KEY_RIGHT) - held(KEY_LEFT)) * 0.1
 	if turn != Vector2.ZERO and not here in POINTED:
 		look(turn * Sticks.TURN * dt)
 	# Show the picture once by itself, but never over someone's flying.
@@ -338,6 +340,11 @@ func key(k: Key) -> void:
 		g.radio_desk.key(k)
 	elif k == KEY_V and g.mode == "nav":
 		g._set_window(not g.nav_window)
+	elif k == KEY_G and g.mode == "nav" and not g.lesson.visible:
+		g._set_drift(not g.nav_drift)
+	elif g.mode == "nav" and g.nav_drift:
+		if k == KEY_SPACE:
+			g.drift.take()
 	elif g.mode == "nav" and (not g.nav_window or k == KEY_SPACE):
 		g.desk.key(k)
 	elif k == KEY_K and g.mode == "pilot" and g.nav.order != 0:
@@ -374,6 +381,8 @@ func look(rel: Vector2) -> void:
 	elif g.mode == "walk":
 		g.crew.yaw -= rel.x * s
 		g.crew.pitch = clampf(g.crew.pitch - rel.y * s, -1.35, 1.35)
+	elif g.nav_drift:
+		g.drift.turn(rel.x)
 	elif g.mode == "nav":
 		g.cl_yaw = clampf(g.cl_yaw - rel.x * s, -1.5, 2.35)
 		g.cl_pitch = clampf(g.cl_pitch - rel.y * s, -1.35, 1.2)

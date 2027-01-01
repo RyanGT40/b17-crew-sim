@@ -23,6 +23,7 @@ const Cockpit = preload("res://scripts/cockpit.gd")
 const Norden = preload("res://scripts/norden.gd")
 const Navigation = preload("res://scripts/navigation.gd")
 const Desk = preload("res://scripts/nav_desk.gd")
+const DriftMeter = preload("res://scripts/drift_meter.gd")
 const Tutorial = preload("res://scripts/nav_tutorial.gd")
 const Radio = preload("res://scripts/radio.gd")
 const RadioDesk = preload("res://scripts/radio_desk.gd")
@@ -82,7 +83,8 @@ var ocean_mat: ShaderMaterial
 var started := false
 var dead := false
 var mode := "walk"      # pilot | walk | gun | nav | radio
-var nav_window := false
+var nav_window := false  # the navigator is at the port window,
+var nav_drift := false   # or across the nose at the drift meter. Neither: at the table
 var view := "chase"     # chase | cockpit (pilot only)
 var cur := 0            # this player's station when not walking
 var near := -1
@@ -106,6 +108,7 @@ var cockpit = Cockpit.new()
 var norden = Norden.new()
 var nav = Navigation.new()
 var desk
+var drift = DriftMeter.new()
 var lesson = Tutorial.new()
 var radio = Radio.new()
 var radio_desk = RadioDesk.new()
@@ -228,6 +231,8 @@ func _ready() -> void:
 	desk = Desk.new()
 	desk.g = self
 	hud.add_child(desk)
+	drift.g = self
+	hud.add_child(drift)
 	radio_desk.g = self
 	hud.add_child(radio_desk)
 	hud.add_child(hud.sheet)
@@ -348,6 +353,7 @@ func _departure() -> void:
 		bomber.basis = Basis(Vector3.UP, yaw + asin(clampf(push / bomber.speed, -0.5, 0.5)))
 	elif f.start == "cruise":
 		bomber.position.y = f.get("height", bomber.position.y)
+		bomber.basis = Basis(Vector3.UP, -deg_to_rad(f.get("course", 0.0)))
 	if not bomber.down:
 		bomber.ap_alt = bomber.position.y
 		bomber.vel = bomber.flight_velocity(bomber.basis, bomber.speed)
@@ -402,8 +408,23 @@ func air_tick() -> int:
 	return maxi(0, int(net.tick if net.is_host() else net.est) - nav.epoch)
 
 
+## The true heading. Nobody aboard can see it: they have the compass.
 func heading() -> int:
 	return Navigation.bearing(Vector2(-bomber.basis.z.x, -bomber.basis.z.z))
+
+
+## Degrees the compass reads high. It finds magnetic north, and adds whatever variation the navigator
+## has set on his master indicator. The pilots' dial repeats that.
+func compass_error() -> int:
+	return nav.variation - Navigation.VARIATION
+
+
+func compass() -> int:
+	return posmod(heading() + compass_error(), 360)
+
+
+func _new_log(epoch: int) -> void:
+	nav.reset(epoch, flight().start != "cruise", flight().get("variation", Navigation.VARIATION))
 
 
 func _start_lesson() -> void:
@@ -427,7 +448,7 @@ func start_game(id := "") -> void:
 	flying = id if id != "" else chosen
 	radio.reset(flight().get("radio", false), flight().get("nets", Radio.NETS))
 	_departure()
-	nav.reset(net.tick, flight().start != "cruise")
+	_new_log(net.tick)
 	_load_guns()
 	owners.fill(0)
 	owners[0] = net.me()
@@ -474,6 +495,7 @@ func _return_to_title() -> void:
 	lesson.hide()
 	desk.hide()
 	nav_window = false
+	nav_drift = false
 	nav.reset(0)
 	radio.reset()
 	radio_desk.hide()
@@ -505,7 +527,7 @@ func restart(epoch := -1) -> void:
 		_departure()
 	else:
 		_conditions()
-	nav.reset(net.tick if epoch < 0 else epoch, flight().start != "cruise")
+	_new_log(net.tick if epoch < 0 else epoch)
 	radio.reset(radio.exercise, flight().get("nets", Radio.NETS))
 	if mode == "nav":
 		_set_window(false)
@@ -588,12 +610,23 @@ func _set_window(open: bool) -> void:
 	if open and (desk.down.is_finite() or desk.pan.is_finite()):
 		desk.cancel()   # the table won't get the button release at the window
 	nav_window = open
+	nav_drift = false
 	desk.refresh()
 	cl_pitch = -0.36
 	cl_yaw = 1.15
 	dragging = false
 	zoom = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if open else Input.MOUSE_MODE_VISIBLE
+
+
+## Turn round from the table to the drift meter on the other side of the nose, or back.
+func _set_drift(open: bool) -> void:
+	_set_window(false)
+	nav_drift = open
+	if open:
+		desk.cancel()
+		desk.refresh()
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func leave_station() -> void:
@@ -608,6 +641,7 @@ func leave_station() -> void:
 		st_fire[cur] = false
 	if mode == "nav":
 		nav_window = false
+		nav_drift = false
 		desk.cancel()
 		desk.hide()
 	if mode in ["nav", "radio"]:
@@ -848,6 +882,7 @@ func _process(delta: float) -> void:
 			_control_rows[action].text = sticks.describe(action)
 	if hud.visible:
 		desk.refresh()
+		drift.refresh()
 		if radio_desk.visible:
 			radio_desk.queue_redraw()
 		if lesson.visible:
@@ -1043,7 +1078,7 @@ func zone_text() -> String:
 	elif mode == "pilot":
 		t = "Chase camera" if view == "chase" else "Cockpit view"
 	elif mode == "nav":
-		t = "Port window" if nav_window else "Chart table"
+		t = "Port window" if nav_window else "Drift meter" if nav_drift else "Chart table"
 	else:
 		t = "Gun sight"
 	if net.online():
@@ -1071,6 +1106,8 @@ func hints_text() -> String:
 			return "{move} walk  ·  {look} look  ·  {take} take the station beside you  ·  nose forward, tail aft" + all
 		"window":
 			return "{look} look  ·  {zoom} lean in  ·  {window} chart  ·  {leave} leave"
+		"drift":
+			return "{turn_grid} turn the grid  ·  {fine_grid} slowly  ·  {zoom} magnify  ·  {take_drift} log the reading  ·  {drift} chart  ·  {leave} leave"
 		"chart":
 			return "{window} look outside  ·  {leave} leave table"
 		"sight":

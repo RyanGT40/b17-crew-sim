@@ -102,6 +102,10 @@ see [Testing](#testing).
   the sea below. There is no aircraft marker. Plot a course, call the pilot with a turn
   time, then look out of the port window to check where you are. Whoever takes over gets
   your chart and log, mistakes included.
+- **A wind to find.** [On one exercise](docs/navigator.md#find-the-wind) a wind nobody mentions carries
+  the bomber off course. The navigator lines up a grid on the sea's foam through the drift meter, on
+  two headings, and crosses the readings on a flight computer. Legs plotted after that allow for it.
+  Nothing aboard knows the real wind, so a careless reading gives a wrong one.
 - **A storm nobody has to send.** A front crosses the map on the
   [first mission](docs/storm.md). Its wind, gusts, cloud, lightning and radio static are
   worked out from two things: a place, and the flight's clock. Every machine gets the same gust
@@ -115,9 +119,10 @@ see [Testing](#testing).
   and the aircraft, and the sun moves with the flight's clock.
 - **A sea that shows the wind.** [The waves](docs/sea.md) lie across the flight's surface wind, the
   one the aircraft drifts in. Whitecaps cover as much of the sea as published measurements give for
-  that wind, and the sun's glitter spreads as they do. Surf breaks where the wind blows onto a
-  shore. The coast is drawn exactly where the chart and the wheels have it, and a ditched crew's
-  dye lies down wind of their dinghy. `sea_check.gd` measures all of it from the pictures.
+  that wind and fade where the waves broke, and the sun's glitter spreads as measured too. Surf
+  breaks where the wind blows onto a shore. The coast is drawn exactly where the chart and the
+  wheels have it, and a ditched crew's dye lies down wind of their dinghy. `sea_check.gd` measures
+  all of it from the pictures.
 - **A mission that needs three people.** The radio operator copies where a dinghy was seen, the
   navigator plots it, and the pilot flies there. Over it, the operator holds the transmitting key
   down so that ground stations can take bearings. On the way home, courses arrive in Morse with
@@ -190,7 +195,9 @@ forward through the crawlway under the pilots and press **E** at the table on th
 just short of the bombardier. [Fly the two-leg exercise to Fish Hook](docs/navigator.md).
 
 New to the table? **Navigator tutorial** on the title screen teaches it one step at a
-time, using the real controls. **F10** returns to the menu.
+time, using the real controls. **F10** returns to the menu. Once two legs in still air are easy,
+try **Navigation practice · wind and drift**, where
+[you have to find the wind](docs/navigator.md#find-the-wind).
 
 For [radio practice](docs/radio.md), pick **Radio practice** instead. Walk aft across the
 bomb bay catwalk and press **E** at **Radio operator**. Tune Red Crown on band 3, **5350 kc**.
@@ -204,7 +211,8 @@ The call starts at 08:00:20 and repeats every minute. One fighter comes in high 
 | Pilot | W/S pitch · A/D bank · Q/E rudder · R/F throttle · G gear · [ ] flaps · , . trim · P altitude hold · V cockpit/chase · drag to look · X leave seat |
 | In the cockpit | Hold right-click to lean in to the panel · click a switch · drag the throttles · K acknowledge the navigator's call |
 | On foot | WASD walk · mouse look (click to capture, Esc releases) · E take the station beside you |
-| Navigator | P pencil · D dividers · F visual fix · R dead reckoning · E eraser · C call selected leg · V window/chart · Space mark time · X leave |
+| Navigator | P pencil · D dividers · F visual fix · R dead reckoning · E eraser · C call selected leg · V window/chart · G drift meter · W flight computer · [ ] compass variation · Space mark time · X leave |
+| Drift meter | Mouse turns the grid · ←/→ turn it slowly · right-click magnifies · Space logs the reading · G chart · X leave |
 | Radio operator | P power · B band · drag tuning or use ←/→ · wheel or , . fine-tune · L log · ↑/↓ choose entry · C pass to crew · hold Space to transmit, on a mission · V cabin/desk · X leave |
 | On the ground | Space brakes · H parking brake · L tail wheel lock · 1 to 4 starters · T call the tower (also in the air) · Enter fly again after landing |
 | Any time | F1 lists every action at your seat · Tab reads a mission's orders · F10 twice for the menu |
@@ -297,6 +305,13 @@ godot --path . --resolution 1280x720 -s res://tools/ground_view_check.gd
 
 # Plot and fly two legs, record sightings and pass the chart on. Omit --headless for pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/navigator_check.gd
+
+# Set the compass, read the drift on two headings, find the wind and fly home by it. Omit --headless
+# for pictures.
+godot --headless --path . --fixed-fps 60 -s res://tools/wind_check.gd
+
+# Does the foam, as drawn, pass the drift meter the way the ground does? Needs a display.
+godot --path . --resolution 1280x720 --disable-vsync --fixed-fps 60 -s res://tools/wind_check.gd -- sea
 
 # Take the whole navigator tutorial with real mouse and key input.
 godot --headless --path . --fixed-fps 60 -s res://tools/nav_tutorial_check.gd
@@ -512,6 +527,7 @@ before. Those were single runs.
 | `scripts/norden.gd` | The bombsight: marking, steering and release |
 | `scripts/navigation.gd` | The crew's watch, flight log, course calls and acknowledgements |
 | `scripts/nav_desk.gd`, `scripts/nav_chart.gd` | Plotting tools, instruments and the sheets on the table |
+| `scripts/drift_meter.gd`, `scripts/flight_computer.gd` | The navigator's drift meter, and the disc that turns its readings into a wind |
 | `scripts/nav_tutorial.gd` | The navigator tutorial's steps and prompts |
 | `scripts/radio.gd` | Timed Morse traffic, receiver audio, watch log and interphone calls |
 | `scripts/radio_desk.gd`, `scripts/radio_face.gd` | Receiver controls, listening schedule and log, including the set and paper in the cabin |
@@ -545,8 +561,8 @@ notes for each folder and [the project's status](docs/dev/status.md) are.
 - [Sable](docs/sable.md#not-there-yet) has no dispersal pans or bomb store, its hangars don't open,
   and nothing on the field moves.
 - One throttle moves all four engines, and the new ground controls have keys but no switches to click.
-- The [navigator](docs/navigator.md) works in true headings and has no way to measure the wind yet.
-  Drift, radio bearings on the chart and star sights are later stages.
+- The [navigator](docs/navigator.md#later-stages) can't plot radio bearings or take star sights yet, and
+  the log doesn't allow for turns.
 - The [radio](docs/radio.md) operator can send one long dash for direction finders on a mission,
   but can't send words yet.
 - A packaged build, so people can play without installing Godot.

@@ -170,7 +170,7 @@ func _initialize() -> void:
 	await frames(60)
 	table()
 	devices()
-	for act in [title, ground, air, walk, guns, chart, wind, compass, radio, mission, transmitting, sheets, moved, unplugged, cold, wrecked, lost]:
+	for act in [title, ground, air, walk, guns, chart, wind, compass, stars, radio, mission, transmitting, sheets, moved, unplugged, cold, wrecked, lost]:
 		await act.call()
 	for seat in Seats.SEATS:
 		for r in Seats.rows(seat):
@@ -817,6 +817,112 @@ func compass() -> void:
 	check(g.seat() == "compass" and g.guide.mode == "", "it is in the list too, and nothing is left in front of it")
 	await press("b")
 	check(g.mode == "walk", "B leaves it")
+
+
+## By night: the star card, the astrodome, the sextant and the astrocompass.
+func stars() -> void:
+	await start("stars")
+	await press("b", true)
+	await sit(g.NAV)
+	var d = g.desk
+	var s = g.sextant
+	var tab := func(i: int) -> Vector2: return d.get_global_transform_with_canvas() * d._tab(d.TOOLS.size() + i).get_center()
+	await point_at(tab.call(3))
+	await press("a")
+	check(d.card.visible, "the star card, clicked on the desk")
+	var vega: int = s.Almanac.names().find("VEGA")
+	await point_at(d.get_global_transform_with_canvas() * (d.MAP.position + d.card._choices()[vega].get_center()))
+	await press("a")
+	check(s.star == vega, "point at a star and A picks it")
+	await point_at(d.get_global_transform_with_canvas() * (d.MAP.position + d.card.GO.get_center()))
+	await press("a")
+	check(g.seat() == "dome", "and the button on the card goes up to the dome")
+	says(plain(g.hints_text()), "[A] sextant", "the hint line names the pad's buttons")
+	var was: float = s.yaw
+	axis(JOY_AXIS_RIGHT_X, 1.0)
+	await frames(10)
+	axis(JOY_AXIS_RIGHT_X, 0.0)
+	await frames(2)
+	check(absf(wrapf(s.yaw - was, -180, 180)) > 4.0, "the right stick looks round")
+	hold("lt", true)
+	await frames()
+	check(g.zoom, "LT looks closer from the dome")
+	hold("lt", false)
+	await press("view")
+	await press("menu")
+	await press("menu")
+	await press("lb")
+	check(d.card.visible and not g.nav_dome, "LB comes down to the card")
+	await point_at(tab.call(4))
+	await press("a")
+	check(g.seat() == "dome", "up again, from the desk")
+	await press("a")
+	check(g.seat() == "sextant" and not s.running, "A takes up the sextant")
+	says(plain(g.hints_text()), "[A] start the pencil", "and its line of keys")
+	was = s.height
+	axis(JOY_AXIS_RIGHT_Y, -1.0)
+	await frames(10)
+	axis(JOY_AXIS_RIGHT_Y, 0.0)
+	await frames(2)
+	var fast: float = s.height - was
+	check(fast > 0.5, "the right stick, pushed up, sets the height: %.2f degrees" % fast)
+	was = s.height
+	axis(JOY_AXIS_LEFT_Y, -1.0)
+	await frames(10)
+	axis(JOY_AXIS_LEFT_Y, 0.0)
+	await frames(2)
+	check(s.height > was and s.height - was < fast * 0.5, "the left stick does it slowly: %.3f degrees" % (s.height - was))
+	hold("lt", true)
+	await frames()
+	check(g.zoom, "LT is the telescope")
+	hold("lt", false)
+	await press("a")
+	check(s.running, "A starts the pencil")
+	await press("view")
+	await press("menu")
+	await press("menu")
+	await frames(60 * 12)
+	await shot("sextant")
+	await press("a")
+	check(not s.running and g.nav.rows.size() == 2 and g.nav.rows[1].kind == "sight" and g.nav.rows[1].star == vega, "A stops it and logs the sight")
+	await press("x")
+	check(g.seat() == "dome", "X puts the sextant down")
+	await press("x")
+	check(g.seat() == "astro", "and X again takes the astrocompass")
+	was = s.yaw
+	axis(JOY_AXIS_RIGHT_X, -1.0)
+	await frames(10)
+	axis(JOY_AXIS_RIGHT_X, 0.0)
+	await frames(2)
+	check(absf(wrapf(s.yaw - was, -180, 180)) > 0.5, "the right stick turns it")
+	var set: int = g.nav.variation
+	await press("left")
+	await press("left")
+	await press("right")
+	check(g.nav.variation == set - 1, "the D-pad sets the compass")
+	await press("lt")
+	await press("view")
+	await press("menu")
+	await press("menu")
+	await press("x")
+	check(g.seat() == "dome", "X puts it away")
+	await press("x")
+	await press("y")
+	check(g.seat() == "chart", "Y goes down to the table from the astrocompass")
+	for way in [[], ["a"], ["x"]]:       # the dome, the sextant, the astrocompass
+		await point_at(tab.call(4))
+		await press("a")
+		for k in way:
+			await press(k)
+		await press("y")
+		check(g.seat() == "chart", "Y goes down to the table")
+		await point_at(tab.call(4))
+		await press("a")
+		for k in way:
+			await press(k)
+		await press("b")
+		check(g.mode == "walk", "B leaves %s" % [way])
+		await sit(g.NAV)
 
 
 func radio() -> void:

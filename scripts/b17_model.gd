@@ -163,7 +163,7 @@ static func build(b: Node3D) -> Dictionary:
 					pieces[part].append([split[part], mat])
 		if changed:
 			mi.mesh = keep
-	var parts = {"props": _props(b, pieces), "turrets": _turrets(b, pieces, arms, scene, to_b), "lights": _lights(b),
+	var parts = {"props": _props(b, pieces), "turrets": _turrets(b, pieces, arms, scene, to_b), "lights": _lights(b), "night": _night_lights(b),
 		"gear": _gear(scene, to_b), "surfaces": _surfaces(scene, to_b), "controls": _controls(inner, to_b),
 		"bombs": _bombs(inner), "solids": _solids(inner, to_b), "items": Items.gather(inner, to_b)}
 	# The mesh is shared, but two bombers must not share the same readings.
@@ -799,6 +799,41 @@ static func _lights(b: Node3D) -> Array:
 		b.add_child(l)
 		out.append(l)
 	return out
+
+
+## The lamps that are only worth lighting by night: the one on a bent neck over the navigator's chart
+## (props.py), with what the paper throws back, and a glimmer on the flight deck to walk by.
+static func _night_lights(b: Node3D) -> Array:
+	var desk := SpotLight3D.new()
+	desk.position = Vector3(-0.752, -0.172, -8.725)
+	desk.basis = Basis.looking_at(Vector3(0.15, -1.0, -0.1), Vector3.FORWARD)
+	desk.spot_range = 1.2
+	desk.spot_angle = 64.0
+	desk.spot_angle_attenuation = 1.4
+	desk.light_energy = 0.34
+	var out: Array = [desk]
+	for l in [[Vector3(-0.60, -0.10, -8.95), 1.9, 0.075], [Vector3(0.0, 0.62, -6.55), 2.1, 0.035]]:
+		var glim := OmniLight3D.new()
+		glim.position = l[0]
+		glim.omni_range = l[1]
+		glim.omni_attenuation = 1.2
+		glim.light_energy = l[2]
+		out.append(glim)
+	for l: Light3D in out:
+		l.light_color = Color(1.0, 0.80, 0.56)
+		l.light_specular = 0.2
+		l.shadow_enabled = false
+		l.visible = false
+		b.add_child(l)
+	return out
+
+
+## Turned up for the night, and the dome lights aft turned down.
+static func show_night(parts: Dictionary, on: bool) -> void:
+	for l: Light3D in parts.night:
+		l.visible = on
+	for l: Light3D in parts.lights:
+		l.light_energy = 0.10 if on else 0.22
 
 
 ## Rough hit volumes in aircraft space: "f" fuselage/tail, "w" wing, "" miss.

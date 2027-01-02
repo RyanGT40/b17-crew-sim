@@ -24,6 +24,7 @@ const Norden = preload("res://scripts/norden.gd")
 const Navigation = preload("res://scripts/navigation.gd")
 const Desk = preload("res://scripts/nav_desk.gd")
 const DriftMeter = preload("res://scripts/drift_meter.gd")
+const Sextant = preload("res://scripts/sextant.gd")
 const RadioCompass = preload("res://scripts/radio_compass.gd")
 const Beacons = preload("res://scripts/beacons.gd")
 const Tutorial = preload("res://scripts/nav_tutorial.gd")
@@ -34,6 +35,7 @@ const Field = preload("res://scripts/field.gd")
 const Landing = preload("res://scripts/landing.gd")
 const Weather = preload("res://scripts/weather.gd")
 const Storm = preload("res://scripts/storm.gd")
+const Night = preload("res://scripts/night.gd")
 const Mission = preload("res://scripts/mission.gd")
 const Dinghy = preload("res://scripts/dinghy.gd")
 const Orders = preload("res://scripts/orders.gd")
@@ -88,7 +90,8 @@ var started := false
 var dead := false
 var mode := "walk"      # pilot | walk | gun | nav | radio
 var nav_window := false  # the navigator is at the port window,
-var nav_drift := false   # or across the nose at the drift meter. Neither: at the table
+var nav_drift := false   # across the nose at the drift meter,
+var nav_dome := false    # or up in the astrodome. None of them: at the table
 var view := "chase"     # chase | cockpit (pilot only)
 var cur := 0            # this player's station when not walking
 var near := -1
@@ -113,6 +116,7 @@ var norden = Norden.new()
 var nav = Navigation.new()
 var desk
 var drift = DriftMeter.new()
+var sextant = Sextant.new()
 var finder = RadioCompass.new()
 var lesson = Tutorial.new()
 var radio = Radio.new()
@@ -145,6 +149,7 @@ var field = Field.new()
 var landing = Landing.new()
 var weather = Weather.new()
 var storm = Storm.new()
+var night = Night.new()
 var mission = Mission.new()
 var dinghy = Dinghy.new()
 var orders = Orders.new()
@@ -239,6 +244,8 @@ func _ready() -> void:
 	hud.add_child(desk)
 	drift.g = self
 	hud.add_child(drift)
+	sextant.g = self
+	hud.add_child(sextant)
 	radio_desk.g = self
 	hud.add_child(radio_desk)
 	hud.add_child(hud.sheet)
@@ -387,6 +394,10 @@ func _conditions() -> void:
 	bomber.lift = 0.0
 	bomber.wet = 0.0
 	bomber.load = f.get("load", 1.0)
+	bomber.weave = deg_to_rad(f.get("weave", 0.0))
+	Navigation.hour = weather.hour
+	field.open = f.get("open", false)
+	Model.show_night(bomber.parts, weather.night)
 	storm.begin(f)
 	dinghy.begin(f)
 	report_t = 0.0
@@ -407,11 +418,19 @@ func _move_origin() -> void:
 	ocean_mat.set_shader_parameter("origin_offset", Vector2(fposmod(ox, 24000.0), fposmod(oz, 24000.0)))
 	ocean_mat.set_shader_parameter("fine_offset", Vector2(fposmod(ox, 240.0), fposmod(oz, 240.0)))
 	ocean_mat.set_shader_parameter("field_centre", Field.CENTRE - bomber.origin)
+	var s := Field.STRAIT
+	ocean_mat.set_shader_parameter("strait", Vector3(s.x - ox, s.y - oz, s.z if field.open else 0.0))
 
 
 func nav_time() -> int:
 	var t = net.tick if net.is_host() else net.est
 	return maxi(0, floori((t - nav.epoch) * net.TICK))
+
+
+## Seconds after midnight by the navigator's watch, for the almanac. The sky is drawn by it as well: between two
+## clocks, every four seconds of difference would put his line a mile out.
+func almanac_time() -> float:
+	return Navigation.hour * 3600.0 + maxf(0.0, ((net.tick if net.is_host() else net.est) - nav.epoch) * net.TICK)
 
 
 ## Ticks since 0800, which is how the radio keeps time.
@@ -427,7 +446,7 @@ func heading() -> int:
 ## Degrees the compass reads high. It finds magnetic north, and adds whatever variation the navigator
 ## has set on his master indicator. The pilots' dial repeats that.
 func compass_error() -> int:
-	return nav.variation - Navigation.VARIATION
+	return nav.variation - Navigation.VARIATION + flight().get("deviation", 0)
 
 
 func compass() -> int:
@@ -437,7 +456,7 @@ func compass() -> int:
 func _new_log(epoch: int) -> void:
 	var f := flight()
 	nav.reset(epoch, f.start != "cruise" or f.has("at"), f.get("variation", Navigation.VARIATION),
-		[f.estimate, roundi(f.course), roundi(f.power.y)] if f.has("estimate") else [])
+		[f.estimate, roundi(f.course) + f.get("deviation", 0), roundi(f.power.y)] if f.has("estimate") else [])
 
 
 func _start_lesson() -> void:
@@ -509,6 +528,7 @@ func _return_to_title() -> void:
 	desk.hide()
 	nav_window = false
 	nav_drift = false
+	nav_dome = false
 	nav.reset(0)
 	radio.reset()
 	radio_desk.hide()
@@ -622,8 +642,11 @@ func enter_station(i: int) -> void:
 func _set_window(open: bool) -> void:
 	if open and (desk.down.is_finite() or desk.pan.is_finite()):
 		desk.cancel()   # the table won't get the button release at the window
+	if nav_dome:
+		sextant.close()
 	nav_window = open
 	nav_drift = false
+	nav_dome = false
 	desk.refresh()
 	cl_pitch = -0.36
 	cl_yaw = 1.15
@@ -647,7 +670,31 @@ func _set_finder(open: bool) -> void:
 	_set_window(false)
 	desk.cancel()
 	desk.computer.hide()
+	desk.card.hide()
 	desk.box.visible = open
+
+
+## The star card, and the astrodome over the table, are only any use by night.
+func _set_card(open: bool) -> void:
+	var naming: int = desk.chart.picked
+	_set_window(false)
+	desk.cancel()
+	desk.chart.picked = naming
+	desk.computer.hide()
+	desk.box.hide()
+	desk.card.visible = open
+	desk.card.queue_redraw()
+
+
+func _set_dome(open: bool) -> void:
+	_set_window(false)
+	nav_dome = open
+	if open:
+		desk.cancel()
+		desk.card.hide()
+		sextant.open()
+		desk.refresh()
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func leave_station() -> void:
@@ -663,8 +710,11 @@ func leave_station() -> void:
 	if mode == "nav":
 		finder.hand = 0.0
 		finder.tell()
+		if nav_dome:
+			sextant.close()
 		nav_window = false
 		nav_drift = false
+		nav_dome = false
 		desk.cancel()
 		desk.hide()
 	if mode in ["nav", "radio"]:
@@ -697,7 +747,9 @@ func turrets_of(s: int) -> Array:
 # --- crew avatars ----------------------------------------------------------------
 
 func pack_crew() -> Array:
-	return [-1 if mode == "walk" else cur, crew.position.x, crew.position.y - 0.4, crew.eye, crew.position.z, crew.yaw, my_name]
+	var aloft := 0 if mode != "nav" or not nav_dome else 2 if sextant.tool == "sextant" else 1
+	return [-1 if mode == "walk" else cur, crew.position.x, crew.position.y - 0.4, crew.eye, crew.position.z,
+		-deg_to_rad(sextant.yaw) if aloft else crew.yaw, my_name, aloft]
 
 
 func update_avatar(id: int, s: Array) -> void:
@@ -796,9 +848,11 @@ func _tick(dt: float) -> void:
 		else:
 			bomber.animate(dt)
 		net.client_tick()
+	bomber.hang(dt)
 	radio.hiss = weather.interference(here(), bomber._t)
 	if started and not dead:
 		finder.tick(dt)
+		sextant.tick()
 	if started and not dead:
 		norden.tick(self)
 		if mode == "walk":
@@ -840,6 +894,7 @@ func _process(delta: float) -> void:
 	if hud.visible:
 		desk.refresh()
 		drift.refresh()
+		sextant.refresh()
 		if radio_desk.visible:
 			radio_desk.queue_redraw()
 		if lesson.visible:
@@ -1035,7 +1090,7 @@ func zone_text() -> String:
 	elif mode == "pilot":
 		t = "Chase camera" if view == "chase" else "Cockpit view"
 	elif mode == "nav":
-		t = "Port window" if nav_window else "Drift meter" if nav_drift else "Chart table"
+		t = "Port window" if nav_window else "Drift meter" if nav_drift else "Astrodome" if nav_dome else "Chart table"
 	else:
 		t = "Gun sight"
 	if net.online():
@@ -1065,6 +1120,12 @@ func hints_text() -> String:
 			return "{look} look  ·  {zoom} lean in  ·  {window} chart  ·  {leave} leave"
 		"drift":
 			return "{turn_grid} turn the grid  ·  {fine_grid} slowly  ·  {zoom} magnify  ·  {take_drift} log the reading  ·  {drift} chart  ·  {leave} leave"
+		"dome":
+			return "{look} look  ·  {zoom} closer  ·  {sextant} sextant  ·  {astrocompass} astrocompass  ·  {star_card} star card  ·  {dome} table  ·  {leave} leave"
+		"sextant":
+			return "{look} height and bearing  ·  {fine} slowly  ·  {pencil_run} %s  ·  {zoom} telescope  ·  {sextant} put it down  ·  {leave} leave" % ("stop the pencil" if sextant.running else "start the pencil")
+		"astro":
+			return "{look} turn it  ·  {zoom} closer  ·  {variation_west}{variation_east} set the compass  ·  {astrocompass} put it away  ·  {leave} leave"
 		"chart", "compass":
 			return "{window} look outside  ·  {leave} leave table"
 		"sight":

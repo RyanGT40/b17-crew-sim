@@ -40,6 +40,7 @@ class Pose:
 	var toes: Array[float] = [0.0, 0.0]                ## bent up, in radians
 	var knee: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]                     ## a place it points towards
 	var paper := INF                                   ## how high the sheet is that he's writing on, if he is
+	var sextant := false                               ## he has the sextant to his eye
 
 	## Everything moved and turned together.
 	func moved(by: Transform3D) -> Pose:
@@ -97,6 +98,7 @@ var joints := PackedVector3Array()
 var body: MeshInstance3D
 var harness: MeshInstance3D
 var pencil: Node3D                  # in his right hand once he has needed one
+var sextant: Node3D                 # and in both, before his eye
 var _masks: Array[MeshInstance3D] = []
 var _from: Array[Quaternion] = []
 var _from_hips := Vector3.ZERO
@@ -211,6 +213,8 @@ func pose(p: Pose, k := 1.0) -> void:
 		skel.set_bone_pose_rotation(i, _local[i])
 	if p.paper != INF or pencil != null:
 		_write(p.paper if k >= 1.0 else INF)
+	if p.sextant or sextant != null:
+		_sight(p.sextant and k >= 1.0)
 
 
 ## Puts a pencil in his right hand with its point on the paper: between the tips of his thumb and first finger,
@@ -245,6 +249,38 @@ static func _sharpened() -> Node3D:
 		n.position.y = part[4] + part[3] * 0.5
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		out.add_child(n)
+	Finish.apply([out])
+	return out
+
+
+## Holds the sextant up to the eye he has just been given. His hands are put to it by the pose.
+func _sight(on: bool) -> void:
+	if sextant == null:
+		sextant = _instrument()
+		add_child(sextant)
+	sextant.visible = on
+	sextant.transform = Transform3D(Basis(turned[bone.eye]), joints[bone.eye])
+
+
+## The A-10A, near enough to know it by: a black case as big as a fist with a rubber eyepiece, a window for the
+## star, the recording disc on its left side and the knob that turns the prism on its right. His eye is at the origin.
+static func _instrument() -> Node3D:
+	var out := Node3D.new()
+	var black := Geo.mat(Color("1c1d1e"), 0.1, 0.55)
+	black.resource_name = "sextant"
+	var rubber := Geo.mat(Color("0d0d0d"), 0.0, 0.9)
+	rubber.resource_name = "sextant_rubber"
+	var bare := Geo.mat(Color("8f8c83"), 0.7, 0.4)
+	bare.resource_name = "sextant_bare"
+	var across := Vector3(0, 0, PI / 2)
+	var parts := [Geo.box(out, Vector3(0.066, 0.092, 0.080), black, Vector3(0, 0.008, -0.088)),
+		Geo.box(out, Vector3(0.034, 0.030, 0.040), black, Vector3(0, 0.064, -0.104)),
+		Geo.cyl(out, 0.015, 0.018, 0.034, rubber, Vector3(0, 0, -0.034), Vector3(PI / 2, 0, 0)),
+		Geo.cyl(out, 0.037, 0.037, 0.018, black, Vector3(-0.041, 0.016, -0.088), across, 24),
+		Geo.cyl(out, 0.030, 0.030, 0.003, bare, Vector3(-0.0505, 0.016, -0.088), across, 24),
+		Geo.cyl(out, 0.016, 0.016, 0.020, black, Vector3(0.042, 0.022, -0.100), across)]
+	for part: MeshInstance3D in parts:
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	Finish.apply([out])
 	return out
 

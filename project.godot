@@ -70,6 +70,10 @@ solar={
 "type": "vec4",
 "value": Vector4(0, 1, 0, 1)
 }
+sky_light={
+"type": "vec3",
+"value": Vector3(1, 1, 1)
+}
 storm_edge={
 "type": "vec4",
 "value": Vector4(0, 1, -1000000000, 1)

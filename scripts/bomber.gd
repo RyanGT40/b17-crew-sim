@@ -26,6 +26,9 @@ var autopilot := false
 ## sees it on the direction indicator instead.
 var steer := 0.0
 const STEER_BANK := 0.3
+var weave := 0.0           # how far the autopilot's hunting banks it, radians. Only where a flight asks for it
+var plumb := Vector3.DOWN  # down, as it feels aboard
+var _was := 105.0          # the speed a tick ago
 ## Fitted together to the chart. Accelerations in m/s² at 55,000 lb: full power standing
 ## still, its fall for each m/s, form drag at 235 mph and 2,400 m, and drag due to lift there.
 const THRUST := 2.85
@@ -365,6 +368,23 @@ func fly(dt: float, input: Vector3, manual: bool, orbit: bool, props := true, br
 		animate(dt)
 
 
+## An autopilot hunts about the course it is holding, a little to one side and then the other, so slowly
+## that nobody aboard notices. Two swings that take so many seconds each.
+func _wander(one: float, other: float) -> float:
+	return cos(TAU * _t / one) + 0.6 * cos(TAU * _t / other + 1.0)
+
+
+## Which way a plumb line hangs aboard, and so where a sextant's bubble says down is: gravity, less what
+## it takes to turn the aircraft and change its speed. In a turn that is square to the wings, however far
+## they are from level. The bubble takes a moment to follow. Every machine works it out for itself.
+func hang(dt: float) -> void:
+	var ahead := Vector3(-basis.z.x, 0, -basis.z.z).normalized()
+	var faster := clampf((speed - _was) / dt, -2.0, 2.0)
+	_was = speed
+	var pull := Vector3.DOWN * 9.81 - ahead * faster + ahead.cross(Vector3.UP) * speed * _turn_rate(basis.x.y)
+	plumb = plumb.lerp(pull.normalized(), minf(1.0, dt / 0.6)).normalized()
+
+
 func _airborne(dt: float, input: Vector3, manual: bool, orbit: bool) -> void:
 	var fwd = -basis.z
 	var right = basis.x
@@ -376,9 +396,9 @@ func _airborne(dt: float, input: Vector3, manual: bool, orbit: bool) -> void:
 	var ro = input.z
 	if not manual:
 		ya = 0.0
-		var bank = -0.12 if orbit else -STEER_BANK * steer
+		var bank = -0.12 if orbit else -STEER_BANK * steer + weave * _wander(41.0, 23.0)
 		ro = clampf((bank - atan2(right.y, basis.y.y)) * 2.7, -1.0, 1.0)
-		var climb = clampf((ap_alt - position.y) / 580.0, -0.08, 0.08)
+		var climb = clampf((ap_alt - position.y) / 580.0, -0.08, 0.08) + 0.35 * weave * _wander(67.0, 37.0)
 		# Prefer lowering the nose to trying to hold height through a stall.
 		climb = minf(climb, (margin - 1.18) * 0.48)
 		pi = (climb - lift_bias - fwd.y) * 5.0

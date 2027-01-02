@@ -462,9 +462,11 @@ def astrodome(K, meshes, skin, shell):
     for _ in range(12):                                      # the lining's facets would make it wavy
         low = [(low[i - 1] + 2 * low[i] + low[(i + 1) % len(low)]) / 4 for i in range(len(low))]
     low = [spot(t, 0.216, h - 0.028) for t, h in zip(turn, low + low[:1])]
-    sheet(K, "dome_coaming", [[spot(t, 0.216, rise), p] for t, p in zip(turn, low)], "strut")
+    # Its top edge tucks in behind the flange.
+    sheet(K, "dome_coaming", [[spot(t, 0.2168, rise), spot(t, 0.216, rise - 0.004), p] for t, p in zip(turn, low)], "strut")
     K.sweep("dome_lip", [(-0.002, 0.0), (-0.002, -0.003), (0.022, -0.003), (0.022, 0.0)], [(p, f[1], f[2]) for p, f in zip(low, fr)], "strut", caps=False)
-    planes, area = round_planes(at, (side, aft), (DOME_R, DOME_R), 32), []
+    # Cut behind the coaming. Any closer in, and slivers of the cut skin stand in front of it.
+    planes, area = round_planes(at, (side, aft), (DOME_R + 0.005, DOME_R + 0.005), 32), []
     for o in meshes:
         if "texture" in material(o) or "alu" in [m.name for m in o.data.materials]:
             a = cut(o, lambda c: c.y > 0.45 and -9.95 < c.z < -8.40 and abs(c.x) < 0.5, planes)

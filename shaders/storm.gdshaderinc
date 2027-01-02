@@ -4,11 +4,17 @@ global uniform vec4 storm_edge;    // the way it moves (east, south), metres the
 global uniform vec4 storm_eye;     // the eye's height and place along the front, murk round it for each metre, how heavy this squall is
 global uniform vec4 storm_light;   // the colour of the murk, and lightning
 global uniform float storm_rain;
+global uniform vec3 sky_light;      // all the light there is out of doors, against a day's. 1 by day
+
+// How much a low sun reddens the haze. The moon does too, but the eye sees no colour that faint.
+float sunset(float up) {
+	return sky_light.g < 0.5 ? 0.0 : 1.0 - smoothstep(0.08, 0.5, up);
+}
 
 // The distant sea and the sky above it have to tend to the same colour.
 vec3 horizon_haze(float scatter, float low) {
 	vec3 blue = mix(vec3(0.54, 0.69, 0.83), vec3(0.85, 0.85, 0.82), scatter);
-	return mix(blue, vec3(0.91, 0.58, 0.32), low * (0.3 + 0.7 * scatter));
+	return sky_light * mix(blue, vec3(0.91, 0.58, 0.32), low * (0.3 + 0.7 * scatter));
 }
 
 float storm_behind(vec2 from_eye) {

@@ -37,7 +37,7 @@ behind, and each can be seen and reached from the way through the aircraft.
 | 2 hand cranks and 2 extensions | Radio room, by the door to the waist and along the right wall | Wind down the wheels or flaps, or work the bomb doors, when the motors fail |
 | Emergency radio | Waist, right side, just behind the radio room | Yellow, waterproof and worked by a handle. It called for help from a dinghy |
 | 8 parachute packs | One for each man except the two pilots | Clipped to a harness before jumping |
-| Octant | Nose, on the floor by the bulkhead | Measured the height of a star |
+| Octant | Nose, on the floor by the bulkhead | Measured the height of a star. The navigator [uses one](navigator.md#find-yourself-by-the-stars) by night, but not this one |
 | Box of spare rounds | Waist, left side | .50 calibre, already in links |
 
 ## What it's based on

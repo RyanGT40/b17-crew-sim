@@ -52,6 +52,13 @@ Something counts as hidden once the cloud has taken away 85% of its contrast.
   about 50° N. It doesn't set: on a long flight it stays about 5° above the horizon.
 - The sea fades into the colour of the sky at the horizon, so there is no line where the sea ends.
 
+## By night
+
+[One flight](navigator.md#find-yourself-by-the-stars) is at night, in the small hours of 13 April 1944. Its sky has
+every star down to magnitude 5.5, and the moon, four-fifths full and low in the south-east. Moonlight is sunlight, so
+the clouds, the sea and the aircraft are lit as they are by day and then turned down, more in the red than the blue,
+as it looks to an eye that's used to the dark. Really even a full moon is some 400,000 times dimmer than the sun.
+
 ## In the storm
 
 Behind the front's leading edge, the banks are part of its cloud. From under the front you can't

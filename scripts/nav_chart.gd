@@ -4,6 +4,7 @@ extends Control
 const Nav = preload("res://scripts/navigation.gd")
 const Field = preload("res://scripts/field.gd")
 const Beacons = preload("res://scripts/beacons.gd")
+const Almanac = preload("res://scripts/almanac.gd")
 const PAPER = preload("res://shaders/chart.gdshader")
 const INK := Color("283835")
 const LEAD := Color("2c3850")
@@ -12,6 +13,9 @@ const GREEN := Color("2a6449")   # lines of position
 const GRID := Color(0.12, 0.20, 0.22, 0.29)
 const INITIAL := Vector2(0, -6250)
 const METRES := 33.0
+## The second sheet, for a flight out over the ocean: the sea west of the strait, with latitude and longitude.
+const OCEAN := Vector2(-46000, -3000)
+const OCEAN_METRES := 250.0
 # Fictional names on the first sheet. These are label positions, not target points.
 const NAMES := {
 	"Gate I.": Vector2(-2350, -8250), "Fish Hook": Vector2(3690, -13200),
@@ -27,6 +31,7 @@ var face := SystemFont.new()
 var type := SystemFont.new()
 var centre := INITIAL
 var metres := METRES
+var open := false        # the ocean's sheet is on the table
 var selected := 0
 var pin := Vector2.INF
 var tip := Vector2.INF
@@ -56,6 +61,15 @@ func setup(book, ocean: ShaderMaterial) -> void:
 	pan_to(INITIAL)
 
 
+## Put the right sheet on the table, in the middle and at the scale it was printed.
+func lay_out(flight: Dictionary) -> void:
+	open = flight.get("open", false)
+	metres = OCEAN_METRES if open else METRES
+	var s := Field.STRAIT
+	paper.material.set_shader_parameter("strait", Vector3(s.x, s.y, s.z if open else 0.0))
+	pan_to(OCEAN if open else INITIAL)
+
+
 func pan_to(p: Vector2) -> void:
 	centre = p.limit_length(950000)
 	paper.size = size
@@ -66,7 +80,7 @@ func pan_to(p: Vector2) -> void:
 
 func zoom_at(p: Vector2, factor: float) -> void:
 	var fixed := ground(p)
-	metres = clampf(metres * factor, 5.0, METRES)
+	metres = clampf(metres * factor, 5.0, OCEAN_METRES * 1.3 if open else METRES)
 	pan_to(centre + fixed - ground(p))
 
 
@@ -83,14 +97,14 @@ func to_screen(world: Vector2) -> Vector2:
 
 
 ## The rows of the log that are marks on the paper. A drift reading is an angle, and has no place. A
-## bearing is a line.
+## bearing is a line, and so is a sight.
 func placed() -> Array:
-	return nav.rows.filter(func(r): return not r.kind in ["drift", "bearing"])
+	return nav.rows.filter(func(r): return r.kind != "drift" and not r.kind in Nav.LINES)
 
 
-## The bearings that have been laid from a station.
+## The bearings that have been laid from a station, and the sights from where he thought he was.
 func lines() -> Array:
-	return nav.rows.filter(func(r): return r.kind == "bearing" and r.a.is_finite())
+	return nav.rows.filter(func(r): return r.kind in Nav.LINES and r.a.is_finite())
 
 
 ## A station to lay a bearing from: a beacon, or Sable, whose direction finder gives the course home.
@@ -141,7 +155,7 @@ func nearest_line(p: Vector2) -> int:
 	for r in lines():
 		var line: Array = Nav.line(r)
 		var off: Vector2 = p - point(line[0])
-		var away := absf(off.cross(line[1])) if r.both or off.dot(line[1]) > 0 else off.length()
+		var away := absf(off.cross(line[1])) if r.kind == "sight" or r.both or off.dot(line[1]) > 0 else off.length()
 		if away <= best:
 			best = away
 			id = r.id
@@ -194,7 +208,9 @@ func _draw() -> void:
 		return
 	var dp := point(Vector2.ZERO)
 	var step := Nav.MILE / metres
-	for axis in 2:
+	if open:
+		_graticule()
+	for axis in 0 if open else 2:
 		var end := size[axis]
 		var along := Vector2.RIGHT if axis == 0 else Vector2.DOWN
 		var across := Vector2.DOWN if axis == 0 else Vector2.RIGHT
@@ -203,26 +219,30 @@ func _draw() -> void:
 			draw_line(at, at + across * size[1-axis], GRID, 1.0)
 			var suffix := ("E" if i > 0 else "W") if axis == 0 else ("S" if i > 0 else "N")
 			_label(at + across * (11 if axis == 0 else 16), str(absi(i)) + (suffix if i else ""), 11)
-	_rose(point(Vector2(-9600, -1700)))
+	_rose(point(Vector2(-120000, 38000) if open else Vector2(-9600, -1700)))
 	occupied.clear()
 	if pin.is_finite():
 		occupied.append(Rect2(point(pin) - Vector2(70, 70), Vector2(140, 140)))
-	for title in NAMES:
+	for title in NAMES if metres < 60.0 else []:
 		var p: Vector2 = point(NAMES[title])
 		var width := face.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
 		if pin.is_finite() and absf(p.y - point(pin).y) < 78 and absf(p.x - point(pin).x) < 74 + width / 2:
 			p.x = point(pin).x + (74 + width / 2) * (1 if p.x > point(pin).x else -1)
 		occupied.append(Rect2(p - Vector2(width / 2, 9), Vector2(width, 18)))
 		_label(p, title, 17, INK, face)
-	draw_circle(dp, 7, RED, false, 2, true)
-	for v in [Vector2.RIGHT, Vector2.UP]:
-		draw_line(dp - 11 * v, dp + 11 * v, RED, 1.5, true)
-	_label(dp + Vector2(-127 if pin == Vector2.ZERO else -70, 0), "D.P." if nav.ground else "D.P.  0800", 15, RED)
+	if not open:
+		draw_circle(dp, 7, RED, false, 2, true)
+		for v in [Vector2.RIGHT, Vector2.UP]:
+			draw_line(dp - 11 * v, dp + 11 * v, RED, 1.5, true)
+		_label(dp + Vector2(-127 if pin == Vector2.ZERO else -70, 0), "D.P." if nav.ground else "D.P.  0800", 15, RED)
 	_airfield()
-	_beacons()
+	if metres < 60.0:
+		_beacons()
 	for r in lines():
 		_bearing(r)
-	if ghost:
+	if ghost.has("row"):
+		_star_line(ghost.row, RED, 1.6, 7.0)
+	elif ghost:
 		_ray(point(ghost.at), -Nav.toward(ghost.toward), ghost.both, RED, 1.6, 7.0)
 	for r in placed():
 		occupied.append(Rect2(point(r.b) - Vector2(9, 9), Vector2(18, 18)))
@@ -242,6 +262,24 @@ func _draw() -> void:
 	if pin.is_finite() and tip.is_finite():
 		_plotter(point(pin), point(tip))
 	draw_rect(Rect2(Vector2.ZERO, size), INK, false, 3)
+
+
+## Latitude and longitude every half degree, or closer in every ten minutes.
+func _graticule() -> void:
+	var every := 30 if metres > 90.0 else 10 if metres > 25.0 else 5
+	var corner: Vector2 = Almanac.place(ground(Vector2(0, size.y)))
+	var far: Vector2 = Almanac.place(ground(Vector2(size.x, 0)))
+	for axis in 2:
+		for n in range(ceili(corner[axis] * 60.0 / every), floori(far[axis] * 60.0 / every) + 1):
+			var minutes := n * every
+			var at: Vector2 = point(Almanac.ground(Vector2(minutes / 60.0, corner.y) if axis == 0 else Vector2(corner.x, minutes / 60.0)))
+			var text := "%d°%02d'%s" % [absi(minutes) / 60, absi(minutes) % 60, ("N" if axis == 0 else "W")]
+			if axis == 0:
+				draw_line(Vector2(0, at.y), Vector2(size.x, at.y), GRID, 1.0)
+				_label(Vector2(size.x - 27, at.y - 8), text, 12)
+			else:
+				draw_line(Vector2(at.x, 0), Vector2(at.x, size.y), GRID, 1.0)
+				_label(Vector2(at.x + 29, 11), text, 12)
 
 
 ## The usual symbol for a radio beacon, rings of dots round a point, with a box for its call.
@@ -279,24 +317,51 @@ func spent(r: Dictionary) -> bool:
 	return nav.rows.any(func(f): return f.kind == "fix" and f.at >= r.to)
 
 
+## A star's line, square to the way it bears, with the usual arrowheads towards the star at its ends. The cross
+## is where the navigator worked it from.
+func _star_line(r: Dictionary, col: Color, wide: float, dash := 0.0) -> void:
+	var line: Array = Nav.line(r)
+	var c := point(line[0])
+	var half: float = 78000.0 / metres
+	var to := -Vector2(line[1]).orthogonal() if Vector2(line[1]).orthogonal().dot(Nav.toward(Nav.worked(r).y)) < 0 else Vector2(line[1]).orthogonal()
+	if dash > 0.0:
+		draw_dashed_line(c - line[1] * half, c + line[1] * half, col, wide, dash)
+	else:
+		draw_line(c - line[1] * half, c + line[1] * half, col, wide, true)
+	for side in [-1, 1]:
+		var end: Vector2 = c + line[1] * half * side
+		draw_line(end, end + to * 9, col, wide, true)
+		draw_line(end + to * 9, end + to * 5 + line[1] * 3.5, col, wide, true)
+		draw_line(end + to * 9, end + to * 5 - line[1] * 3.5, col, wide, true)
+	var from := point(r.a + r.shift)
+	if from.distance_to(c) < 4000.0:
+		draw_dashed_line(from, c, Color(col, 0.55), 1.0, 4.0)
+	for v in [Vector2(4, 0), Vector2(0, 4)]:
+		draw_line(from - v, from + v, col, 1.3, true)
+
+
 func _bearing(r: Dictionary) -> void:
 	var line: Array = Nav.line(r)
 	var from := point(line[0])
 	var way: Vector2 = line[1]
 	var done := spent(r)
 	var col := RED if r.id == picked else Color(GREEN, 0.38 if done else 1.0)
-	if r.to != r.at:
-		_ray(point(r.a), way, r.both, Color(GREEN, 0.3), 1.0, 5.0)
-	_ray(from, way, r.both, col, 1.3 if done else 1.9)
+	var star: bool = r.kind == "sight"
+	if star:
+		_star_line(r, col, 1.3 if done else 1.9)
+	else:
+		if r.to != r.at:
+			_ray(point(r.a), way, r.both, Color(GREEN, 0.3), 1.0, 5.0)
+		_ray(from, way, r.both, col, 1.3 if done else 1.9)
 	if done:
 		return
 	var side := way.orthogonal() * 10
 	var places := []
 	for reach in [130, 200, 270, 90, 340, 420, 500]:
-		for ends in ([1, -1] if r.both else [1]):
+		for ends in ([1, -1] if star or r.both else [1]):
 			places.append(from + way * reach * ends + side)
 			places.append(from + way * reach * ends - side)
-	_along(places, way, Nav.clock(r.at) + ("" if r.to == r.at else " to " + Nav.clock(r.to)), 12, col)
+	_along(places, way, (Nav.star_name(r.star) + " " if star else "") + Nav.clock(r.at) + ("" if r.to == r.at else " to " + Nav.clock(r.to)), 12, col)
 
 
 ## A note written along a line, the right way up, in the first place where nothing is in its way.
@@ -320,7 +385,18 @@ func _airfield() -> void:
 	var way := Vector2(Field.ahead())
 	draw_circle(c, 8, INK, false, 1.6, true)
 	draw_line(c - way * 13, c + way * 13, INK, 2.4, true)
-	_label(c + Vector2(4, 22), "A/F 310°", 11, INK)
+	if metres < 60.0:
+		_label(c + Vector2(4, 22), "A/F 310°", 11, INK)
+	else:
+		_label(c + Vector2(44, 0), "Sable", 17, INK, face)
+
+
+## How long each tick along a leg stands for: half a minute, or longer where those would run together.
+func tick_seconds(speed: int) -> int:
+	for s in [30, 60, 300]:
+		if speed * Nav.MILE / 3600.0 * s / metres >= (12.0 if open else 7.0):
+			return s
+	return 600
 
 
 func _leg(a: Vector2, b: Vector2, speed: int, col: Color, course: int) -> void:
@@ -331,8 +407,8 @@ func _leg(a: Vector2, b: Vector2, speed: int, col: Color, course: int) -> void:
 	var mid := (a + b) / 2
 	for signum in [-1, 1]:
 		draw_line(mid, mid - d * 11 + side * signum * 5, col, 2, true)
-	# A tick every half minute at the ground speed the navigator worked out, not actual travel.
-	var step := speed * Nav.MILE / 120 / metres
+	# Ticks at the ground speed the navigator worked out, not actual travel.
+	var step := speed * Nav.MILE / 3600.0 * tick_seconds(speed) / metres
 	for i in range(1, ceili(a.distance_to(b) / step)):
 		var p := a + d * (step * i)
 		draw_line(p - side * 3, p + side * (8 if i % 2 == 0 else 3), col, 1.6, true)

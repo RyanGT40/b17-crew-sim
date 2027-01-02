@@ -2,6 +2,7 @@ extends RefCounted
 ## The notebook carried in this aircraft. Coordinates are metres east and SOUTH of the
 ## departure fix, just like world X/Z. No operation takes the bomber's position.
 signal changed(op: String)
+const Almanac = preload("res://scripts/almanac.gd")
 
 const MILE := 1609.344  # statute miles, to agree with the pilot's mph dial
 const MAX_ROWS := 48
@@ -13,6 +14,12 @@ const MOST_SET := 30     # as far as the knob on the master indicator turns
 const MOST_DRIFT := 40   # the end of the drift meter's scale
 const MOST_WIND := 60    # the edge of the flight computer's disc, mph
 const SET_OFF := [0, 0, 300, 6, 0.0]   # the radio compass as a flight finds it: switch, band, kilocycles, volume, loop
+const MINUTE := 1852.0   # metres on the ground for each minute of arc a star is higher or lower
+const FURTHEST := 250000.0   # the longest leg, metres
+
+static var hour := 8     # by the clock when a flight leaves. main.gd sets it from flights.gd
+
+const LINES := ["bearing", "sight"]   # rows that put the aircraft somewhere on a line
 
 var ground := false     # the flight began somewhere else, so nobody was at D.P. at 0800
 var epoch := 0          # host tick at 0800
@@ -20,6 +27,7 @@ var revision := 0       # also the serial number of the last edit
 var rows := []          # ink on the chart and the corresponding lines of the log
 var hack := 0           # time last marked, seconds after departure
 var readings := Vector2i(0, 235)  # true heading and mph when the watch was marked
+var last := 0           # the row last laid on the chart
 var order := 0          # row called to the pilot, 0 for none
 var call_id := 0        # a repeated call needs a fresh readback
 var roger := false
@@ -48,7 +56,7 @@ func reset(tick: int, from_ground := false, set_to := VARIATION, estimate := [])
 
 
 static func clock(t: int) -> String:
-	return "%02d:%02d:%02d" % [(8 + t / 3600) % 24, t / 60 % 60, t % 60]
+	return "%02d:%02d:%02d" % [(hour + t / 3600) % 24, t / 60 % 60, t % 60]
 
 
 static func bearing(d: Vector2) -> int:
@@ -85,8 +93,32 @@ static func drift_line(reading: Dictionary) -> Array:
 
 ## Where a bearing puts the aircraft: somewhere on a line through the station. Gives a point on it and
 ## the way from the station out towards the aircraft. A bearing by the loop alone may be either way.
+## A star puts it on one too, at right angles to the star.
 static func line(row: Dictionary) -> Array:
+	if row.kind == "sight":
+		var t := worked(row)
+		return [row.a + toward(t.y) * t.x + row.shift, toward(t.y + 90.0)]
 	return [row.a + row.shift, -toward(row.toward)]
+
+
+## A sight compared with the tables. They give the height the star would have from row.a, where the
+## navigator thinks he is. Each minute it stood higher than that, he is a mile nearer to it. Gives how
+## many metres towards the star his line lies, and the star's true bearing.
+static func worked(row: Dictionary) -> Vector2:
+	var tabled := Almanac.sight(star_name(row.star), row.a, hour * 3600.0 + row.at)
+	return Vector2((row.height - 60.0 * tabled.x) * MINUTE, tabled.y)
+
+
+static func star_name(star: int) -> String:
+	return Almanac.names()[star] if star >= 0 and star < Almanac.names().size() else "?"
+
+
+## The sextant's answer: the middle one of a run of marks, in minutes.
+static func middle(marks: Array) -> int:
+	var all := marks.duplicate()
+	all.sort()
+	var n := all.size()
+	return 0 if n == 0 else roundi((all[(n - 1) / 2] + all[n / 2]) / 2.0)
 
 
 static func wind_text(from: Vector2i) -> String:
@@ -174,12 +206,20 @@ func edit(op: String, a: Vector2, b: Vector2, value: int, base: int, now: int, h
 				var seen := hack if base == WATCH else now
 				var by := readings if base == WATCH else Vector2i(heading, mph)
 				return [n, "bearing", a, Vector2.INF, seen, by.x, by.y, [value, 0, false, seen, Vector2.ZERO]]
+		"sight":
+			# a: which star, and its height in minutes, as the navigator read them. value: when.
+			if rows.size() < MAX_ROWS and a.is_finite() and _named(int(a.x)) and a.y >= 0 and a.y <= 5400 and value >= 0 and value <= now:
+				return [n, op, Vector2.INF, Vector2.INF, value, heading, mph, [int(a.x), int(a.y), 0, value, Vector2.ZERO]]
+		"name":
+			if find_row(value).get("kind") == "sight" and _named(base):
+				return [n, op, value, base]
 		"lay":
-			if find_row(value).get("kind") == "bearing" and _on_paper(a):
+			var row := find_row(value)
+			if _on_paper(a) and (row.get("kind") == "bearing" or row.get("kind") == "sight" and row.star >= 0):
 				return [n, op, value, a]
 		"bring":
 			var row := find_row(value)
-			if row.get("kind") == "bearing" and row.a.is_finite():
+			if row.get("kind") in LINES and row.a.is_finite():
 				var last := latest()
 				if row.to != row.at:
 					return [n, op, value, row.at, Vector2.ZERO]
@@ -196,22 +236,36 @@ func edit(op: String, a: Vector2, b: Vector2, value: int, base: int, now: int, h
 			if at < 0 or value < 50 or value > 450 or not b.is_finite() or b.length() > 1000000.0:
 				return []
 			var track := bearing(b - a)
-			if a.distance_to(b) >= 50 and a.distance_to(b) <= 50000 and allow(track, value, wind).y >= 20:
+			if a.distance_to(b) >= 50 and a.distance_to(b) <= FURTHEST and allow(track, value, wind).y >= 20:
 				return [n, op, a, b, at, track, value, wind]
 	return []
+
+
+## A star in the almanac, or -1 for one he couldn't name.
+static func _named(star: int) -> bool:
+	return star >= -1 and star < Almanac.names().size()
 
 
 static func _on_paper(p: Vector2) -> bool:
 	return p.is_finite() and p.length() <= 1000000.0
 
 
-## The time of the last bearing in the log.
+## The time of the last bearing or sight in the log.
 func latest() -> int:
 	var t := -1
 	for row in rows:
-		if row.kind == "bearing":
+		if row.kind in LINES:
 			t = maxi(t, row.at)
 	return t
+
+
+## Roughly where he ought to be by now: his last fix or estimate, carried on by what the log and the
+## dials say. Good enough to find a star by.
+func reckon(now: int, heading: int, mph: int) -> Vector2:
+	for i in range(rows.size() - 1, -1, -1):
+		if rows[i].kind in ["fix", "dr"]:
+			return rows[i].a + carry({"course": heading, "mph": mph, "at": rows[i].at}, now)
+	return carry({"course": heading, "mph": mph, "at": 0}, now)
 
 
 ## How far the aircraft has gone since a bearing, by the heading and airspeed logged with it and the wind
@@ -224,7 +278,8 @@ func carry(row: Dictionary, until: int) -> Vector2:
 ## mph the speed through the air and gs over the ground. For an observation, course and mph are what
 ## the compass and the airspeed dial read, and a drift reading has the angle in e[7]. A bearing has the
 ## station's true bearing there, its frequency, whether it may be the opposite one, and if the line has
-## been brought up to a later time, that time and how far it was moved.
+## been brought up to a later time, that time and how far it was moved. A sight has the star's place in the
+## almanac and its height in minutes instead, and the same after them.
 func _row(e: Array) -> Dictionary:
 	var row := {"id": e[0], "kind": e[1], "a": e[2], "b": e[3], "at": e[4], "course": e[5], "mph": e[6], "extra": e[7],
 		"steer": e[5], "gs": e[6], "eta": e[4]}
@@ -234,6 +289,11 @@ func _row(e: Array) -> Dictionary:
 		row.toward = e[7][0]
 		row.kc = e[7][1]
 		row.both = e[7][2]
+		row.to = e[7][3]
+		row.shift = e[7][4]
+	elif row.kind == "sight":
+		row.star = e[7][0]
+		row.height = e[7][1]
 		row.to = e[7][3]
 		row.shift = e[7][4]
 	elif row.kind == "leg":
@@ -266,10 +326,16 @@ func apply(e: Array) -> void:
 			finder = e[2]
 		"lay", "bring":
 			var i := rows.find(find_row(e[2]))
+			last = e[2] if e[1] == "lay" else last
 			if i >= 0:
 				var r: Dictionary = rows[i]
 				var extra: Array = r.extra.slice(0, 3) + ([r.at, Vector2.ZERO] if e[1] == "lay" else [e[3], e[4]])
 				rows[i] = _row([r.id, r.kind, e[3] if e[1] == "lay" else r.a, r.b, r.at, r.course, r.mph, extra])
+		"name":
+			var i := rows.find(find_row(e[2]))
+			if i >= 0:
+				var r: Dictionary = rows[i]
+				rows[i] = _row([r.id, r.kind, r.a, r.b, r.at, r.course, r.mph, [e[3]] + r.extra.slice(1)])
 		"erase":
 			rows.erase(find_row(e[2]))
 			if order == e[2]:
@@ -277,7 +343,7 @@ func apply(e: Array) -> void:
 				roger = false
 		_:
 			rows.append(_row(e))
-			if e[1] == "bearing":   # as good as marking the watch, so a fix made from it has its time
+			if e[1] in LINES:   # as good as marking the watch, so a fix made from it has its time
 				hack = e[4]
 				readings = Vector2i(e[5], e[6])
 	changed.emit(e[1])

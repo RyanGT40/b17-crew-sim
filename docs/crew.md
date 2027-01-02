@@ -30,7 +30,7 @@ stoop and crawl between them. You see yourself only from outside the aircraft.
 |---|---|
 | Pilot | Hands on the wheel. They go round with it and he leans with the column |
 | Bombardier | On his seat, right hand on the chin turret's control, head turning the way the guns point |
-| Navigator | Kneeling on one knee at his table with a pencil, because his chair isn't modelled |
+| Navigator | Kneeling on one knee at his table with a pencil, because his chair isn't modelled. By night, up on his toes with his head in the astrodome and the sextant to his eye |
 | Radio operator | On his chair, one hand on the key and one on his log |
 | Top turret | Standing in the turret and turning with it, hands on its grips |
 | Ball turret | Curled up with his knees by his ears. You can make him out through the round window |
@@ -45,6 +45,8 @@ tail. His feet stay where he puts them until the next step. When you squeeze pas
 while your eye is inside him, because there's nothing in a jacket to look at.
 
 ![The navigator on one knee at his table](crew-navigator.png)
+
+![The navigator in the astrodome, holding the sextant up to a star](crew-dome.png)
 
 ## Checks
 

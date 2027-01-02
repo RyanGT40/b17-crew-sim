@@ -77,3 +77,7 @@
     exercise above solid cloud. The set is a sum for the signal in a loop aerial, and the null, the
     wrong-way-round bearing and the error in a bank came out of it without being added. The control box in
     the nose was painted again from a drawing, with a pointer that turns
+31. Star sights, the navigator's fourth and last planned stage: a night sky from the Yale catalogue, checked
+    against the US Naval Observatory, a sextant whose bubble swings with the aircraft, an astrocompass, an ocean to
+    be lost over and a chart of it. On the way, the lamps of the airfield stopped being cut in half by the sea
+    behind them, the sun stopped showing faintly through solid cloud, and the astrodome's rim lost a ragged edge

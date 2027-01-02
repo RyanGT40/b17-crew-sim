@@ -15,6 +15,9 @@ extends RefCounted
 ## metres a second east and south. Training without a front or clouds has an open sky.
 ## deck: a solid layer of cloud instead: its base, its top, and the radius of the gap over Sable, metres.
 ## beacons: the radio beacons that are working, when it isn't all of them.
+## night: moonlight and stars, over cloud or a clear sea but with no front. hour: what the clocks say at the start,
+## when it isn't 0800. open: an ocean round the strait, and a chart of it. weave: how far the autopilot's hunting banks
+## the aircraft, degrees. deviation: how much the compass reads high, whatever its variation is set to.
 ## front: weather that moves. way: the bearing it moves on. reach: how far along that its edge is
 ## when the brakes come off, in metres from the departure point. pace: metres a second. width: from
 ## the edge to the worst of it. ahead and astern: the wind either side of it.
@@ -73,6 +76,11 @@ const LIST := {
 		"wind": Vector2(-5.59, -9.68), "estimate": Vector2(-6500, -9000), "deck": {"base": 650.0, "top": 1500.0, "gap": 2600.0},
 		"log": ["Home to Sable, by radio", "An hour over cloud since the last fix.", "DR is where we should be by now.", "Take bearings on three beacons.", "The cloud is open over Sable."],
 		"about": "Lost above solid cloud. Find yourself by the radio beacons, then find the gap over Sable. No fighters."},
+	"stars": {"name": "Navigation practice · star sights", "start": "cruise", "at": Vector2(-95000, -20000), "course": 79.0, "height": 3400.0, "power": Vector2(0.6, 195),
+		"night": true, "hour": 2, "open": true, "wind": Vector2(6.0, -9.0), "clouds": Vector2(6.0, -9.0), "estimate": Vector2(-62000, 14000), "deviation": 6, "weave": 0.4,
+		"beacons": [], "nets": [],
+		"log": ["Home to Sable, by the stars", "Nine hours out. No radio, no land.", "Shoot three stars, well apart.", "Check the compass by one of them.", "Sable flashes SB in red."],
+		"about": "Over the Atlantic by night, out of reach of any radio. Find yourself by the stars, then find Sable's light. No fighters."},
 	"radio": {"name": "Radio practice", "start": "cruise", "radio": true,
 		"about": "Copy a message and pass it on. One fighter attacks while you work."},
 }

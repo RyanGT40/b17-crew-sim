@@ -10,7 +10,7 @@ uniform vec2 extent;
 // the inked coastline. The lighter blue and ochre washes pick out shoals and land.
 void fragment() {
 	vec2 p = centre + (UV - 0.5) * extent;
-	float h = island_height(p) - ISLAND_LEVEL;
+	float h = island_height(p) - sunk(p) - ISLAND_LEVEL;
 	float w = max(0.001, fwidth(h));
 	vec3 water = mix(vec3(0.74, 0.81, 0.79), vec3(0.60, 0.74, 0.74), smoothstep(-0.14, -0.03, h));
 	vec3 land = mix(vec3(0.92, 0.86, 0.68), vec3(0.77, 0.76, 0.55), smoothstep(0.03, 0.11, h));

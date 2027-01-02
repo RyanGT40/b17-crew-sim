@@ -115,6 +115,8 @@ CHECKS = [
           "Set the compass, read the drift on two headings, find the wind and fly home by it"),
     Check("bearing", "quick", f"{HEADLESS} {FIXED} -s res://tools/bearing_check.gd", failures("BEARING"),
           "Tune the radio compass, cross three bearings over cloud, twice, and fly home by them; then the storm's static"),
+    Check("star", "quick", f"{HEADLESS} {FIXED} -s res://tools/star_check.gd", failures("STAR"),
+          "The night sky against the Naval Observatory, then three star sights, a fix in mid-ocean and the way home by it"),
     Check("radio", "quick", f"{HEADLESS} {FIXED} -s res://tools/radio_check.gd", failures("RADIO"),
           "Copy, log and pass a message, then shoot down the fighter"),
     Check("crew", "quick", f"{HEADLESS} -s res://tools/crew_check.gd", failures("CREW"),
@@ -128,6 +130,8 @@ CHECKS = [
           "The coast against the chart, waves, whitecaps and glitter, surf, wet sand, shallows and the dye"),
     Check("wind_sea", "display", f"{DISPLAY} {FIXED} -s res://tools/wind_check.gd -- sea", failures("WIND SEA"),
           "The foam, as drawn, passes the drift meter the way the ground does"),
+    Check("star_view", "display", f"{DISPLAY} {FIXED} -s res://tools/star_check.gd", failures("STAR"),
+          "The same with a display: each star is drawn where the sums put it, in the middle of the bubble"),
     Check("finish", "display", f"{DISPLAY} -s res://tools/finish_check.gd", failures("FINISH"),
           "Every marking where the records put it, an edge at 3 m, soot and oil, the gauges in sun and shade"),
     Check("crew_view", "display", f"{DISPLAY} -s res://tools/crew_check.gd -- --shots", failures("CREW"),
@@ -151,7 +155,7 @@ CHECKS = [
           "The solo tour: every stop's picture must be written to _shots/", timeout=180, kind="tour"),
 
     Check("nav_crew", "coop", f"{HEADLESS} -s res://tools/nav_crew_check.gd", failures("NAV CREW"),
-          "Navigator, bombardier and late-joining pilot, then a handoff and a restart"),
+          "Navigator, bombardier and late-joining pilot, a handoff and a restart; then a guest's star sight by night"),
     Check("radio_crew", "coop", f"{HEADLESS} -s res://tools/radio_crew_check.gd", failures("RADIO CREW"),
           "Radio operator, late navigator, relief operator, remote hatch gun and a restart"),
     Check("landing_crew", "coop", f"{HEADLESS} -s res://tools/landing_crew_check.gd", failures("LANDING CREW"),
@@ -186,7 +190,9 @@ NETWORKED = ["scripts/net.gd", "scripts/combat.gd", "scripts/bomber.gd", "script
 FIGURES = ["scripts/figure.gd", "scripts/crewmates.gd", "scripts/layout.gd"]
 # Files outside scripts/ and shaders/ that tools/pairs_check.gd compares with them.
 PAIRED = ["scripts/layout.gd", "tools/blender/instruments.py", "tools/blender/props.py", "tools/blender/cabin.py",
-          "tools/blender/hull.py", "tools/blender/stores.py", "tools/clouds.py", "project.godot"]
+          "tools/blender/hull.py", "tools/blender/stores.py", "tools/blender/airframe.py", "tools/clouds.py", "project.godot"]
+# What puts a star in the eyepiece.
+SKY = ["scripts/almanac.gd", "scripts/night.gd", "scripts/sextant.gd"]
 
 
 def wanted_for(changed):
@@ -208,6 +214,9 @@ def wanted_for(changed):
         add("quick", f"changed {(code or look)[0]}")
     if look or [p for p in code if p.endswith(("main.gd", "views.gd", "tours.gd"))]:
         add("display", f"changed {(look or code)[0]}")
+    sky = [p for p in changed if p in SKY]
+    if sky:
+        add(["star_view"], f"changed {sky[0]}")
     figures = [p for p in changed if p in FIGURES]
     if figures:
         add(["crew_view", "crew_route", "coop"], f"changed {figures[0]}")

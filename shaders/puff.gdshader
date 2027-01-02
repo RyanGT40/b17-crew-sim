@@ -22,7 +22,8 @@ void vertex() {
 			optical += depth * max(bank_density(raw, offset.xz), ceiling_density(offset));
 		}
 	}
-	tint = vec4(COLOR.rgb, COLOR.a * exp(-optical));
+	// Smoke is lit by the sky, and sparks light themselves.
+	tint = vec4(additive ? COLOR.rgb : COLOR.rgb * sky_light, COLOR.a * exp(-optical));
 }
 
 void fragment() {

@@ -27,6 +27,11 @@ and what isn't" section with more.
   panel, its procedure and its accuracy, and accounts of the Eighth Air Force's beacons.
   [The navigator's guide](../navigator.md#whats-real-and-what-isnt) lists each. The beacons themselves, how far
   they carry and how soon static drowns them are made up.
+- **Star sights:** the Yale Bright Star Catalogue for the sky, the US Naval Observatory for that night's moon and
+  planets and to check the sums by, the B-17 pilot training manual for when crews used the stars and how well, an
+  Air Force navigation manual for the A-10A sextant, and Hadingham's *Astronomical Air Navigation* (1945) for how a
+  bubble swings. [The navigator's guide](../navigator.md#whats-real-and-what-isnt) lists each. How fast the
+  autopilot hunts, and how far Sable's light carries, are made up.
 - **Nose glass:** Hangar Thirteen on the shallower nose and triangular pane fitted from block
   G-15-BO, and the photograph `B-17G Nose in Detail` on Commons.
 - **The mission:** [its guide](../storm.md#whats-real-and-what-isnt) says what came from where.

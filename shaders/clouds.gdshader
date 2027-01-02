@@ -44,7 +44,7 @@ vec3 scatter(vec3 p, float edge, float distance_m, float facing) {
 	sun += 0.12 * exp(-optical * 0.39);
 	vec3 lit = fill + solar.w * vec3(1.0, 0.954, 0.87) * sun;
 	vec3 haze = mix(vec3(0.47, 0.61, 0.73), vec3(0.68, 0.72, 0.78), forward);
-	return mix(haze, lit, exp(-distance_m * 0.000079));
+	return sky_light * mix(haze, lit, exp(-distance_m * 0.000079));
 }
 
 // Premultiplied sunlight, sky fill and coverage along the ray up to the first solid surface.
@@ -96,6 +96,12 @@ vec4 trace_banks(vec3 d, float limit) {
 			clear *= 1.0 - cover;
 		}
 		t += stride;
+	}
+	// What is left when the march gives up is too little to see through, except at a star, a lamp or the sun,
+	// which are all drawn brighter than white.
+	if (clear < 0.007) {
+		light /= 1.0 - clear;
+		opacity /= 1.0 - clear;
 	}
 	return vec4(light, opacity);
 }

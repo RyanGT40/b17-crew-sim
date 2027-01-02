@@ -1,5 +1,5 @@
 shader_type sky;
-render_mode use_debanding, use_quarter_res_pass;
+render_mode use_quarter_res_pass;
 // The sky on a day with a front: the same clear sky the other flights have, with the storm
 // standing in it. The cloud is a body with a leading face, a crown and a base that slopes down
 // from its edge. Each line of sight steps through it, so the storm grows, passes overhead and
@@ -9,6 +9,7 @@ render_mode use_debanding, use_quarter_res_pass;
 uniform sampler3D puffs : filter_linear, repeat_enable;
 uniform vec3 sunward = vec3(0.0, 1.0, 0.0);
 uniform vec3 sunlight = vec3(1.3);
+uniform float disc = 1.0;          // the sun's. By night the light is the moon's, which night.gd draws
 // The colour of the murk without its lightning, for the reflections and the light from the sky. They
 // are worked out again whenever this is set, which is too slow for a flash. Don't use LIGHT0 here: its
 // slightest change would set them off again.
@@ -25,9 +26,9 @@ vec3 clear_sky(vec3 d) {
 	float altitude = max(d.y, 0.0);
 	float cosine = clamp(dot(sunward, d), 0.0, 1.0);
 	float scatter = pow(cosine, 6.0);
-	float low = 1.0 - smoothstep(0.08, 0.5, sunward.y);
+	float low = sunset(sunward.y);
 	vec3 horizon = horizon_haze(scatter, low);
-	vec3 top = mix(vec3(0.035, 0.129, 0.35), vec3(0.016, 0.067, 0.225), high);
+	vec3 top = sky_light * mix(vec3(0.035, 0.129, 0.35), vec3(0.016, 0.067, 0.225), high);
 	vec3 col = mix(top, horizon, exp(-altitude * (5.1 + high * 2.6)));
 	// Very high thin ice streaks, decorative only, well above the training routes.
 	if (d.y > 0.02) {
@@ -35,10 +36,10 @@ vec3 clear_sky(vec3 d) {
 		vec3 q = vec3(p.x * 0.14 + p.y * 0.22, p.y * 0.58, 0.45);
 		float ice = textureLod(puffs, q, 0.0).r + 0.35 * textureLod(puffs, 2.4 * q, 0.0).r;
 		float wisp = smoothstep(0.80, 1.11, ice) * smoothstep(0.02, 0.24, altitude);
-		col = mix(col, vec3(0.85, 0.9, 1.0), wisp * 0.29);
+		col = mix(col, sky_light * vec3(0.85, 0.9, 1.0), wisp * 0.29);
 	}
-	float disc = smoothstep(0.999978, 0.999995, cosine);
-	return col * (1.0 - 0.24 * low) + sunlight * (0.16 * scatter + 0.7 * pow(cosine, 110.0) + 6.0 * disc);
+	float sun = disc * smoothstep(0.999978, 0.999995, cosine);
+	return col * (1.0 - 0.24 * low) + sunlight * (0.16 * scatter + mix(0.4, 0.7, disc) * pow(cosine, 110.0) + 6.0 * sun);
 }
 
 float under(float behind) {
@@ -113,6 +114,13 @@ vec4 storm(vec3 d, bool rough_look) {
 	return vec4(light, 1.0 - clear);
 }
 
+// The engine's own noise against banding (use_debanding), which is as bright as a whole night sky. This is
+// the same by day, and only as strong by night as the darker steps need.
+vec3 dither(vec2 pixel) {
+	float n = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) * 2.0 - 1.0;
+	return vec3(n, -n, n) / 255.0 * mix(0.10, 1.0, smoothstep(0.1, 1.0, sky_light.g));
+}
+
 void sky() {
 	vec3 d = EYEDIR;
 	if (AT_CUBEMAP_PASS && d.y < 0.015) {
@@ -130,5 +138,8 @@ void sky() {
 		col = mix(col, AT_CUBEMAP_PASS ? daylight : storm_light.rgb, 1.0 - exp(-max(0.0, murk)));
 		vec4 s = QUARTER_RES_COLOR;
 		COLOR = col * (1.0 - s.a) + s.rgb;
+		if (!AT_CUBEMAP_PASS) {
+			COLOR += dither(floor(SCREEN_UV / vec2(dFdx(SCREEN_UV.x), dFdy(SCREEN_UV.y))) + 0.5);
+		}
 	}
 }

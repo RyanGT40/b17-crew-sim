@@ -21,6 +21,8 @@ const Beacons = preload("res://scripts/beacons.gd")
 const Flights = preload("res://scripts/flights.gd")
 const Radio = preload("res://scripts/radio.gd")
 const CompassBox = preload("res://scripts/compass_box.gd")
+const Sextant = preload("res://scripts/sextant.gd")
+const Almanac = preload("res://scripts/almanac.gd")
 
 const NUMBER := "(?<![\\w.])-?\\d+(?:\\.\\d+)?"
 const TOL := 1e-4
@@ -40,6 +42,10 @@ func _init() -> void:
 	drift_tube()
 	beacons()
 	compass_box()
+	astrodome()
+	table_lamp()
+	open_sea()
+	stars()
 	bulkheads()
 	counts()
 	globals()
@@ -293,7 +299,7 @@ func shape(s: String) -> String:
 func beacons() -> void:
 	var cards := {"radio.gd's card": Radio.NETS}
 	for id in Flights.LIST:
-		if Flights.LIST[id].has("nets"):
+		if not Flights.LIST[id].get("nets", []).is_empty():     # one flight is out of reach of them all
 			cards[id + "'s card"] = Flights.LIST[id].nets
 	for card in cards:
 		var found := 0
@@ -420,6 +426,47 @@ func counts() -> void:
 		2 * groups("(\"exit\": Vector2\\()", stations).size(), 0)
 	near("hull.py expects as many LINTELS", groups("len\\(self\\.lintels\\) == (\\d+)", text(hull))[0].to_float(),
 		nums(line("res://scripts/layout.gd", "var LINTELS = [")).size() / 2, 0)
+
+
+func astrodome() -> void:
+	same("the navigator's eye is under the middle of the dome", [Sextant.AT.x, Sextant.AT.z],
+		[0.0, nums(line("res://tools/blender/airframe.py", "DOME_Z, DOME_R ="))[0]])
+
+
+## The light over the chart comes from the bulb that props.py hangs there, and shines the way its shade points.
+func table_lamp() -> void:
+	var bulb := nums(line("res://tools/blender/props.py", "K.lathe(\"nav_bulb\"").get_slice("], ", 1))
+	var s := text("res://scripts/b17_model.gd")
+	s = s.substr(s.find("func _night_lights"))
+	var at := nums(s.get_slice("desk.position = Vector3(", 1).get_slice(")", 0))
+	var way := nums(s.get_slice("looking_at(Vector3(", 1).get_slice(")", 0))
+	same("the lamp over the chart shines the way its shade points", way, bulb.slice(3, 6))
+	var head := Vector3(bulb[0], bulb[1], bulb[2])
+	var light := Vector3(at[0], at[1], at[2])
+	near("and from the bulb", light.distance_to(head + Vector3(way[0], way[1], way[2]).normalized() * 0.05), 0.0, 0.01)
+
+
+## The bottom drops away outside the strait by the same sum for the eye and for the game.
+func open_sea() -> void:
+	same("how far the open sea's bottom sinks", nums(line("res://shaders/coast.gdshaderinc", "return strait.z > 0.0 ?").get_slice("?", 1)).slice(0, 2),
+		nums(line("res://scripts/field.gd", "return 0.6 * smoothstep(STRAIT.z").get_slice("return", 1)).slice(0, 2))
+
+
+## Every star in the navigator's almanac is drawn, where the almanac has it, and is the brightest thing there.
+func stars() -> void:
+	for name in Almanac.STARS:
+		var at: Vector3 = Almanac.toward(name)
+		var off := INF
+		var magnitude := 9.0
+		for s in Almanac.catalogue():
+			var away := rad_to_deg(at.angle_to(Almanac.way(s[0], s[1])))
+			if away < 0.3 and s[2] < magnitude:
+				off = away
+				magnitude = s[2]
+		near("%s in models/stars.json, in minutes of arc" % name, 60.0 * off, 0.0, 1.0)
+		compared += 1
+		if magnitude > 2.9:
+			fail("%s is only magnitude %.1f" % [name, magnitude])
 
 
 ## Global shader uniforms: declared in project.godot, with the type the shaders give them.

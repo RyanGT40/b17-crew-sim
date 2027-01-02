@@ -8,6 +8,8 @@ extends RefCounted
 ## are tuned for the game: bad, but with room under the cloud for an approach.
 const Cumulus = preload("res://scripts/cumulus.gd")
 const Field = preload("res://scripts/field.gd")
+const Almanac = preload("res://scripts/almanac.gd")
+const Night = preload("res://scripts/night.gd")
 const FINE := 45000.0      # how far you can see ahead of it, metres
 const MURK := 2700.0       # and in the storm
 const CLOUD := 90.0        # and inside a cloud
@@ -21,12 +23,18 @@ var _way := Vector2.ZERO
 var banks := false
 var deck := {}             # a solid layer of cloud, from flights.gd. A flight has this or the banks, not both
 var drift := Vector2.ZERO
+var night := false
+var hour := 8              # by the clock when the flight's own starts
+var light := Vector3.ONE   # out of doors, against a day's
 var _sun := Vector3.UP
 
 
 func set_up(flight: Dictionary) -> void:
 	front = flight.get("front", {})
 	calm = flight.get("wind", Vector2.ZERO)
+	night = flight.get("night", false)
+	hour = flight.get("hour", 8)
+	light = Night.MOONLIT if night else Vector3.ONE
 	var up: Vector2 = flight.get("sun", Vector2(48, 215))
 	_sun = Basis.from_euler(Vector3(-deg_to_rad(up.x), PI - deg_to_rad(up.y), 0)).z
 	banks = flight.has("clouds") or not front.is_empty()
@@ -99,8 +107,11 @@ func base(at: Vector2, t: float) -> float:
 
 
 ## A daylight exercise, not a calendar: rotate about the pole at a notional 50° N.
-## Hold the last low sun rather than put an unlit aircraft into night on a long sortie.
-func sunward(t: float) -> Vector3:
+## Hold the last low sun rather than put an unlit aircraft into night on a long sortie. On a night
+## flight the light is the moon's, from where the almanac has it over this place.
+func sunward(t: float, at := Vector2.ZERO) -> Vector3:
+	if night:
+		return Almanac.frame(at, clock(t)) * Almanac.toward("MOON", clock(t))
 	var pole := Vector3(0, sin(deg_to_rad(50)), -cos(deg_to_rad(50)))
 	var direction := _sun.rotated(pole, -TAU * t / 86400.0)
 	direction.y = maxf(direction.y, 0.08)
@@ -119,6 +130,11 @@ func sun_beam(p: Vector3, toward: Vector3, t: float) -> float:
 			var q := p + toward * ((h - p.y) / toward.y)
 			thickness += inside(Vector2(q.x, q.z), h, t) * smoothstep(0.0, 150.0, h - p.y)
 	return 0.04 + 0.96 * exp(-0.56 * thickness)
+
+
+## Seconds after midnight by the flight's own clock, near enough for the moon to shine by.
+func clock(t: float) -> float:
+	return hour * 3600.0 + t
 
 
 func cloudy() -> bool:

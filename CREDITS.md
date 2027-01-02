@@ -74,6 +74,14 @@ The clothes and equipment are cut, settled and modelled in code, and painted in 
 398th and 303rd Bomb Groups' crews and of museum pieces were used as reference, and no part of them is in
 the model. [The guide to the crew](docs/crew.md) lists them.
 
+## The stars
+
+`models/stars.json` is made by `tools/stars.py` from the Yale
+[Bright Star Catalogue](http://tdc-www.harvard.edu/catalogs/bsc5.html), 5th revised edition (Dorrit Hoffleit and
+Wayne Warren, 1991). It has the places, brightness and colours of the catalogue's 2,887 stars down to magnitude 5.5,
+turned back to April 1944. The places of the moon, the sun and two planets that night, in `scripts/almanac.gd`, are
+worked out from the [US Naval Observatory's](https://aa.usno.navy.mil/data/celnav).
+
 ## The cockpit
 
 For the cockpit, the [B-17G panel diagram and key](http://ships.bouwman.com/B17/MainPanel.html)

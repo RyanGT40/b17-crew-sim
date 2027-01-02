@@ -107,6 +107,26 @@ matching its pitch, which beats any ear.
 Worth finding out: can you hear the null, over cloud and in the storm, or do you go by the meter? How long do
 three bearings take? Can you find the gap over Sable alone, with a walk to the cockpit for each turn?
 
+## Star sights by hand
+
+Nobody has flown [star sights](../navigator.md#find-yourself-by-the-stars) by hand yet. In `star_check.gd` a
+scripted navigator keeps each star in the bubble with the mouse for 70 seconds, going by where it was drawn a quarter
+of a second before and missing the middle by 0.06° or so:
+
+| | Miles out |
+|---|---:|
+| The crew's estimate, by 02:03:56 | 29.8 |
+| His fix from Dubhe, Spica and Vega | 1.6 |
+| Sable when its light is first seen for eight seconds together | 9.1 |
+| The nearest the bomber passes to Sable without him | 29 |
+
+Each run gives the same figures. The fix is better than he can expect. Over an hour of the autopilot's hunting,
+4,000 such fixes were typically 4.2 miles out and nine in ten were within 6.1. A hand four times as unsteady, a
+minute on each star, made that 5.1 and 8.8.
+
+Worth finding out: can you keep the star in the bubble for a minute? Can you match the sketch to the sky? How long
+do three stars take, and the compass? Can you find Sable's light alone, from above the cloud or below it, and land?
+
 ## The crew by hand
 
 The [figures](../crew.md) have been seen only in pictures and on scripted walks. To watch one live, start

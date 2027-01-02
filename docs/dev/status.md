@@ -14,8 +14,8 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   collapsed gear, belly landings, ditching, starters and taxiing. Sable airfield (`field.gd`) has
   a tower, and `landing.gd` writes a landing report. Ground handling is tuned by feel
 - Flights are data (`flights.gd`): free flight from the runway or in cruise, a cloud flight,
-  circuits, landing, crosswind, engine failure, cold start, navigation practice, radio practice,
-  the storm mission and its landing by itself
+  circuits, landing, crosswind, engine failure, cold start, navigation practice by day and by night,
+  radio practice, the storm mission and its landing by itself
 - [Storm over Mercer Strait](../storm.md), the first mission (`mission.gd`, `orders.gd`,
   `dinghy.gd`): find a dinghy from a radio message, hold the transmitting key down over it so that
   ground stations can fix it, then come home on Morse courses with letters lost to static. For a
@@ -67,7 +67,7 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   hatch gun, ball turret, left waist, right waist and tail. Players walk between them. The host
   refuses a station that's out of reach. The navigator and bombardier can work in the nose at
   the same time, and so can two people in the radio room
-- [Navigator's table](../navigator.md), stages 1 to 3: plot a course, keep a flight log, estimate
+- [Navigator's table](../navigator.md), stages 1 to 4: plot a course, keep a flight log, estimate
   position by dead reckoning and check it against the coast through the port window. The
   navigator calls a timed turn with `C`. The pilot acknowledges with `K` and flies the turn
 - [Finding the wind](../navigator.md#find-the-wind) (`drift_meter.gd`, `flight_computer.gd`): line a
@@ -82,6 +82,16 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   Static spoils COMP in the storm and lightning kicks the pointer. **Navigation practice · radio bearings**
   is the exercise, over solid cloud that is open only above Sable. In the storm, one bearing and one of the
   radio operator's courses make a fix. The set in the nose shows the same pointer
+- [Finding yourself by the stars](../navigator.md#find-yourself-by-the-stars) (`almanac.gd`, `star_card.gd`,
+  `sextant.gd`): a star card at the table, a sextant and an astrocompass in the astrodome, and lines on a second
+  sheet of the chart. The bubble hangs by the aircraft's own motion (`hang()` in `bomber.gd`) and the autopilot
+  hunts on this flight, so one look in twenty is 36' out or more, and a minute or two averages most of it away. The compass is 6° out
+  until the navigator checks it by a star. **Navigation practice · star sights** is the exercise, over open ocean
+  with no radio. Sable is blacked out but for a red lamp on the tower that flashes two letters
+- Night (`night.gd`, `stars.gdshader`, `moon.gdshader`): 2,887 stars, two planets and the moon as they stood on
+  13 April 1944, drawn from the sums the navigator measures them by. Everything that daylight lights is lit by the
+  moon in the same way and turned down (`sky_light`). In the cabin, the lamp over the chart and a glimmer on the
+  flight deck. Only the star flight is at night
 - Navigator tutorial (`nav_tutorial.gd`), solo, from the title screen. It uses the real controls,
   holds the flight while the player reads, and ends with the pilot acknowledging the second leg
 - [Radio room](../radio.md), stage 1: tune the receiver, copy timed Morse, log it with `L` and
@@ -94,7 +104,8 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   1944, built by script from a CC0 body. There are two men, one in a leather A-2 and one in a cloth jacket,
   and a player's number says which he is. Each holds the guns or controls of his station as they're drawn
   that frame, and walks, stoops and crawls between them on feet that stay where he puts them. Masks go on
-  at 10,000 feet. The three men in the dinghy are the same two
+  at 10,000 feet. By night the navigator stands with his head in the astrodome, facing his star. The three men in the
+  dinghy are the same two
 - Co-op multiplayer over ENet, with prediction, interpolation and lag compensation
 - The B-17G model, with spinning propellers. Its own guns were about two thirds of real size,
   so full-size .50-calibre AN/M2s replace them (`models/guns/`), fed by ammunition chutes that
@@ -121,11 +132,14 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   fighters attack
 - **The brakes, tail wheel lock, starters and wipers have no cockpit switches.** One throttle
   moves all four engines
-- **The navigator has no celestial fixes,** and the log doesn't allow for turns, which are
-  nearly 2½ miles across at 30° of bank. The drift meter has been lined up by hand, but nobody has
+- **The log doesn't allow for turns,** which are nearly 2½ miles across at 30° of bank. The drift meter has been lined up by hand, but nobody has
   reported flying the whole exercise by a wind they found. The tutorial covers still air only
 - **Nobody has used the radio compass by hand yet.** The scripted navigator finds Sable with it. Whether a
   player can hear the null, and has time for three bearings, is untested. The pilots have no indicator
+- **The sextant's visual check passed three consecutive runs** with the test window isolated from physical input.
+  **Nobody has used the sextant by hand yet,** so nobody knows how steadily a person can hold a star in the bubble,
+  or whether there's time for three alone. Nobody has landed at night, either. Sights leave out refraction and the
+  turning of the earth, and the sun and the moon can't be shot
 - **The radio can send one long dash, not words.** Outside the mission the traffic is a fixed
   schedule of made-up stations, and nobody answers
 - **Nothing to bomb** but sea and islands
@@ -144,7 +158,8 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   than 20.4 ms on Low and 28.6 on High. Medium took 18 to 22 before the sea. Flying
   through a bank, 95% of frames took up to 21 ms on Low, 31 on High and 37 on Ultra before the sea,
   so no setting holds 60 frames a second in cloud and Ultra doesn't hold 30. The solid layer costs
-  about what the banks do, except just above its top: 22 ms on Low and 36 on High. A Radeon RX 9070 XT
+  about what the banks do, except just above its top: 22 ms on Low and 36 on High. A night costs what the same
+  clouds do by day. A Radeon RX 9070 XT
   needed 1.6 to 2.1 ms at 2560x1440 in the fixed views before the sea, and up to 4 in cloud. The
   README has the tables
 - **Cumulus is smooth and dry.** No bumps, rain or icing in a bank, no thunderstorms outside the
@@ -155,13 +170,13 @@ Playable prototype. The host/client game has only been tested on one PC, with si
 - **Sable's hangars are closed and empty, and nothing on the field moves.** No dispersal pans, bomb
   store or technical site, and the grass doesn't get wet or muddy in the rain
 - No packaged build or GitHub release
-- No CI. Twenty-eight scripted checks and the cloud, sea, Sable, finish and crew routes report a pass or
+- No CI. Twenty-nine scripted checks and the cloud, sea, Sable, finish and crew routes report a pass or
   failure, and `tools/check.py` runs them and says which passed. Someone has to look at the tour
   pictures
 - **Apart from the markings, the outside is still the original sheet,** at about 40 pixels a metre.
   No wear and no de-icer boots: no photograph found shows either on 42-97385
 - **The gauges are drawn unlit** (`instruments.gdshader` is `unshaded`), so they read the same in
-  sun, shade and storm. Lighting them needs panel lamps first
+  sun, shade and storm, and glow by night. Lighting them needs panel lamps first
 - **A seat nobody has taken is empty,** and the crew have two faces between them. Nobody speaks
   or gets hurt, and the navigator kneels because his chair isn't modelled
 - No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle

@@ -57,6 +57,8 @@ func build() -> void:
 	g.storm.g = g
 	g.add_child(g.storm)
 	g.storm.setup(env, sun)
+	g.add_child(g.night)
+	g.night.setup()
 
 
 ## Flat rings, fine under the bomber and wider further out. One huge square would leave the
@@ -144,6 +146,9 @@ func camera(dt: float) -> void:
 	elif g.mode == "nav" and g.nav_drift:
 		g.drift.camera(bt)
 		return
+	elif g.mode == "nav" and g.nav_dome:
+		g.sextant.camera(bt)
+		return
 	elif g.mode == "gun" and g.cur == g.HATCH:
 		var pivot: Node3D = g.bomber.parts.turrets.radio.pivot
 		g.cam.global_transform = pivot.get_global_transform_interpolated().translated_local(g.STATIONS[g.HATCH].eye)
@@ -192,6 +197,8 @@ func camera(dt: float) -> void:
 
 func world(dt := 0.0) -> void:
 	g.storm.draw(dt, g.cam, g.outside())
+	var eye: Vector3 = g.cam.global_position
+	g.night.draw(g.cam, Vector2(g.ox + eye.x, g.oz + eye.z), g.almanac_time())
 	_sea()
 	var bp = g.bomber.get_global_transform_interpolated().origin
 	g.ocean.position = Vector3(bp.x, 0, bp.z)
@@ -199,7 +206,9 @@ func world(dt := 0.0) -> void:
 	var sock: Vector3 = g.weather.air(Field.CENTRE, 8.0, t)
 	g.field.show_wind(Vector2(sock.x, sock.z))
 	var stormy: bool = g.storm.visible
-	g.field.show_lights(stormy and g.weather.depth(Field.CENTRE, t) > 0.15)
+	var away := Vector3(g.ox + eye.x - Field.CENTRE.x, eye.y, g.oz + eye.z - Field.CENTRE.y).length()
+	g.field.show_lights(stormy and g.weather.depth(Field.CENTRE, t) > 0.15 or g.weather.night and g.here().distance_to(Field.CENTRE) < 8000.0)
+	g.field.pundit(g.weather.night, t, away)
 
 
 func _sea() -> void:

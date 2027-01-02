@@ -112,7 +112,7 @@ void fragment() {
 
 	vec2 p = ground + origin_offset;
 	vec2 s = ground + fine_offset;
-	float h = island_height(p);
+	float h = island_height(p) - sunk(ground);
 	float lvl = ISLAND_LEVEL;
 	float deep_in = storm_depth(from_eye);     // the front, over this spot and not over the eye
 	// A pond inside an island has no room for the wind to raise waves. The islands' texture is
@@ -287,8 +287,8 @@ void fragment() {
 	// before then. Not through FOG: writing that turns the engine's own fog off for the sea.
 	if (away > 24000.0 && storm_edge.z < -1e8) {
 		float scatter = pow(max(0.0, dot(solar.xyz, ray)), 6.0);
-		float low = 1.0 - smoothstep(0.08, 0.50, solar.y);
-		vec3 mist = horizon_haze(scatter, low) * (1.0 - 0.24 * low) + 0.18 * scatter;
+		float low = sunset(solar.y);
+		vec3 mist = horizon_haze(scatter, low) * (1.0 - 0.24 * low) + 0.18 * scatter * sky_light;
 		float far = smoothstep(24000.0, 40000.0, away);
 		ALBEDO *= 1.0 - far;
 		SPECULAR *= 1.0 - far;

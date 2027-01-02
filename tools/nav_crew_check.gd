@@ -1,6 +1,8 @@
 extends SceneTree
-## A navigator and a late-joining pilot fly with the host in the bombardier's seat.
+## A navigator and a late-joining pilot fly with the host in the bombardier's seat. Then, by night, another
+## navigator shoots a star, and a latecomer finds his line on the chart.
 ## Each process delays incoming messages by 100 ms. Run alone, without --fixed-fps.
+const Almanac = preload("res://scripts/almanac.gd")
 var g
 var failures := 0
 var guests := {}
@@ -39,18 +41,14 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.is_empty():
 		await host()
+		await night_host()
 		print("NAV CREW failures=", failures)
 	else:
 		report = FileAccess.open(args[1], FileAccess.WRITE)
 		g.my_name = args[0]
 		g._on_join()
 		if await until(func(): return g.started and g.net.est >= 0, 12.0):
-			if args[0] == "navigator":
-				await navigator()
-			elif args[0] == "pilot":
-				await pilot()
-			else:
-				await relief()
+			await call(args[0])
 		else:
 			check(false, "could not join")
 		g.net.leave()
@@ -96,6 +94,11 @@ func host() -> void:
 	check(g.nav.rows.size() == 5 and g.owners[7] == g.net.me(), "desk remains exclusive")
 	print("NAV CREW host time=%s, %d entries, snapshot=%d bytes" % [g.nav.clock(g.nav_time()), g.nav.rows.size(), var_to_bytes(g.net.snapshot()).size()])
 	g.net.restart()
+	await reports()
+	check(g.nav.rows.is_empty() and not g.nav.order and not g.nav.hack and not g.nav.wind.y and g.compass() == g.heading() and g.finder.way == g.finder.OFF, "mission restart")
+
+
+func reports() -> void:
 	for role in guests:
 		var pid: int = guests[role]
 		if not await until(func(): return not OS.is_process_running(pid), 15.0):
@@ -105,7 +108,7 @@ func host() -> void:
 		var notes := FileAccess.get_file_as_string("user://nav_%s.txt" % role)
 		print(notes.strip_edges())
 		check(OS.get_process_exit_code(pid) == 0 and notes.contains(role + " failures=0"), role + " report")
-	check(g.nav.rows.is_empty() and not g.nav.order and not g.nav.hack and not g.nav.wind.y and g.compass() == g.heading() and g.finder.way == g.finder.OFF, "mission restart")
+	guests.clear()
 
 
 func navigator() -> void:
@@ -224,3 +227,102 @@ func relief() -> void:
 	# Stay aboard to see the pilot disconnect. Closing both clients in one ENet
 	# poll can tear down the relay before the host sends the seat release.
 	check(await until(func(): return g.owners[0] == 0), "leaving the game frees the pilot seat")
+
+
+# --- by night --------------------------------------------------------------------------------
+
+func night_host() -> void:
+	g.net.leave()
+	await create_timer(1.0).timeout
+	g.choose("stars")
+	g._on_host()
+	if not g.started:
+		check(false, "host the star flight: " + g.status.text)
+		return
+	await sit(1)                       # so that the autopilot flies
+	g._key(KEY_N)
+	start_guest("stargazer")
+	var where := {}                    # the aircraft's real place at each second
+	var aloft := 0.0                   # seconds that the host saw him with the sextant up
+	var facing := INF
+	var stop := Time.get_ticks_msec() + 90000
+	while Time.get_ticks_msec() < stop and not (g.nav.rows.size() == 2 and g.nav.rows[1].a.is_finite()):
+		await physics_frame
+		where[g.nav_time()] = g.here()
+		for a in g.avatars.values():
+			if a.aloft == 2 and a.station == g.NAV:
+				aloft += g.net.TICK
+				if aloft > 6.0:
+					var star: float = Almanac.sight("VEGA", g.here(), g.almanac_time()).y - g.heading()
+					facing = minf(facing, absf(wrapf(star + rad_to_deg(a.yaw), -180, 180)))
+	if g.nav.rows.size() != 2:
+		check(false, "no sight from the guest")
+		return
+	var row: Dictionary = g.nav.rows[1]
+	check(row.kind == "sight" and g.nav.star_name(row.star) == "VEGA" and where.has(row.at), "the guest's sight of Vega: %s" % row)
+	var truth: Vector2 = where.get(row.at, g.here())
+	var out: float = row.height - 60.0 * Almanac.sight("VEGA", truth, 7200.0 + row.at).x
+	var line: Array = g.nav.line(row)
+	print("NAV CREW a guest's sight of Vega, 100 ms behind, is %+.0f' out, and its line passes %.1f miles from the aircraft" % [out, absf((truth - line[0]).cross(line[1])) / g.nav.MILE])
+	check(absf(out) < 20.0, "his bubble and his sky are the host's")
+	check(aloft > 20.0 and facing < 4.0, "seen from here he stood in the dome for %.0f s, %.1f degrees off his star" % [aloft, facing])
+	start_guest("latecomer")
+	await reports()
+	check(g.avatars.values().all(func(a): return a.station != g.NAV), "and he is out of the dome")
+
+
+## Shoots Vega as he would alone: the sky, the bubble and the aircraft's motion are all worked out here.
+func stargazer() -> void:
+	check(g.weather.night and g.field.open and g.nav.clock(0) == "02:00:00", "the guest is in the same night")
+	await sit(g.NAV)
+	g._key(KEY_S)
+	check(g.desk.card.visible, "the card")
+	g.desk.card.pick(Almanac.names().find("VEGA"))
+	g._key(KEY_A)
+	g._key(KEY_F)
+	check(g.seat() == "sextant", "the sextant")
+	await follow(5.0)
+	g._key(KEY_SPACE)
+	await follow(32.0)
+	var marks: Array = g.sextant.marks.duplicate()
+	g._key(KEY_SPACE)
+	check(marks.size() > 28 and marks.max() - marks.min() > 8, "the star swings in his bubble: %d marks over %d'" % [marks.size(), marks.max() - marks.min()])
+	check(await until(func(): return g.nav.rows.size() == 2 and g.nav.rows[1].height == g.nav.middle(marks)), "his sight in the log")
+	g._key(KEY_A)
+	# Called by the wrong name, put right, and laid.
+	g._key(KEY_S)
+	g.desk.chart.picked = g.nav.rows[1].id
+	g.desk.card.pick(Almanac.names().find("DENEB"))
+	check(await until(func(): return g.nav.star_name(g.nav.rows[1].star) == "DENEB"), "named again")
+	g.desk.chart.picked = g.nav.rows[1].id
+	g.desk.card.pick(Almanac.names().find("VEGA"))
+	check(await until(func(): return g.nav.star_name(g.nav.rows[1].star) == "VEGA"), "and put right")
+	g._key(KEY_B)
+	var press := InputEventMouseButton.new()
+	press.position = g.desk.chart.to_screen(Vector2(-60000, 8000))
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	root.push_input(press, true)
+	press.pressed = false
+	root.push_input(press, true)
+	check(await until(func(): return g.nav.rows[1].a.is_finite()), "laid on the chart")
+	await create_timer(1.0).timeout
+	g._key(KEY_X)
+	await create_timer(0.5).timeout
+
+
+## Four times a second, the mouse moves by where the star is drawn in the eyepiece.
+func follow(seconds: float) -> void:
+	var stop := Time.get_ticks_msec() + seconds * 1000
+	while Time.get_ticks_msec() < stop:
+		await create_timer(0.25).timeout
+		var way: Vector3 = g.cam.global_basis.inverse() * (g.night._stars.global_basis * Almanac.toward("VEGA"))
+		var off := Vector2(rad_to_deg(atan2(way.x, -way.z)), rad_to_deg(atan2(way.y, -way.z)))
+		g.inputs.look((off * 0.8 * Vector2(1, -1) / g.sextant.TURN.sextant).round())
+
+
+func latecomer() -> void:
+	var row: Dictionary = g.nav.rows.back()
+	check(g.weather.night and g.field.open and g.nav.clock(0) == "02:00:00" and g.nav_time() > 30, "the latecomer is in the same night, at %s" % g.nav.clock(g.nav_time()))
+	check(g.nav.rows.size() == 2 and row.kind == "sight" and g.nav.star_name(row.star) == "VEGA" and row.a.is_finite(), "with the line on his chart")
+	check(absf(g.compass() - g.heading()) == 6, "and the compass out by as much: %d, %d" % [g.compass(), g.heading()])

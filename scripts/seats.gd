@@ -41,7 +41,7 @@ const EVERYWHERE := [
 ]
 const NAMES := {"title": "Title screen", "lost": "Aircraft lost", "ground": "Pilot, on the ground", "air": "Pilot, in flight",
 	"walk": "On foot", "gun": "Gunner", "nose": "Bombardier's guns", "sight": "Norden sight", "chart": "Navigator's table",
-	"window": "Navigator's window", "drift": "Drift meter", "compass": "Radio compass", "radio": "Radio desk", "cabin": "Radio room"}
+	"window": "Navigator's window", "drift": "Drift meter", "compass": "Radio compass", "dome": "Astrodome", "sextant": "Sextant", "astro": "Astrocompass", "radio": "Radio desk", "cabin": "Radio room"}
 const SEATS := {
 	"title": POINTER + [
 		["flight_up", "up", KEY_NONE, "", "Flight above"],
@@ -117,7 +117,40 @@ const SEATS := {
 		["variation_west", "", KEY_BRACKETLEFT, "[", "Compass variation 1° west"],
 		["variation_east", "", KEY_BRACKETRIGHT, "]", "Compass variation 1° east"],
 		["radio_compass", "", KEY_L, "L", "Radio compass"],
-		["bearing", "", KEY_B, "B", "Lay a bearing on the chart"],
+		["bearing", "", KEY_B, "B", "Lay a bearing or a sight on the chart"],
+		["star_card", "", KEY_S, "S", "Star card, by night"],
+		["dome", "", KEY_A, "A", "Up to the astrodome, by night"],
+	],
+	"dome": [
+		["look", "right_stick", KEY_NONE, "Mouse", "Look round the sky"],
+		["zoom", "lt", KEY_NONE, "Right-click", "Look closer"],
+		["sextant", "a", KEY_F, "F", "Take up the sextant"],
+		["astrocompass", "x", KEY_C, "C", "Astrocompass"],
+		["star_card", "lb", KEY_S, "S", "Down to the star card"],
+		["dome", "y", KEY_A, "A", "Down to the table"],
+		["leave", "b", KEY_X, "X", "Leave the table"],
+		["answer_radio", "view", KEY_J, "J", "Answer the radio room"],
+	],
+	"sextant": [
+		["look", "right_stick", KEY_NONE, "Mouse", "Set the height, and turn"],
+		["fine", "left_stick", KEY_NONE, "Arrows", "The same, slowly"],
+		["zoom", "lt", KEY_NONE, "Right-click", "Telescope"],
+		["pencil_run", "a", KEY_SPACE, "Space", "Start the pencil, or stop it and log the sight"],
+		["sextant", "x", KEY_F, "F", "Put the sextant down"],
+		["dome", "y", KEY_A, "A", "Down to the table"],
+		["leave", "b", KEY_X, "X", "Leave the table"],
+		["answer_radio", "view", KEY_J, "J", "Answer the radio room"],
+	],
+	"astro": [
+		["look", "right_stick", KEY_NONE, "Mouse", "Turn it"],
+		["fine", "left_stick", KEY_NONE, "Arrows", "Turn it slowly"],
+		["zoom", "lt", KEY_NONE, "Right-click", "Look closer"],
+		["variation_west", "left", KEY_BRACKETLEFT, "[", "Compass variation 1° west"],
+		["variation_east", "right", KEY_BRACKETRIGHT, "]", "Compass variation 1° east"],
+		["astrocompass", "x", KEY_C, "C", "Put it away"],
+		["dome", "y", KEY_A, "A", "Down to the table"],
+		["leave", "b", KEY_X, "X", "Leave the table"],
+		["answer_radio", "view", KEY_J, "J", "Answer the radio room"],
 	],
 	"compass": POINTER + [
 		["loop_turn", "right_stick", KEY_NONE, "← →", "Turn the loop"],

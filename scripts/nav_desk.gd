@@ -5,6 +5,7 @@ const Chart = preload("res://scripts/nav_chart.gd")
 const Nav = preload("res://scripts/navigation.gd")
 const Computer = preload("res://scripts/flight_computer.gd")
 const Box = preload("res://scripts/compass_box.gd")
+const Card = preload("res://scripts/star_card.gd")
 const Beacons = preload("res://scripts/beacons.gd")
 const Wood = preload("res://models/textures/ply.jpg")
 const Seats = preload("res://scripts/seats.gd")
@@ -14,6 +15,8 @@ const LOG := Rect2(846, 244, 400, 162)
 const TOOLS := {KEY_P: "Pencil", KEY_D: "Dividers", KEY_F: "Fix", KEY_R: "D.R.", KEY_B: "Bearing", KEY_E: "Eraser"}
 const ASIDE := {KEY_G: "Drift", KEY_W: "Wind", KEY_L: "Radio"}   # tabs for the drift meter, the flight computer and the radio compass
 const TABS := [86, 102, 63, 71, 95, 87, 79, 71, 79]              # how wide each of them is
+const NIGHT := {KEY_S: "Stars", KEY_A: "Dome"}                    # two more when there are stars to see,
+const NIGHT_TABS := [77, 91, 56, 63, 63, 77, 70, 63, 70, 70, 63] # when they all have to be narrower
 const TIMED := [KEY_F, KEY_R, KEY_B]                             # tools whose marks have a time of their own
 const KEYS := {
 	KEY_BRACKETLEFT: Rect2(975, 114, 24, 24), KEY_BRACKETRIGHT: Rect2(1093, 114, 24, 24),
@@ -34,6 +37,7 @@ var chart := Chart.new()
 var _CAP := RegEx.create_from_string(" *\\{(\\w+)\\} *")
 var computer := Computer.new()
 var box := Box.new()
+var card := Card.new()
 var serif := SystemFont.new()
 var hand := SystemFont.new()
 var tool := KEY_P
@@ -69,6 +73,10 @@ func _ready() -> void:
 	box.position = MAP.position
 	box.size = MAP.size
 	add_child(box)
+	card.g = g
+	card.position = MAP.position
+	card.size = MAP.size
+	add_child(card)
 	get_viewport().size_changed.connect(_fit)
 	g.lesson.visibility_changed.connect(_fit)
 	_fit()
@@ -144,17 +152,22 @@ func _changed(op: String) -> void:
 		base = AUTO
 		page = 0
 		chart.mph = roundi(g.flight().get("power", Vector2(0, 235)).y)
-		chart.metres = Chart.METRES
-		chart.pan_to(Chart.INITIAL)
+		chart.lay_out(g.flight())
+		if printing:
+			printing.lay_out(g.flight())
 		computer.hide()
 		box.hide()
+		card.hide()
+		g.sextant.reset()
 	computer.queue_redraw()
 	if op == "wind":
 		chart.queue_redraw()
-	if op in ["lay", "bring"]:
+	if op in ["lay", "bring", "name"]:
 		chart.queue_redraw()
 		_print_sheet()
-	if op in ["leg", "fix", "dr", "drift", "bearing", "reset", "erase"]:
+	if op == "lay" and g.mode == "nav":
+		_judge()
+	if op in ["leg", "fix", "dr", "drift", "bearing", "sight", "reset", "erase"]:
 		if op != "erase":
 			page = 0
 		if op in ["leg", "reset"] or nav.find_row(chart.selected).is_empty():
@@ -169,11 +182,12 @@ func _changed(op: String) -> void:
 
 
 func refresh() -> void:
-	visible = g.started and not g.dead and g.mode == "nav" and not g.nav_window and not g.nav_drift
+	visible = g.started and not g.dead and g.mode == "nav" and not g.nav_window and not g.nav_drift and not g.nav_dome
 	if visible:
 		queue_redraw()
 		if box.visible:
 			box.queue_redraw()
+		card.refresh()
 
 
 func cancel() -> void:
@@ -224,7 +238,10 @@ func _select(index: int) -> void:
 		if row.kind == "leg":
 			fresh.clear()
 			chart.selected = row.id
-		elif row.kind == "bearing":   # take it up again, to lay it from somewhere
+		elif row.kind == "sight" and (card.visible or row.star < 0):   # say which star it was
+			g._set_card(true)
+			chart.picked = row.id
+		elif row.kind in Nav.LINES:   # take it up again, to lay it from somewhere
 			box.hide()
 			_work(KEY_B)
 			chart.picked = row.id
@@ -234,13 +251,13 @@ func _select(index: int) -> void:
 		computer.queue_redraw()
 
 
-## The bearing that goes down at the next click on a station: the one picked in the log, or the oldest
-## that hasn't been laid.
+## The bearing that goes down at the next click on a station, or the sight that goes down at the next click
+## anywhere: the one picked in the log, or the oldest that hasn't been laid.
 func pending() -> Dictionary:
 	if chart.picked:
 		return nav.find_row(chart.picked)
 	for row in nav.rows:
-		if row.kind == "bearing" and not row.a.is_finite():
+		if row.kind in Nav.LINES and not row.a.is_finite():
 			return row
 	return {}
 
@@ -261,18 +278,19 @@ func _work(k: Key) -> void:
 		tool = k
 		if k != KEY_E:   # the eraser works on the log beside it
 			computer.hide()
+			card.hide()
 	elif k == KEY_ESCAPE and computer.visible:
 		if g.sticks.on_pad:   # X on a gamepad stands for the right button
 			g.net.request_nav("wind")
 		else:
 			computer.hide()
 	elif k == KEY_ESCAPE:
+		card.hide()
 		cancel()
 	elif k == KEY_ENTER or k == KEY_KP_ENTER:
 		_ink()
 	elif k == KEY_HOME:
-		chart.metres = Chart.METRES
-		chart.pan_to(Chart.INITIAL)
+		chart.lay_out(g.flight())
 	elif k == KEY_PAGEUP or k == KEY_PAGEDOWN:
 		page = clampi(page + (1 if k == KEY_PAGEUP else -1), 0, _pages() - 1)
 	elif k == KEY_C and not fresh.is_empty():
@@ -293,13 +311,21 @@ func _work(k: Key) -> void:
 		chart.queue_redraw()
 	elif k == KEY_W:
 		cancel()
+		card.hide()
 		computer.visible = not computer.visible
 	elif k == KEY_BRACKETLEFT or k == KEY_BRACKETRIGHT:
 		g.net.request_nav("variation", Vector2.ZERO, Vector2.ZERO, 1 if k == KEY_BRACKETRIGHT else -1)
 	queue_redraw()
 
 
+## The tabs along the bottom of the chart that aren't tools for it.
+func _aside() -> Dictionary:
+	return ASIDE.merged(NIGHT) if g.weather.night else ASIDE
+
+
 func _tab(i: int) -> Rect2:
+	if g.weather.night:
+		return Rect2(30 + NIGHT_TABS.slice(0, i).reduce(func(sum, w): return sum + w + 1, 0), 623, NIGHT_TABS[i], 40)
 	return Rect2(30 + TABS.slice(0, i).reduce(func(sum, w): return sum + w + 5, 0), 623, TABS[i], 40)
 
 
@@ -309,6 +335,9 @@ func mouse(event: InputEventMouse) -> void:
 	var inside := MAP.has_point(cursor)
 	if box.visible and (inside or event is InputEventMouseButton and not event.pressed):
 		box.mouse(event, p)
+		return
+	if card.visible and inside:
+		card.mouse(event, p)
 		return
 	if inside and computer.visible:
 		computer.mouse(event, p)
@@ -352,9 +381,9 @@ func mouse(event: InputEventMouse) -> void:
 				if _tab(i).has_point(cursor):
 					box.hide()
 					_work(TOOLS.keys()[i])
-			for i in ASIDE.size():
+			for i in _aside().size():
 				if _tab(TOOLS.size() + i).has_point(cursor):
-					g._key(ASIDE.keys()[i])   # they aren't on the table
+					g._key(_aside().keys()[i])   # they aren't on the table
 					return
 			for k in KEYS:
 				if KEYS[k].has_point(cursor):
@@ -393,6 +422,15 @@ func _press_bearing(p: Vector2) -> void:
 	if chart.swing:
 		_finish(p)
 		return
+	var row := pending()
+	if row.get("kind") == "sight":
+		if row.star < 0:
+			g._set_card(true)
+			chart.picked = row.id
+		else:
+			g.net.request_nav("lay", chart.ground(p), Vector2.ZERO, row.id)
+			cancel()
+		return
 	var at: Vector2 = chart.station_at(p)
 	if at.is_finite():
 		chart.pin = at
@@ -408,6 +446,16 @@ func _press_bearing(p: Vector2) -> void:
 		g.net.request_nav("bring", Vector2.ZERO, Vector2.ZERO, id)
 
 
+## A line that falls nowhere near where he thought he was means the wrong star more often than the wrong place.
+func _judge() -> void:
+	for row in nav.rows:
+		if row.kind == "sight" and row.a.is_finite() and row.id == nav.last:
+			var off: Vector2 = Nav.worked(row)
+			var miles := roundi(absf(off.x) / Nav.MILE)
+			g.msg("%s bears %03d°. You're %d miles %s than you thought%s" % [Nav.star_name(row.star).capitalize(), roundi(off.y) % 360, miles,
+				"nearer to it" if off.x > 0 else "further from it", ". Was it really that star?" if miles > 150 else "."], 7.0)
+
+
 func _lay() -> void:
 	var row := pending()
 	if not row.is_empty():   # otherwise the pencil stays on the station, to draw one by hand
@@ -419,6 +467,10 @@ func _lay() -> void:
 func _hold_over(p: Vector2) -> void:
 	var at: Vector2 = chart.station_at(p) if p.is_finite() else Vector2.INF
 	var row := pending()
+	if row.get("kind") == "sight":
+		chart.ghost = {"row": row.merged({"a": chart.ground(p)}, true)} if p.is_finite() and row.star >= 0 else {}
+		chart.queue_redraw()
+		return
 	var now := {} if row.is_empty() or not at.is_finite() else {"at": at, "toward": row.toward, "both": row.both}
 	if now != chart.ghost:
 		chart.ghost = now
@@ -486,8 +538,8 @@ func _draw() -> void:
 		draw_rect(Rect2(rect.position + Vector2(5, 6), rect.size), Color(0.08, 0.06, 0.05, 0.48))
 		draw_rect(rect, PAPER)
 		draw_rect(rect.grow(-5), Color("827654"), false, 1.0)
-	_text(34, 45, "MERCER STRAIT", 23, INK, serif)
-	_text(304, 43, "PILOTAGE    /    SHEET 1", 15)
+	_text(34, 45, "SABLE APPROACHES" if chart.open else "MERCER STRAIT", 23, INK, serif)
+	_text(316 if chart.open else 304, 43, "PLOTTING  /  SHEET 2" if chart.open else "PILOTAGE    /    SHEET 1", 15)
 	var head := "TRUE NORTH · " + ("WIND " + Nav.wind_text(nav.wind) if nav.wind.y else "NO WIND NOTED")
 	_text(802 - chart.type.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 43, head, 14, RED)
 	_scale_bar()
@@ -503,13 +555,16 @@ func _draw() -> void:
 		var at: int = nav.leg_start(base, now, chart.pin)
 		_text(310 if nav.wind.y else 358, 610, read + ("  {ink} Ink" if locked else "  ETA " + Nav.clock(at + seconds)), 15 if nav.wind.y else 17, RED)
 	else:
-		_text(370, 610, "One tick: 30 sec at the ground speed" if nav.wind.y else "One tick: 30 sec at the planned speed", 15)
+		_text(370, 610, "One tick: %s at the %s speed" % ["30 sec" if chart.tick_seconds(chart.mph) == 30 else "%d min" % (chart.tick_seconds(chart.mph) / 60), "ground" if nav.wind.y else "planned"], 15)
 	for i in TOOLS.size():
 		var k: int = TOOLS.keys()[i]
-		_button(_tab(i), "%s %s" % [Seats.tag("chart", k), TOOLS[k]], tool == k and not box.visible, k != KEY_B or not g.lesson.visible, 13)
-	for i in ASIDE.size():
-		var k: int = ASIDE.keys()[i]
-		_button(_tab(TOOLS.size() + i), "%s %s" % [Seats.tag("chart", k), ASIDE[k]], k == KEY_W and computer.visible or k == KEY_L and box.visible, not g.lesson.visible, 13)
+		var word: String = "Line" if k == KEY_B and g.weather.night else TOOLS[k]
+		_button(_tab(i), "%s %s" % [Seats.tag("chart", k), word], tool == k and not box.visible and not card.visible, k != KEY_B or not g.lesson.visible, 12 if g.weather.night else 13)
+	var aside := _aside()
+	for i in aside.size():
+		var k: int = aside.keys()[i]
+		var lit: bool = k == KEY_W and computer.visible or k == KEY_L and box.visible or k == KEY_S and card.visible
+		_button(_tab(TOOLS.size() + i), "%s %s" % [Seats.tag("chart", k), aside[k]], lit, not g.lesson.visible, 12 if g.weather.night else 13)
 	_instruments(now)
 	_log(now)
 	if g.lesson.visible:
@@ -540,6 +595,8 @@ func _keys() -> String:
 		keys = "{click} draw · {cancel} cancel · {pan} move · {zoom_out}{zoom_in} zoom · {window} window · {leave} leave"
 	if computer.visible:
 		keys = "{click} note the wind · {cancel} rub it out · {leave} leave"
+	if card.visible:
+		keys = "{click} choose · {star_card} chart · {leave} leave"
 	if box.visible:
 		keys = "{function} switch · {kc_down}{kc_up} tune · {loop_turn} loop · {radio_compass} chart · {leave} leave"
 	return keys
@@ -548,6 +605,8 @@ func _keys() -> String:
 func _hint() -> String:
 	if box.visible:
 		return box.hint()
+	if card.visible:
+		return card.hint()
 	if computer.visible:
 		return computer.hint()
 	if tool == KEY_E:
@@ -557,7 +616,7 @@ func _hint() -> String:
 	if nav.rows.size() >= Nav.MAX_ROWS:
 		return "Log full. Use the eraser to free a line."
 	if tool == KEY_F and chart.lines().any(func(r): return not chart.spent(r)):
-		return "Circle where your bearings cross, for %s. Time source  {base}" % Nav.clock(nav.hack if base == Nav.WATCH else g.nav_time())
+		return "Circle where your lines cross, for %s. Time source  {base}" % Nav.clock(nav.hack if base == Nav.WATCH else g.nav_time())
 	if tool in TIMED and base == Nav.WATCH:
 		return "Mark your position at %s. Time source  {base}" % Nav.clock(nav.hack)
 	if tool == KEY_F:
@@ -577,22 +636,26 @@ func _bearing_hint() -> String:
 	var row := pending()
 	if row.is_empty() and nav.rows.size() >= Nav.MAX_ROWS:
 		return "Log full. Use the eraser to free a line."
+	if row.get("kind") == "sight":
+		if row.star < 0:
+			return "Click to open the card, and say which star your %s sight was of." % Nav.clock(row.at)
+		return "Click near where you think you are, to lay your %s sight from there." % Nav.star_name(row.star).capitalize()
 	if not row.is_empty():
 		return "Click the beacon you took the %s bearing on, %d kc." % [Nav.clock(row.at), row.kc] if row.kc else "Click the station your %s bearing was from." % Nav.clock(row.at)
 	if chart.lines().is_empty():
-		return "Take a bearing at the radio compass first  {radio_compass}"
+		return "Shoot a star from the dome first. Choose one on the card  {star_card}" if g.weather.night else "Take a bearing at the radio compass first  {radio_compass}"
 	if chart.lines().any(func(r): return r.to < nav.latest()):
-		return "Click an older line to bring it up to %s, your last bearing." % Nav.clock(nav.latest())
-	return "You're somewhere on each line. Drag from a station to add one."
+		return "Click an older line to bring it up to %s, your last %s." % [Nav.clock(nav.latest()), "sight" if g.weather.night else "bearing"]
+	return "You're somewhere on each line.%s" % ("" if g.weather.night else " Drag from a station to add one.")
 
 
 func _scale_bar() -> void:
-	var unit := 1.0 if chart.metres >= 20 else 0.5 if chart.metres >= 10 else 0.25
+	var unit := 10.0 if chart.metres >= 100 else 5.0 if chart.metres >= 45 else 1.0 if chart.metres >= 20 else 0.5 if chart.metres >= 10 else 0.25
 	var w := unit * Nav.MILE / chart.metres
 	for i in 2:
 		var r := Rect2(35 + i * w, 601, w, 7)
 		draw_rect(r, INK, i == 0)
-	_text(42 + 2 * w, 610, str(2 * unit) + " statute mi", 13)
+	_text(42 + 2 * w, 610, ("%d" % (2 * unit) if unit >= 5.0 else str(2 * unit)) + " statute mi", 13)
 
 
 func _instruments(t: int) -> void:
@@ -624,7 +687,7 @@ func _instruments(t: int) -> void:
 			if major:
 				_text(c.x + dir.x * 30 - 13, c.y + dir.y * 30 + 4, number, 12, IVORY, chart.type, 26)
 		if i == 0:
-			_needle(c, (t / 3600.0 + 8) / 12, 21, 4)
+			_needle(c, (t / 3600.0 + Nav.hour) / 12, 21, 4)
 			_needle(c, t / 3600.0, 31, 2)
 			_needle(c, t / 60.0, 43, 1.5, Color("ed8b64"))
 		elif i == 1:
@@ -651,7 +714,8 @@ func _needle(c: Vector2, turns: float, length: float, w: float, col := IVORY) ->
 
 ## One line of the log. A leg's speed is over the ground. An observation has the compass and airspeed
 ## dial as they read. A bearing has the station's direction where a leg has its track, then what the
-## tuning dial said, and where the line was laid from.
+## tuning dial said, and where the line was laid from. A sight has the star's height there, its name, and its
+## true bearing once it has been worked.
 func _entry(line: int, r: Dictionary, columns: Array) -> void:
 	var y := 244 + 27 * line
 	var leg: bool = r.kind == "leg"
@@ -670,9 +734,15 @@ func _entry(line: int, r: Dictionary, columns: Array) -> void:
 		track = "%03d" % r.toward
 		far = str(r.kc) if r.kc else "-"
 		last = Beacons.name_at(r.a) if r.a.is_finite() else "-"
+	elif r.kind == "sight":
+		what = "STAR"
+		track = "%03d" % (roundi(Nav.worked(r).y) % 360) if r.a.is_finite() else "-"
+		far = "%d°%02d" % [r.height / 60, r.height % 60]
+		last = Nav.star_name(r.star)
 	var cells := [what, Nav.clock(r.at), track, "%03d" % r.steer, str(r.gs), far, last]
 	for j in 7:
-		_text(columns[j], y + 19, cells[j], 14 if cells[j].length() < 9 or j == 1 else 12, RED if chosen else LEAD, hand, columns[j + 1] - columns[j])
+		var small: bool = cells[j].length() >= 9 and j != 1 or j == 5 and r.kind == "sight"
+		_text(columns[j], y + 19, cells[j], 12 if small else 14, RED if chosen else LEAD, hand, columns[j + 1] - columns[j])
 
 
 func _log(t: int) -> void:

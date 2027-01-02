@@ -177,7 +177,8 @@ func compass() -> void:
 	for id in g.Flights.LIST:
 		if id != "wind":
 			begin(id)
-			check(g.compass() == g.heading(), "%s starts with the variation set" % id)
+			var off: int = g.flight().get("deviation", 0)      # the star flight's is for the navigator to find
+			check(wrapi(g.compass() - g.heading(), -180, 180) == off, "%s starts with the variation set" % id)
 	begin("wind")
 	check(g.heading() == 301 and g.nav_time() == 0 and g.here() == Vector2.ZERO, "over D.P. at 0800 on 301 true")
 	check(is_inf(g.combat.spawn_t), "left alone to work")

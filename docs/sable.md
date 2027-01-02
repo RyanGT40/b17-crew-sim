@@ -33,6 +33,10 @@ are clear, as the standard required. Sable itself is fictional.
 
 ![A T2's door end from its apron: six leaves under the head, and the outriggers' frames](sable-doors.png)
 
+By night the field is blacked out until an aircraft is within five miles, when the runway's lights come on. Until
+then it shows one red lamp on the tower, flashing **SB** in Morse. The RAF called such a beacon a pundit, and gave
+each airfield two letters of its own.
+
 The buildings, the vehicles and the trees are lit as the ground round them is. Under a bank of
 cumulus they lose the sun where its shadow falls on the grass. In the storm they darken and fade
 into the rain with the ground beside them.

@@ -52,6 +52,7 @@ func _initialize() -> void:
 		together()
 		pilot()
 		await pencil()
+		dome()
 		key()
 		walk()
 		dinghy()
@@ -391,6 +392,43 @@ func pencil() -> void:
 
 
 ## The radio operator's first two fingers are on the knob of his key.
+## The navigator with his head in the astrodome, all the way round, looking about and with the sextant to his eye.
+func dome() -> void:
+	var a := someone(game.NAV)
+	var man = a.root
+	var hand := 0.0
+	var eye := 0.0
+	for aloft in [1, 2]:
+		for i in 16:
+			game.mates.hear(a, [game.NAV, 0.0, 0.0, 0.0, 0.0, i * TAU / 16, "Navigator", aloft])
+			a.yaw = a.tyaw
+			var p = game.mates.station_pose(a, game.NAV)
+			man.pose(p)
+			var where := "the astrodome, facing %.0f" % (i * 22.5)
+			var miss: Dictionary = man.missed(p)
+			eye = maxf(eye, man.joints[man.bone.eye].distance_to(game.Sextant.AT))
+			check(maxf(miss.left_foot, miss.right_foot) < 0.05, "%s: feet %.0f and %.0f mm off" % [where, miss.left_foot * 1000, miss.right_foot * 1000])
+			if aloft == 2:
+				hand = maxf(hand, maxf(miss.left, miss.right))
+				check(man.sextant.visible and man.sextant.position.distance_to(man.joints[man.bone.eye]) < 0.001, where + ": the sextant isn't at his eye")
+			else:
+				check(man.sextant == null or not man.sextant.visible, where + ": he has the sextant up without using it")
+			inside(man, where)
+			floors(man, where)
+			for side in ["_L", "_R"]:       # through the hole, and not through the roof round it
+				var wrist: Vector3 = man.joints[man.bone["hand" + side]]
+				var elbow: Vector3 = man.joints[man.bone["forearm" + side]]
+				if (wrist.y - 0.66) * (elbow.y - 0.66) < 0.0:
+					var through := wrist.lerp(elbow, (wrist.y - 0.66) / (wrist.y - elbow.y))
+					check(Vector2(through.x, through.z + 9.33).length() < 0.185, "%s: his arm goes up %.0f cm from the middle of the dome" % [where, 100 * Vector2(through.x, through.z + 9.33).length()])
+	print("CREW in the astrodome: eye within %.0f mm, hands within %.1f mm of the sextant" % [eye * 1000, hand * 1000])
+	check(eye < EYE and hand < HAND, "the navigator can't reach the dome, or the sextant")
+	game.mates.hear(a, [game.NAV, 0.0, 0.0, 0.0, 0.0, 0.0, "Navigator", 0])
+	man.pose(game.mates.station_pose(a, game.NAV))
+	check(not man.sextant.visible and man.pencil.visible, "he takes the sextant back to the table with him")
+	a.root.queue_free()
+
+
 func key() -> void:
 	var a := someone(game.RADIO)
 	a.root.pose(game.mates.station_pose(a, game.RADIO))
@@ -559,6 +597,8 @@ const VIEWS := {
 	"left_waist_outside": [4, Vector2(-0.15, PI / 2 + 0.25), [Vector3(-3.3, 0.45, 1.7), Vector3(-0.6, -0.02, 2.68), 30.0]],
 	"tail": [6, Vector2(0.0, PI), [Vector3(0.10, 0.42, 9.0), Vector3(0, 0.02, 10.2), 70.0]],
 	"navigator": [7, null, [Vector3(0.45, 0.28, -8.72), Vector3(-0.35, -0.28, -9.35), 70.0]],
+	"dome": [7, null, [Vector3(0.50, 0.02, -8.70), Vector3(-0.02, 0.36, -9.33), 72.0], 2],
+	"dome_outside": [7, null, [Vector3(-1.05, 1.16, -10.55), Vector3(0, 0.70, -9.33), 26.0], 2],
 	"radio": [8, null, [Vector3(0.40, 0.72, -2.05), Vector3(-0.5, 0.0, -3.0), 66.0]],
 	"hatch": [9, Vector2(0.44, PI), [Vector3(0.55, 0.70, -3.5), Vector3(0, 0.25, -1.9), 66.0]],
 	"stooping": [Vector3(0.0, 1.55, 4.3), 0.4, [Vector3(0.15, 0.45, 2.75), Vector3(0.0, -0.1, 4.3), 66.0]],
@@ -584,7 +624,7 @@ func shots() -> void:
 		if st >= 0:
 			if s[1] != null:
 				aim(st, s[1].x, s[1].y)
-			word = [st, 0.0, 0.0, 0.0, 0.0, 0.0, "Crewmate"]
+			word = [st, 0.0, 0.0, 0.0, 0.0, 0.0, "Crewmate", s[3] if s.size() > 3 else 0]
 		else:
 			var at: Vector3 = s[0]
 			var fl: float = game.floor_at(at.z)

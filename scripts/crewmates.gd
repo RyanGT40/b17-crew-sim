@@ -19,6 +19,7 @@ const SPADES := Vector3(0.058, 0.048, 0.580)
 const RIM := 0.190
 const AXLE := Vector3(0, 0.3134, 0.9496)
 const CHART := -0.3975             # how high the chart lies on the navigator's table (props.py)
+const TIPTOE := 0.50              # radians his heels are raised to get his eyes into the astrodome
 
 var g                             # main.gd
 var own := {}                     # your own figure, kept only while you're looking from outside
@@ -50,6 +51,7 @@ func make(id: int) -> Dictionary:
 	l.position = Vector3(0, 0.26, 0)
 	return {"id": id, "root": man, "body": man.body, "head": head, "label": l, "station": -2, "name": "",
 		"tpos": Vector3(0, -0.31, -6.45), "tyaw": 0.0, "height": 1.55,        # where he's walking, from the network
+		"aloft": 0,                                     # the navigator: 1 with his head in the astrodome, 2 with the sextant up
 		"at": Vector3.INF, "yaw": 0.0, "stride": 0.0, "pace": 0.0, "high": 1.55,     # and as drawn
 		"settle": 1.0, "phase": randf() * TAU,
 		"plant": [Vector3.INF, Vector3.INF], "down": [false, false]}        # where his feet are, and whether they're on the floor
@@ -60,12 +62,16 @@ func hear(a: Dictionary, s: Array) -> void:
 	var st: int = s[0]
 	a.label.text = s[6]
 	a.name = s[6]
-	if st != a.station:
+	var aloft: int = s[7] if s.size() > 7 else 0
+	if st != a.station or aloft != a.aloft:
 		if a.station >= -1:
 			a.root.keep()
 			a.settle = 0.0
+		if st != a.station or a.aloft == 0:
+			a.at = Vector3.INF
+			a.yaw = s[5]
 		a.station = st
-		a.at = Vector3.INF
+		a.aloft = aloft
 	a.tpos = Vector3(s[1], s[2], s[4])
 	a.tyaw = s[5]
 	# Someone who has just arrived may not have ducked yet. crew.gd never goes below 0.35.
@@ -135,7 +141,7 @@ func station_pose(a: Dictionary, st: int, dt := 0.0) -> Pose:
 		3: return _ball()
 		4, 5: return _waist(st)
 		6: return _tail(a)
-		g.NAV: return _navigator(a)
+		g.NAV: return _in_dome(a, dt) if a.aloft else _navigator(a)
 		g.RADIO: return _operator(a)
 		g.HATCH: return _hatch()
 	return _afoot(a, dt)
@@ -372,6 +378,32 @@ func _navigator(a: Dictionary) -> Pose:
 	p.sole[1] = _turn(0, PI - 0.1)
 	p.knee[1] = Vector3(-0.66, 0.3, -8.6)
 	return p
+
+
+## Up with his head in the astrodome, turning on the spot to face his star. It's a high dome for a man of five
+## feet eight, so he's on his toes.
+func _in_dome(a: Dictionary, dt: float) -> Pose:
+	a.yaw = lerp_angle(a.yaw, a.tyaw, 1.0 - exp(-dt * 6.0))
+	var at: Vector3 = g.Sextant.AT
+	var low: float = g.floor_at(at.z)
+	var p := stance(at.y - low)
+	var up := BALL * sin(TIPTOE)
+	p.hips = Vector3(0, 0.945 + up, 0.05)
+	p.chest = _turn(0.02)
+	p.look = _turn(0.0 if a.aloft == 2 else 0.35 + _idle(a, 0.15, 6.0), 0.0 if a.aloft == 2 else _idle(a, 0.35, 9.0))
+	p.eye.y += _breath(a)
+	p.sextant = a.aloft == 2
+	for s in 2:
+		var q := 1.0 if s else -1.0
+		p.foot[s] = Vector3(q * 0.11, up, 0.06 - BALL * (1.0 - cos(TIPTOE)))
+		p.sole[s] = _turn(-TIPTOE, -0.15 * q)
+		p.toes[s] = TIPTOE * 0.8
+		if a.aloft == 2:
+			p.hand[s] = p.eye + Vector3(q * 0.060, -0.030, -0.088)
+			p.palm[s] = Figure.hold(s, Vector3(0, 0.96, -0.28), Vector3(-q, 0, -0.1))
+			p.curl[s] = 0.55
+			p.elbow[s] = Vector3(q * 0.34, 0.95, -0.10)
+	return p.moved(Transform3D(Basis(Vector3.UP, a.yaw), Vector3(at.x, low, at.z)))
 
 
 func _operator(a: Dictionary) -> Pose:

@@ -7,6 +7,7 @@ uniform vec3 tint : source_color = vec3(0.80, 0.90, 0.88);
 uniform sampler2D marks : hint_default_black, filter_linear_mipmap, repeat_enable;
 global uniform float storm_rain;
 global uniform vec4 storm_light;
+global uniform vec3 sky_light;
 
 varying vec3 at;                    // in the pane's own axes, so the marks turn with a turret
 varying vec3 way;
@@ -90,7 +91,7 @@ void fragment() {
 	}
 	float mark = textureGrad(marks, st, sx, sy).r;
 	ALBEDO = tint * (0.015 + 0.10 * mark);
-	EMISSION = vec3(0.50, 0.56, 0.62) * 0.16 * mark;      // daylight scattered through them
+	EMISSION = sky_light * vec3(0.50, 0.56, 0.62) * 0.16 * mark;      // daylight scattered through them
 	METALLIC = 0.0;
 	ROUGHNESS = 0.07;
 	SPECULAR = 0.9;

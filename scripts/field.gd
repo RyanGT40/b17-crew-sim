@@ -6,10 +6,12 @@ extends Node3D
 const Geo = preload("res://scripts/geo.gd")
 const Bomber = preload("res://scripts/bomber.gd")
 const Lamps = preload("res://scripts/lamps.gd")
+const Radio = preload("res://scripts/radio.gd")
 const PLAIN = preload("res://shaders/field.gdshader")
 const CLADDING = preload("res://shaders/cladding.gdshader")
 
 const CENTRE := Vector2(4800, 1200)      # metres east and south of the departure point
+const STRAIT := Vector3(0, -5000, 15000) # its middle, and how far out its islands go when there's an ocean round it
 const HEADING := 310.0                   # the way flights take off
 const LENGTH := 1829.0
 const WIDTH := 46.0
@@ -20,6 +22,8 @@ const MOWN := Vector2(1120, 400)         # half the length and width of the clea
 const WALL := 4
 const RING := LENGTH / 2 + 1900.0        # the outer circle of lights
 const AIM := 250.0                       # along the runway from its near end, where approaches are aimed
+const PUNDIT := "SB"                     # what its beacon flashes by night
+const FLASH := 0.25                      # seconds to a dot
 ## Class A: the 600 ft landing strip is cleared and levelled for another 300 ft each side, and from
 ## each end a funnel spreads 15 degrees out each way on a plane rising 1 in 50. Nothing may stand in
 ## the one or above the other (funnel_limit()).
@@ -75,7 +79,10 @@ var _detail: Image
 var _noise: Texture2D
 var _banks: Texture3D
 var _sock: Node3D
+var open := false        # out past the strait there is only sea, on a flight that goes there
 var _lamps: MultiMeshInstance3D
+var _pundit: MultiMeshInstance3D
+static var _letters := ""
 
 
 static func ahead() -> Vector2:
@@ -148,7 +155,12 @@ func surface(at: Vector2) -> int:
 func height(at: Vector2) -> float:
 	if _islands == null:
 		return 0.0
-	return _read(_islands, at / 24000.0) + (_read(_detail, at / 2400.0) - 0.5) * 0.10
+	return _read(_islands, at / 24000.0) + (_read(_detail, at / 2400.0) - 0.5) * 0.10 - _sunk(at)
+
+
+## On a flight that leaves the strait, its islands stop where the chart does (coast.gdshaderinc).
+func _sunk(at: Vector2) -> float:
+	return 0.6 * smoothstep(STRAIT.z, STRAIT.z + 4000.0, at.distance_to(Vector2(STRAIT.x, STRAIT.y))) if open else 0.0
 
 
 static func _read(im: Image, uv: Vector2) -> float:
@@ -255,10 +267,11 @@ func _buildings() -> void:
 	Geo.box(self, Vector3(13, 0.3, 12), brick, tower + Vector3(0, 3.6, 0))   # balcony
 	Geo.box(self, Vector3(5, 2.4, 6), dark, tower + Vector3(0, 8.2, 0))
 	Geo.box(self, Vector3(5.6, 0.3, 6.6), white, tower + Vector3(0, 9.5, 0))
+	Geo.cyl(self, 0.28, 0.34, 0.5, dark, tower + Vector3(0, 9.9, 0))         # the pundit's lamp stands on it
 	for y in [1.9, 5.3]:
 		for z in [-3.0, 0.0, 3.0]:
 			Geo.box(self, Vector3(0.1, 1.3, 1.6), dark, tower + Vector3(-5.52, y, z))
-	_part("tower", AABB(tower + Vector3(-6.5, 0, -6), Vector3(13, 9.65, 12)))
+	_part("tower", AABB(tower + Vector3(-6.5, 0, -6), Vector3(13, 10.15, 12)))
 	for i in range(3, BUILDINGS.size()):   # Nissen huts
 		var hut := Geo.cyl(self, 4.6, 4.6, 27, steel, _at(BUILDINGS[i][0], BUILDINGS[i][1]), Vector3(PI / 2, 0, 0), 20)
 		hut.name = "Hut%d" % i
@@ -528,6 +541,9 @@ func _lighting() -> void:
 	_lamps = Lamps.make(out)
 	add_child(_lamps)
 	_lamps.hide()
+	_pundit = Lamps.make([[_at(BUILDINGS[2][0], BUILDINGS[2][1], 10.4), 1.5, Color(3.0, 0.10, 0.05), false, 0.7]])
+	add_child(_pundit)
+	_pundit.hide()
 
 
 func show_lights(on: bool) -> void:
@@ -536,6 +552,19 @@ func show_lights(on: bool) -> void:
 
 func lit() -> bool:
 	return _lamps.visible
+
+
+## By night the field shows no lights until an aircraft is close, only its pundit: a red lamp on the tower that flashes
+## two letters in Morse, so that a crew can tell one blacked-out field from the next. away: metres from the eye.
+func pundit(on: bool, t: float, away: float) -> void:
+	_pundit.visible = on and flashing(t)
+	_pundit.multimesh.mesh.material.set_shader_parameter("power", minf(1.0, pow(9000.0 / maxf(away, 1.0), 2)) * smoothstep(41000.0, 30000.0, away))
+
+
+static func flashing(t: float) -> bool:
+	if _letters.is_empty():
+		_letters = Radio.keying(PUNDIT).bits + "0".repeat(12)
+	return _letters[floori(t / FLASH) % _letters.length()] == "1"
 
 
 func _trees() -> void:

@@ -20,6 +20,8 @@ var _rain := MultiMeshInstance3D.new()
 var _bolt := MeshInstance3D.new()
 var _slid := Vector3.ZERO
 var _last := 0.0
+var _dark := false         # the sky was last lit for night,
+var _hurry := 0            # and for so many more frames its reflections are worked out all at once
 var _seen := 0.0
 var _struck := -1
 
@@ -107,6 +109,13 @@ func set_quality(level: int) -> void:
 ## At the start of every flight, and back on the title screen.
 func begin(flight: Dictionary) -> void:
 	visible = flight.has("front")
+	g.night.begin(flight)
+	if g.weather.night != _dark:
+		# Spread over nine frames as usual, the new reflections would leave a flash of day on a night sea.
+		_dark = g.weather.night
+		env.sky.process_mode = Sky.PROCESS_MODE_QUALITY
+		_hurry = 3
+	_sky.set_shader_parameter("disc", 0.0 if g.weather.night else 1.0)
 	_layer.visible = g.weather.cloudy()
 	_last = 0.0
 	_struck = -1
@@ -123,6 +132,12 @@ static func _share(what: String, value: Variant) -> void:
 	RenderingServer.global_shader_parameter_set(what, value)
 
 
+## By night everything out of doors is as it is by day, and darker.
+func _dim(c: Color) -> Color:
+	var k: Vector3 = g.weather.light
+	return Color(c.r * k.x, c.g * k.y, c.b * k.z)
+
+
 ## Every frame, once the camera is placed. outside: the camera is not in the aircraft.
 func draw(dt: float, cam: Camera3D, outside: bool) -> void:
 	var w = g.weather
@@ -130,7 +145,7 @@ func draw(dt: float, cam: Camera3D, outside: bool) -> void:
 	var p := cam.global_position
 	var eye := Vector2(g.ox + p.x, g.oz + p.z)
 	var air: Vector2 = w.cloud_at(eye, t)
-	var toward: Vector3 = w.sunward(t)
+	var toward: Vector3 = w.sunward(t, eye)
 	var noon := smoothstep(0.02, 0.50, toward.y)
 	var strength := lerpf(0.52, 1.0, noon)
 	var edge: float = w.behind(eye, t) if visible else -1e9
@@ -144,6 +159,7 @@ func draw(dt: float, cam: Camera3D, outside: bool) -> void:
 	var murk := lerpf(fine, 3.0 / w.sight(eye, p.y, t), smoothstep(0.0, 0.15, deep))
 	var way: Vector2 = w._way
 	var grey := Color(0.115, 0.145, 0.185).lerp(Color(0.135, 0.155, 0.175), deep).lerp(Color(0.24, 0.26, 0.28), cloud)
+	grey = _dim(grey)
 	var calm := Vector3(grey.r, grey.g, grey.b)
 	grey += Color(0.30, 0.34, 0.42) * glow * (0.35 + 0.65 * deep)
 	_share("storm_edge", Vector4(way.x, way.y, edge, w.front.get("width", 1.0)))
@@ -165,16 +181,22 @@ func draw(dt: float, cam: Camera3D, outside: bool) -> void:
 	var span := pose.basis.x * 15.8
 	_share("wing_beam", Vector2(w.sun_beam(aircraft - span, toward, t), w.sun_beam(aircraft + span, toward, t)))
 	var land := smoothstep(0.64, 0.78, g.field.height(Vector2(aircraft.x, aircraft.z)))
-	var fill := lerpf(1.0, 0.36, deep) * lerpf(0.69, 1.0, beam) * strength + 0.8 * glow * deep
+	var fill: float = lerpf(1.0, 0.36, deep) * lerpf(0.69, 1.0, beam) * strength * w.light.y + 0.8 * glow * deep
 	_share("cabin_light", Vector4(fill, murk if outside else 0.0, beam, land))
 	var shaded := smoothstep(-300.0, 1700.0, edge)
 	env.fog_density = murk
-	env.fog_light_color = FOG.lerp(grey.linear_to_srgb(), smoothstep(0.0, 0.5, deep))
+	env.fog_light_color = _dim(FOG.srgb_to_linear()).linear_to_srgb().lerp(grey.linear_to_srgb(), smoothstep(0.0, 0.5, deep))
 	env.fog_aerial_perspective = 1.0 - smoothstep(0.0, 0.5, deep)
 	sun.basis = Basis.looking_at(-toward, Vector3.UP)
-	sun.light_energy = 1.3 * strength * (1.0 - shaded)
-	sun.light_color = Color("ffb67e").lerp(Color("fff1d8"), noon)
+	var shine := _dim(Color("ffb67e").lerp(Color("fff1d8"), 1.0 if w.night else noon).srgb_to_linear())
+	var power := maxf(shine.r, maxf(shine.g, shine.b))
+	sun.light_energy = 1.3 * strength * (1.0 - shaded) * power
+	sun.light_color = (shine / power).linear_to_srgb()
 	sun.visible = shaded < 0.99
+	if _hurry > 0:
+		_hurry -= 1
+		if _hurry == 0:
+			env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	# Updating a local sky uniform redraws the reflection cube. Do that sparingly.
 	_last -= dt
 	if _last <= 0.0 or absf(edge - _seen) > 500.0:
@@ -182,7 +204,7 @@ func draw(dt: float, cam: Camera3D, outside: bool) -> void:
 		_seen = edge
 		_sky.set_shader_parameter("daylight", calm)
 		_sky.set_shader_parameter("sunward", toward)
-		var bright := sun.light_color.srgb_to_linear() * (1.3 * strength)
+		var bright := shine * (1.3 * strength)
 		_sky.set_shader_parameter("sunlight", Vector3(bright.r, bright.g, bright.b))
 	if not visible:
 		return

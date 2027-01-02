@@ -13,6 +13,8 @@ with a storm on the way home.
 
 ![Coming in to land at Sable through the storm](docs/storm-approach.png)
 
+![Over the Atlantic by moonlight, with a fix to find from the stars](docs/star-night.png)
+
 ![The left waist gunner at his window, in a leather A-2 under his life vest and harness](docs/crew-waist.png)
 
 **Status:** playable prototype. There is no packaged download yet, so you run it from the
@@ -113,6 +115,12 @@ see [Testing](#testing).
   its Morse and crosses three bearings on the chart. The game works out the signal a tilting loop aerial
   would pick up. The null, the two ends the set can't tell apart and the error in a banked turn all come
   from that sum. In the storm, static drowns the easy way of doing it and not the hard one.
+- **Finding yourself by the stars.** [On a third](docs/navigator.md#find-yourself-by-the-stars) there's nothing
+  but ocean. From the astrodome the navigator holds three stars in the bubble of a sextant, one after another, and
+  crosses the lines they give. The sky is the one over the Atlantic on 13 April 1944, and star heights match the US
+  Naval Observatory's to a tenth of a minute of arc. The bubble hangs by the aircraft's own motion, so it swings as
+  the autopilot hunts, and a longer look makes a better fix. Nine times in ten, a minute on each star puts him within
+  about eight miles. The wartime manual says to expect about ten.
 - **A storm nobody has to send.** A front crosses the map on the
   [first mission](docs/storm.md). Its wind, gusts, cloud, lightning and radio static are
   worked out from two things: a place, and the flight's clock. Every machine gets the same gust
@@ -211,7 +219,8 @@ New to the table? **Navigator tutorial** on the title screen teaches it one step
 time, using the real controls. **F10** returns to the menu. Once two legs in still air are easy,
 try **Navigation practice · wind and drift**, where
 [you have to find the wind](docs/navigator.md#find-the-wind), and then **radio bearings**, where
-[you have to find yourself](docs/navigator.md#find-yourself-by-radio).
+[you have to find yourself](docs/navigator.md#find-yourself-by-radio). **Star sights** is the hardest: a night
+over the ocean, with [nothing to go by but the sky](docs/navigator.md#find-yourself-by-the-stars).
 
 For [radio practice](docs/radio.md), pick **Radio practice** instead. Walk aft across the
 bomb bay catwalk and press **E** at **Radio operator**. Tune Red Crown on band 3, **5350 kc**.
@@ -225,9 +234,12 @@ The call starts at 08:00:20 and repeats every minute. One fighter comes in high 
 | Pilot | W/S pitch · A/D bank · Q/E rudder · R/F throttle · G gear · [ ] flaps · , . trim · P altitude hold · V cockpit/chase · drag to look · X leave seat |
 | In the cockpit | Hold right-click to lean in to the panel · click a switch · drag the throttles · K acknowledge the navigator's call |
 | On foot | WASD walk · mouse look (click to capture, Esc releases) · E take the station beside you |
-| Navigator | P pencil · D dividers · F fix · R dead reckoning · B bearing line · E eraser · C call selected leg · V window/chart · G drift meter · W flight computer · L radio compass · [ ] compass variation · Space mark time · X leave |
+| Navigator | P pencil · D dividers · F fix · R dead reckoning · B bearing line · E eraser · C call selected leg · V window/chart · G drift meter · W flight computer · L radio compass · [ ] compass variation · Space mark time · X leave. By night: S star card · A astrodome |
 | Drift meter | Mouse turns the grid · ←/→ turn it slowly · right-click magnifies · Space logs the reading · G chart · X leave |
 | Radio compass | F function switch · ↑/↓ tune by 10 kc · , . by 1 · ←/→ turn the loop, Shift for fast · - = volume · B band · Space logs the bearing · L chart · X leave |
+| Astrodome | Mouse looks · right-click looks closer · F or click takes up the sextant · C astrocompass · S star card · A table · X leave |
+| Sextant | Mouse or arrows set the height and turn · Space or click starts the pencil, and logs the sight · right-click telescope · F puts it down |
+| Astrocompass | Mouse or arrows turn it · [ ] compass variation · C puts it away |
 | Radio operator | P power · B band · drag tuning or use ←/→ · wheel or , . fine-tune · L log · ↑/↓ choose entry · C pass to crew · hold Space to transmit, on a mission · V cabin/desk · X leave |
 | On the ground | Space brakes · H parking brake · L tail wheel lock · 1 to 4 starters · T call the tower (also in the air) · Enter fly again after landing |
 | Any time | F1 lists every action at your seat · Tab reads a mission's orders · F10 twice for the menu |
@@ -317,6 +329,10 @@ godot --headless --path . -s res://tools/crew_check.gd
 # Get up in flight and walk nose to tail past five men at work, timing the GPU with and without them.
 # Needs a display.
 godot --path . --resolution 1280x720 --disable-vsync --fixed-fps 60 -s res://tools/crew_route.gd
+
+# The night sky against the Naval Observatory's figures, then three star sights, a fix in mid-ocean and the
+# way home by it. Omit --headless for pictures, and to have the stars looked for on the screen.
+godot --headless --path . --fixed-fps 60 -s res://tools/star_check.gd
 
 # Fly the whole storm mission, from the orders to the report. Omit --headless for pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/mission_check.gd
@@ -469,6 +485,16 @@ cloud flight and a clear sky at the same places:
 
 Its worst place is just above its top, and there High doesn't hold 30 frames a second.
 
+A [night](docs/navigator.md#find-yourself-by-the-stars) costs what the same clouds do by day. These are two runs of
+each on the integrated GPU, flying at 11,000 ft over the banks:
+
+| Median GPU time, ms | Low by day | Low by night | High by day | High by night |
+|---|---:|---:|---:|---:|
+| Chase | 20.1 | 19.0 | 27.5 | 26.2 |
+| Cockpit | 20.6 | 20.9 | 29.3 | 29.4 |
+| The astrodome | | 13.2 | | 15.6 |
+| The sextant | | 12.9 | | 15.1 |
+
 ### What the sea costs
 
 [The sea](docs/sea.md) was timed the same way on Low and High, against the build before it
@@ -588,13 +614,15 @@ frames.
 | `scripts/nav_desk.gd`, `scripts/nav_chart.gd` | Plotting tools, instruments and the sheets on the table |
 | `scripts/drift_meter.gd`, `scripts/flight_computer.gd` | The navigator's drift meter, and the disc that turns its readings into a wind |
 | `scripts/beacons.gd`, `scripts/radio_compass.gd`, `scripts/compass_box.gd` | The radio beacons, what the navigator's loop aerial makes of them, and the set's controls and dial |
+| `scripts/almanac.gd`, `scripts/night.gd` | Where the stars stand from any place at any time, and the night sky drawn from it |
+| `scripts/star_card.gd`, `scripts/sextant.gd` | The navigator's chart of the sky, and his astrodome, sextant and astrocompass |
 | `scripts/nav_tutorial.gd` | The navigator tutorial's steps and prompts |
 | `scripts/radio.gd` | Timed Morse traffic, receiver audio, watch log and interphone calls |
 | `scripts/radio_desk.gd`, `scripts/radio_face.gd` | Receiver controls, listening schedule and log, including the set and paper in the cabin |
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
-| `shaders/` | Bare-metal skin with its markings, soot and oil, cabin daylight, glass, propellers, sea and coast, islands, the airfield's ground and corrugated iron, cumulus, storm, rain, smoke, lamps and tracers |
-| `tools/` | Walk, crew figure, cabin item, flight, airfield, storm, cloud, sea, finish, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, flight tests past the islands, at Sable, through a bank's shadow and past the crew at work, model viewer, gun and propeller probe, gear and control-surface check. `clouds.py` builds the cloud tile |
+| `shaders/` | Bare-metal skin with its markings, soot and oil, cabin daylight, glass, propellers, sea and coast, islands, the airfield's ground and corrugated iron, cumulus, storm, rain, smoke, stars, the moon, lamps and tracers |
+| `tools/` | Walk, crew figure, cabin item, flight, airfield, storm, cloud, sea, finish, mission, gamepad, navigation, star sight, radio, cockpit, co-op, instrument and rendering checks, flight tests past the islands, at Sable, through a bank's shadow and past the crew at work, model viewer, gun and propeller probe, gear and control-surface check. `clouds.py` builds the cloud tile and `stars.py` the star catalogue |
 | `tools/blender/` | Builds the aircraft from the original model, its guns, cabin and textures, and the crew |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
@@ -623,8 +651,8 @@ notes for each folder and [the project's status](docs/dev/status.md) are.
 - [Sable](docs/sable.md#not-there-yet) has no dispersal pans or bomb store, its hangars don't open,
   and nothing on the field moves.
 - One throttle moves all four engines, and the new ground controls have keys but no switches to click.
-- The [navigator](docs/navigator.md#later-stages) can't take star sights yet, and the log doesn't allow for
-  turns.
+- The [navigator's](docs/navigator.md#whats-real-and-what-isnt) log doesn't allow for turns, and he has no sun sights by
+  day.
 - The [radio](docs/radio.md) operator can send one long dash for direction finders on a mission,
   but can't send words yet.
 - A packaged build, so people can play without installing Godot.

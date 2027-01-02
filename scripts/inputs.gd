@@ -66,7 +66,14 @@ func unhandled(event: InputEvent) -> void:
 		if g.started and not g.dead and g.radio_desk.visible:
 			g.radio_desk.mouse(event)
 		return
-	if g.mode == "nav" and not g.nav_window and not g.nav_drift and event is InputEventMouse:
+	if g.mode == "nav" and g.nav_dome and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and g.started and not g.dead:
+			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED      # Esc had let go of it
+			elif seat() != "astro":
+				g.sextant.trigger()
+		return
+	if g.mode == "nav" and not g.nav_window and not g.nav_drift and not g.nav_dome and event is InputEventMouse:
 		if g.started and not g.dead:
 			g.desk.mouse(event)
 		return
@@ -126,7 +133,10 @@ func seat() -> String:
 		return "lost"
 	match g.mode:
 		"pilot": return "ground" if g.bomber.down else "air"
-		"nav": return "window" if g.nav_window else "drift" if g.nav_drift else "compass" if g.desk.box.visible else "chart"
+		"nav":
+			if g.nav_dome:
+				return {"eye": "dome"}.get(g.sextant.tool, g.sextant.tool)
+			return "window" if g.nav_window else "drift" if g.nav_drift else "compass" if g.desk.box.visible else "chart"
 		"radio": return "radio" if g.radio_desk.visible else "cabin"
 		"gun": return "sight" if g.optics else "nose" if g.STATIONS[g.cur].get("bomb", false) else "gun"
 	return "walk"
@@ -286,16 +296,18 @@ func frame(dt: float) -> void:
 	var act: String = g.sticks.wait(dt)
 	if act != "":
 		perform(act)
-	if here in ["gun", "nose", "sight", "window", "drift"]:   # whatever was used last, or letting go of it could be missed
+	if here in ["gun", "nose", "sight", "window", "drift", "dome", "sextant", "astro"]:   # whatever was used last, or letting go of it could be missed
 		var closer: bool = g.sticks.value("closer") > 0.4
 		if closer != _pad_zoom:
 			g.zoom = closer
 			_pad_zoom = closer
 	var turn: Vector2 = Vector2(g.sticks.value("look_x"), g.sticks.value("look_y"))
-	if g.mode == "gun" or here == "drift":
+	if g.mode == "gun" or here in ["drift", "sextant", "astro"]:
 		turn += Vector2(g.sticks.value("move_x"), g.sticks.value("move_y")) * 0.22
-	if here == "drift":
+	if here in ["drift", "sextant", "astro"]:
 		turn.x += (held(KEY_RIGHT) - held(KEY_LEFT)) * 0.1
+	if here == "sextant":
+		turn.y += (held(KEY_DOWN) - held(KEY_UP)) * 0.1
 	if turn != Vector2.ZERO and not here in POINTED:
 		look(turn * Sticks.TURN * dt)
 	if g.mode == "nav":
@@ -361,9 +373,15 @@ func key(k: Key) -> void:
 		g._set_drift(not g.nav_drift)
 	elif k == KEY_L and g.mode == "nav" and not g.lesson.visible:
 		g._set_finder(seat() != "compass")
+	elif k == KEY_A and g.mode == "nav" and g.weather.night:
+		g._set_dome(not g.nav_dome)
+	elif k == KEY_S and g.mode == "nav" and g.weather.night:
+		g._set_card(g.nav_dome or g.nav_window or g.nav_drift or not g.desk.card.visible)
 	elif g.mode == "nav" and g.nav_drift:
 		if k == KEY_SPACE:
 			g.drift.take()
+	elif g.mode == "nav" and g.nav_dome:
+		g.sextant.key(k)
 	elif g.mode == "nav" and (not g.nav_window or k == KEY_SPACE):
 		g.desk.key(k)
 	elif k == KEY_K and g.mode == "pilot" and g.nav.order != 0:
@@ -402,6 +420,8 @@ func look(rel: Vector2) -> void:
 		g.crew.pitch = clampf(g.crew.pitch - rel.y * s, -1.35, 1.35)
 	elif g.nav_drift:
 		g.drift.turn(rel.x)
+	elif g.nav_dome:
+		g.sextant.turn(rel)
 	elif g.mode == "nav":
 		g.cl_yaw = clampf(g.cl_yaw - rel.x * s, -1.5, 2.35)
 		g.cl_pitch = clampf(g.cl_pitch - rel.y * s, -1.35, 1.2)

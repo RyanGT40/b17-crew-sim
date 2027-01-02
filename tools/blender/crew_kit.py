@@ -7,11 +7,23 @@ from mathutils import Vector
 from mathutils.geometry import tessellate_polygon
 
 from crew_clothes import envelope, Shell, suit
-from crew_gear import block, blur, curve, grid, Ground, loop, mirror, outward, patch, Piece, ribbon, rod, squared, turned, unit
+from crew_gear import block, blur, curve, folded, grid, Ground, loop, mirror, outward, patch, Piece, ribbon, rod, squared, turned, unit
 from crew_paint import ease
 
 SKULL = np.array([0.0, 1.635, -0.055])
 SOLE = 0.022            # how much the boots lift him
+
+# The two jackets, and what goes with each. cut: for jacket() in crew_clothes.py. zip: how much of it shows, and
+# its paint. at: the middle of a pocket, and the degrees it faces round to the side. pocket: its width, and its
+# bottom and top from there. flap: the same, and how far its point hangs. stud: how far up the flap's button is, if it shows.
+WEARS = {
+    # A cloth B-10 with a mouton collar, laid open over the vest and harness.
+    "b10": dict(cut={}, outer="cloth", legs="cloth", knit="knit", zip=(0.030, "zip"), at=(0.118, 1.060, 20), pocket=(0.150, -0.070, 0.055),
+                flap=(0.155, 0.012, 0.059, 0.011), stud=(0.014, "button")),
+    # A leather A-2: trimmer and stiffer, with worn sleeves and a shirt collar that the vest goes round.
+    "a2": dict(cut=dict(fit=(0.024, 0.022), spare=(0.022, 0.12, 0.12), bend=5.0, seed=11, ripple=(0.011, 0.072), creases=dict(deep=0.012, apart=0.035)), outer="hide", legs="wool",
+               knit="brown_knit", zip=(0.011, "talon"), at=(0.112, 1.064, 18), pocket=(0.150, -0.066, 0.080), flap=(0.154, 0.032, 0.084, 0.019), scallop=1.5, stud=None),
+}
 
 
 def body_shell(man, want):
@@ -24,7 +36,7 @@ def body_shell(man, want):
 
 # --- hands and feet ---------------------------------------------------------------------------------
 
-def glove(man):
+def glove(man, yarn):
     """Brown leather, tucked under the jacket's knit cuff. The left hand's, with the cuff."""
     _, _, a, b = man.bone("forearm_L")
     L = np.linalg.norm(b - a)
@@ -42,7 +54,7 @@ def glove(man):
     u = unit(np.cross(b - a, [0, 1, 0]))
     w = np.cross(unit(b - a), u)
     turn = np.arctan2((knit.v - a) @ w, (knit.v - a) @ u) / (2 * np.pi)
-    cuff = Piece("cuff_L", knit.v, knit.faces, "knit", follow="skin", along=np.stack([(turn + 0.5) * 0.26, t * L], axis=1), sharp=80)
+    cuff = Piece("cuff_L", knit.v, knit.faces, yarn, follow="skin", along=np.stack([(turn + 0.5) * 0.26, t * L], axis=1), sharp=80)
     cuff.wrap = (0, 0.26)
     return [Piece("glove_L", hand.v, hand.faces, "glove", follow="skin", sharp=100), cuff]
 
@@ -107,7 +119,7 @@ def boot(man):
 
 # --- the jacket's trimmings ---------------------------------------------------------------------------
 
-def band(under):
+def band(under, yarn):
     """The knitted band round the hips that the jacket blouses over."""
     rows = []
     for h, lift in ((0.990, -0.006), (0.980, 0.002), (0.968, 0.007), (0.945, 0.009), (0.925, 0.0085), (0.908, 0.008), (0.902, 0.0055), (0.903, 0.001)):
@@ -120,7 +132,7 @@ def band(under):
     rows = blur(np.array(rows), 1)
     v, f = grid(rows, close_v=True)
     s = np.repeat(np.linspace(0, 1, len(rows)), 72)
-    out = Piece("band", v, f, "knit", along=np.stack([np.tile(np.arange(72) / 72 * 1.05, len(rows)), s * 0.1], axis=1), sharp=70)
+    out = Piece("band", v, f, yarn, along=np.stack([np.tile(np.arange(72) / 72 * 1.05, len(rows)), s * 0.1], axis=1), sharp=70)
     out.wrap = (0, 1.05)
     return out
 
@@ -178,6 +190,53 @@ def collar(G, coat, straps):
     return Piece("collar", v, f, "mouton", sharp=80)
 
 
+def shirt_collar(G, coat):
+    """The A-2's: two layers of hide that stand round the neck and fold down to a point on each side of the zip. Each
+    section goes up from the neck seam, over the roll and down to its place on the collar's edge."""
+    ring = coat.v[max(coat.rims(), key=lambda r: coat.v[r][:, 1].mean())]
+    mid = np.array([0, ring[:, 1].mean(), ring[:, 2].mean()])
+    a = np.arctan2(ring[:, 0], -(ring[:, 2] - mid[2]))
+    order = np.argsort(a)
+    wrap = np.concatenate([a[order] + t for t in (-2 * np.pi, 0, 2 * np.pi)])
+    full, open_, aside = 2 * np.pi, 0.14, 1.30
+    around = np.concatenate([np.linspace(open_, aside, 22)[:-1], np.linspace(aside, full - aside, 37)[:-1], np.linspace(full - aside, full - open_, 22)])
+    up, rows = np.array([0, 1.0, 0]), []
+    low = ring[:, 1].min()
+    for q in around:
+        s = np.array([np.interp(q, wrap, np.tile(ring[order][:, i], 3)) for i in range(3)])
+        o = unit((s - mid) * [1, 0, 1])
+        side, near = (1 if q < np.pi else -1), min(q, full - q)
+        # The edge lies on the shoulders and back a little way out from the seam...
+        edge = s + o * 0.002
+        for _ in range(8):
+            at, n, _, _ = G.near(edge)
+            away = unit((o - up * 0.25) - n * ((o - up * 0.25) @ n))
+            edge = at + away * 0.0047
+        # ...and in front runs up to them from its points, 5.5 cm either side of the zip.
+        t = min(1.0, max(0.0, (near - open_) / (aside - open_)))
+        x, y = 0.054 + 0.047 * t ** 0.8, low - 0.058 + 0.062 * t ** 1.25
+        front, _ = G.ray((side * x, y, -0.6), (0, 0, 1))
+        k = float(ease(aside + 0.15, aside - 0.45, np.array(near)))
+        edge = G.near(edge * (1 - k) + front * k)
+        edge = edge[0] + edge[1] * 0.0050
+        stand = 0.034 - 0.014 * math.exp(-((near - open_) / 0.45) ** 2)
+        roll = s + o * 0.008 + up * stand
+        line = [s - o * 0.003 - up * 0.012, s - o * 0.004 + up * stand * 0.45, s - o * 0.002 + up * stand * 0.88, s + o * 0.002 + up * (stand + 0.003), roll]
+        bulge = unit(o + up * 0.8)
+        line += [roll + (edge - roll) * t_ + bulge * 0.005 * math.sin(math.pi * t_) for t_ in (0.16, 0.36, 0.58, 0.80, 1.0)]
+        rows.append(line)
+    rows = np.array(rows)
+    for turn in range(3):
+        rows[1:-1] = (rows[:-2] + 2 * rows[1:-1] + rows[2:]) / 4
+        for i in range(len(rows)):
+            for j in range(4, rows.shape[1]):
+                at, n, _, _ = G.near(rows[i, j])
+                h = (rows[i, j] - at) @ n
+                if h < 0.0045:
+                    rows[i, j] = at + n * 0.0045
+    return folded("collar", rows, 0.0032, "hide")
+
+
 def scarf(man):
     """A wool scarf tucked in at the neck."""
     s, _ = suit(man)
@@ -199,57 +258,70 @@ def at_front(G, x, y, turn):
     return p, unit(np.cross([0, 1, 0], d)), d
 
 
-def zip_and_pockets(G, top):
-    """The zip up the front, and the B-10's patch pockets with buttoned flaps."""
+def zip_and_pockets(G, top, kind):
+    """The zip up the front, and patch pockets with a flap over each."""
     out = []
     path = []
     for y in np.linspace(0.908, top, 46):
         p, _ = G.ray((0, y, -0.6), (0, 0, 1))
         path.append(p)
-    path = blur(np.array(path), 6)
-    path, n = G.taut(path, 0.0015, times=4)
+    path, _ = G.taut(blur(np.array(path), 2), 0.0012, times=1)
     n = np.tile([0, 0, -1.0], (len(path), 1))
-    out.append(ribbon("zip", path, n, 0.030, "zip", thick=0.0022))
+    out.append(ribbon("zip", path, n, *kind["zip"], thick=0.0022))
     p = path[-3]
     out.append(block("zip_slide", p + [0, 0, -0.005], (1, 0, 0), (0, 1, 0), (0.011, 0.014, 0.006), "brass"))
     hang = curve([p + [0, -0.004, -0.008], p + [0.004, -0.030, -0.010], p + [0.006, -0.055, -0.006]], 0.008)
     out.append(ribbon("zip_thong", hang, np.tile([0, 0, -1.0], (len(hang), 1)), 0.009, "strap_leather", thick=0.002))
+    if kind["outer"] == "hide":                          # a strip of hide sewn down beside the zip, on past the band
+        beside = np.array([G.ray((-0.029, y, -0.6), (0, 0, 1))[0] for y in np.linspace(0.908, top - 0.012, 44)])
+        beside, _ = G.taut(blur(beside, 2), 0.0012, times=1)
+        out.append(ribbon("placket", beside, np.tile([0, 0, -1.0], (len(beside), 1)), 0.044, "hide", thick=0.0030, ground=G, give=0.8))
     for side in (-1, 1):
-        c, u, d = at_front(G, side * 0.118, 1.060, 20)
+        x, y, turn = kind["at"]
+        c, u, d = at_front(G, side * x, y, turn)
         def lay(name, w, lo, hi, lift, point=0.0, **kw):
             o = squared(-w / 2, w / 2, lo, hi, 0.0, r=0.010, step=0.011)
-            o[:, 1] -= point * np.clip(1 - np.abs(o[:, 0]) / (w / 2), 0, 1) * (o[:, 1] < (lo + hi) / 2)
-            return patch(name, G, c + u * o[:, :1] + np.array([0, 1, 0]) * o[:, 1:2], d, "cloth", lift=lift, **kw)
-        out.append(lay("pocket", 0.150, -0.070, 0.055, 0.0045, pillow=0.005))
-        flap = lay("flap", 0.155, 0.012, 0.059, 0.0115, point=0.011)
+            o[:, 1] -= point * np.clip(1 - np.abs(o[:, 0]) / (w / 2), 0, 1) ** kind.get("scallop", 1) * (o[:, 1] < (lo + hi) / 2)
+            return patch(name, G, c + u * o[:, :1] + np.array([0, 1, 0]) * o[:, 1:2], d, kind["outer"], lift=lift, **kw)
+        out.append(lay("pocket", *kind["pocket"], 0.0045, pillow=0.005))
+        flap = lay("flap", *kind["flap"][:3], 0.0115, point=kind["flap"][3])
         out.append(flap)
-        k = flap.v[np.argmin(np.linalg.norm(flap.v - (c - d * 0.01 + [0, 0.014, 0]), axis=1))]
-        out.append(turned("button", [(0, 0.0085), (0.0025, 0.0085), (0.0035, 0.006), (0.002, 0.004), (0.002, 0)], k, -d, "button", seg=14))
+        if not kind["stud"]:                             # an A-2's snap is out of sight under the flap
+            continue
+        high, stud = kind["stud"]
+        k = flap.v[np.argmin(np.linalg.norm(flap.v - (c - d * 0.01 + [0, high, 0]), axis=1))]
+        out.append(turned(stud, [(0, 0.0085), (0.0025, 0.0085), (0.0035, 0.006), (0.002, 0.004), (0.002, 0)], k, -d, stud, seg=14))
     return out
 
 
-def shoulder_straps(G):
+def shoulder_straps(G, outer):
     out = []
     for side in (-1, 1):
         o = np.array([(x * side, 0, z) for x, z in ((0.172, -0.030), (0.172, 0.014), (0.130, 0.016), (0.085, 0.014), (0.072, -0.006), (0.085, -0.028), (0.130, -0.031))])
         o[:, 1] = 1.60
-        out.append(patch("shoulder_strap", G, loop(o, 0.010), (0, -1, 0), "cloth", lift=0.004))
+        out.append(patch("shoulder_strap", G, loop(o, 0.010), (0, -1, 0), outer, lift=0.004))
     return out
 
 
 # --- life vest and parachute harness ------------------------------------------------------------------
 
-def vest(G):
-    """The B-4 life vest, flat until the cord is pulled: two lobes down the chest joined behind the neck, and a belt."""
+def vest(G, sewn):
+    """The B-4 life vest, flat until the cord is pulled: two lobes down the chest joined behind the neck, and a belt
+    that goes over `sewn`, the pockets and their flaps."""
     out = []
     for side in (-1, 1):
-        o = [(0.010, 1.112), (0.075, 1.104), (0.135, 1.112), (0.160, 1.17), (0.158, 1.27), (0.150, 1.36), (0.142, 1.43), (0.128, 1.472), (0.085, 1.478), (0.064, 1.43), (0.040, 1.36), (0.014, 1.305), (0.010, 1.21)]
+        o = [(0.010, 1.112), (0.075, 1.104), (0.135, 1.112), (0.160, 1.17), (0.158, 1.27), (0.150, 1.36), (0.142, 1.43), (0.128, 1.472), (0.092, 1.478), (0.070, 1.43), (0.043, 1.36), (0.014, 1.305), (0.010, 1.21)]
         o = np.array([(x * side, y, -0.25) for x, y in o])[::side]
         out.append(patch("lobe", G, loop(o, 0.012), (-0.10 * side, 0, 0.995), "vest", lift=0.006, pillow=0.011, cell=0.011, group="vest"))
     L = Ground([envelope([G, *out])])
-    yoke = [(-0.108, 1.455, -0.14), (-0.108, 1.50, -0.05), (-0.085, 1.51, 0.04), (0, 1.51, 0.09), (0.085, 1.51, 0.04), (0.108, 1.50, -0.05), (0.108, 1.455, -0.14)]
+    # The yoke is one piece with the lobes: at each end it widens to match, and sinks into them with no edge to see.
+    yoke = [(-0.096, 1.375, -0.22), (-0.105, 1.44, -0.16), (-0.108, 1.50, -0.05), (-0.085, 1.51, 0.04), (0, 1.51, 0.09), (0.085, 1.51, 0.04), (0.108, 1.50, -0.05), (0.105, 1.44, -0.16), (0.096, 1.375, -0.22)]
     p, n = L.taut(curve([L.near(q)[0] for q in yoke]), 0.002, times=30)
-    out.append(ribbon("yoke", p, n, 0.060, "vest", thick=0.006, ground=L, give=0.8, group="vest"))
+    from_end = lambda s: np.minimum(s, s.max() - s)
+    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+    strip = ribbon("yoke", p, n, 0.060 + 0.022 * ease(0.17, 0.09, from_end(s)), "vest", thick=0.006, ground=L, give=0.8, group="vest")
+    strip.v = strip.v - np.array([L.near(q)[1] for q in strip.v]) * (0.017 * ease(0.075, 0.005, from_end(strip.along[:, 0])))[:, None]
+    out.append(strip)
     belt = []
     for a in np.linspace(0, 2 * np.pi, 72, endpoint=False):
         d = np.array([math.sin(a), 0, -math.cos(a)])
@@ -257,7 +329,7 @@ def vest(G):
         belt.append(q)
     belt = blur(np.array(belt), 10, True)
     belt, n = L.taut(np.array(list(belt) + [belt[0]]), 0.002, times=12)
-    out.append(ribbon("vest_belt", belt, n, 0.032, "vest_web", thick=0.0025, ground=L, group="vest"))
+    out.append(ribbon("vest_belt", belt, n, 0.032, "vest_web", thick=0.0025, ground=L, over=sewn, group="vest"))
     for side in (-1, 1):                                # the gas bottles' levers and their cords
         c, u, d = at_front(L, side * 0.072, 1.124, 6)
         out.append(block("inflator", c - d * 0.010, u, (0, 1, 0), (0.040, 0.026, 0.018), "steel", group="vest", soft=0.3))
@@ -272,16 +344,16 @@ def back_pad(G):
     return patch("back_pad", G, loop(o, 0.014), (0, 0, -1), "canvas", lift=0.012, pillow=0.004, cell=0.016, even=14, group="harness")
 
 
-def harness(G, pad):
+def harness(G, pad, sewn):
     """The A-3: webbing over the shoulders to a snap hook on each side of the chest, crossed on the back pad, with a
-    chest strap and a loop round each thigh. Group 2: the hooks are on the harness."""
+    chest strap and a loop round each thigh. Group 2: the hooks are on the harness. It goes over `sewn`, as the vest does."""
     W, out = 0.043, []
     G = Ground([envelope([G, pad])])
     kw = dict(group="harness")
 
     def strap(name, pts, width=W, lift=0.0035, times=50, **more):
         p, n = G.taut(curve([G.near(q)[0] for q in pts]), lift, times=times)
-        return ribbon(name, p, n, width, "webbing", thick=0.003, ground=G, over=[q for q in out if q.paint == "webbing"], **{**kw, **more}), p, n
+        return ribbon(name, p, n, width, "webbing", thick=0.003, ground=G, over=sewn + [q for q in out if q.paint == "webbing"], **{**kw, **more}), p, n
     hooks = {}
     for s in (-1, 1):
         r, p, n = strap("sling", [(s * 0.100, 1.300, -0.25), (s * 0.108, 1.37, -0.22), (s * 0.120, 1.44, -0.15), (s * 0.132, 1.52, -0.03), (s * 0.118, 1.48, 0.08), (s * 0.068, 1.395, 0.16),
@@ -556,29 +628,63 @@ def pressed(cloth, pad, by=0.010):
             cloth.held[i] = 1
 
 
-def dress(man, coat, slacks):
-    """Everything he wears, in order, so that each thing lies on what's under it."""
+def snug(pieces, cloth, sewn):
+    """Stops the build if a strip sewn to the cloth stands clear of it, or if the cloth or anything sewn on it comes
+    up through a strap."""
+    bare, G, faults = Ground(cloth), Ground(cloth + sewn), []
+    for p in pieces:
+        if p.name in ("zip", "placket"):
+            clear = max(bare.near(q)[3] for q in p.v)
+            print(f"{p.name}: no more than {clear * 1000:.1f} mm from the cloth")
+            if clear > 0.0065:
+                faults.append(f"the {p.name} stands {clear * 1000:.1f} mm clear of the cloth")
+        elif hasattr(p, "across") and p.group in ("vest", "harness"):
+            m, deep = p.across, 0.0
+            n = Shell(p.v, p.faces).normals()
+            for i in range(m, len(p.v) - m):
+                legs = abs(p.v[i, 0]) < 0.03 and p.v[i, 1] < 0.85           # pressed together, with a strap between them
+                if 1 < i % m < m - 2 and not legs:              # along its top, away from the edges
+                    top, way = G.ray(p.v[i] + n[i] * 0.02, -n[i], 0.02)
+                    if top is not None and way @ n[i] > 0.2:
+                        deep = max(deep, (top - p.v[i]) @ n[i])
+            if deep > 0.001:
+                faults.append(f"something comes {deep * 1000:.1f} mm up through the {p.name}")
+    if faults:
+        raise SystemExit("; ".join(faults))
+
+
+def dress(man, coat, slacks, kind):
+    """Everything he wears, in order, so that each thing lies on what's under it. kind: one of WEARS."""
     legs = Ground([slacks])
-    out = [Piece("jacket", coat.v, coat.faces, "cloth", sharp=80), Piece("trousers", slacks.v, slacks.faces, "cloth", sharp=80)]
-    left = glove(man) + boot(man)
+    out = [Piece("jacket", coat.v, coat.faces, kind["outer"], sharp=80), Piece("trousers", slacks.v, slacks.faces, kind["legs"], sharp=80)]
+    left = glove(man, kind["knit"]) + boot(man)
     out += left + [mirror(p) for p in left]
-    hips = band(legs)
+    hips = band(legs, kind["knit"])
     out.append(hips)
     G = Ground([coat, Shell(hips.v, hips.faces), slacks])
     neck = max(coat.rims(), key=lambda r: coat.v[r][:, 1].mean())
     front = coat.v[neck][np.argmin(coat.v[neck][:, 2])]
-    trim = zip_and_pockets(G, front[1] - 0.004) + shoulder_straps(G)
+    trim = zip_and_pockets(G, front[1] - 0.004, kind) + shoulder_straps(G, kind["outer"])
     out += trim + [scarf(man)]
-    life = vest(Ground([envelope([coat, hips, slacks])]))
-    V = Ground([envelope([coat, hips, slacks] + [p for p in life + trim if p.name in ("lobe", "yoke", "vest_belt", "pocket", "flap")])])
+    within = []                                 # what the vest goes on over, besides the jacket
+    if kind["outer"] == "hide":
+        points = shirt_collar(Ground([coat] + [p for p in trim if p.name == "shoulder_strap"]), coat)
+        out.append(points)
+        within = [points] + [p for p in trim if p.name in ("pocket", "flap", "placket")]
+    sewn = [p for p in trim if p.name in ("pocket", "flap")]
+    life = vest(Ground([envelope([coat, hips, slacks] + within)]), sewn)
+    V = Ground([envelope([coat, hips, slacks] + within[:1] + [p for p in life + trim if p.name in ("lobe", "yoke", "vest_belt", "pocket", "flap")])])
     pad = back_pad(V)
     pressed(out[0], pad)
-    rig = harness(V, pad)
+    rig = harness(V, pad, sewn)
     under = Ground([p for p in life + rig + [pad] if p.name in ("lobe", "yoke", "sling", "back_pad")])
-    out += life + [pad] + rig + [collar(Ground([coat]), coat, under)]
+    out += life + [pad] + rig
+    if not within:
+        out.append(collar(Ground([coat]), coat, under))
     K = Skull(man)
     cap, H = helmet(man, K)
     out += cap + goggles(K, H)
     worn, hang = mask(man, Ground([head_shell(man)]), Ground([V, pad] + [p for p in rig if p.name in ("sling", "chest")]))
     out += worn + hang + eyes(man)
+    snug(out, [coat, hips, slacks], sewn)
     return out

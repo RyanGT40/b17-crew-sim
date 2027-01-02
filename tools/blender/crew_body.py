@@ -19,6 +19,15 @@ BUILD = {
     "male-young-averagemuscle-averageweight-idealproportions": 0.5,
 }
 HEIGHT = 1.735
+# The man in the A-2 has a face of his own: a broader jaw, a bridge to his nose, fuller cheeks. These go on top of
+# BUILD. None of them moves a joint or an eye, so that both men pose alike, nor the height of the brows and lips,
+# which crew_paint.py paints on.
+SECOND_FACE = {
+    "nose-hump-incr": 0.75, "nose-scale-vert-incr": 0.35, "nose-width2-incr": 0.6, "nose-nostrils-width-incr": 0.5, "nose-point-width-incr": 0.8,
+    "chin-width-incr": 0.5, "chin-bones-incr": 0.55, "chin-cleft-incr": 0.7, "chin-height-decr": 0.35,
+    "l-cheek-bones-incr": 0.5, "r-cheek-bones-incr": 0.5, "l-cheek-volume-incr": 0.35, "r-cheek-volume-incr": 0.35,
+    "mouth-scale-horiz-incr": 0.7, "mouth-lowerlip-volume-incr": 0.5, "eyebrows-trans-forward": 0.2,
+}
 
 # The game's bones, parent first: (name, parent, joint at its root, joint at its tip, MakeHuman bones whose
 # weights it takes). L and R are the man's own left and right.

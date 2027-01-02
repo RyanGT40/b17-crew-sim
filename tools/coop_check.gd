@@ -10,9 +10,10 @@ const Flights = preload("res://scripts/flights.gd")
 var g
 var failures := 0
 var notes := PackedStringArray()
-## The guest's figure as the host has drawn it: frames at each station (-1 on foot), the furthest a hand
+## The guest's figure as the host has drawn it: frames at each station (-1 on foot), his jacket, the furthest a hand
 ## has been from what it holds, the fastest he has moved and the lowest his eye has been.
 var drawn := {}
+var dressed := ""
 var hands := 0.0
 var fastest := 0.0
 var lowest := 9.0
@@ -68,6 +69,7 @@ func host() -> void:
 		failures += 1
 	if FileAccess.file_exists(REPORT):
 		notes.append(FileAccess.get_file_as_string(REPORT))
+	check(dressed != "" and "guest wears the %s and" % dressed in "\n".join(notes), "the guest sees himself in the jacket the host sees him in, %s" % dressed)
 	notes.append("the host drew the guest in %d frames in the nose, %d on foot and %d in the pilot's seat: hands within %.1f mm, up to %.1f m/s, eye down to %.2f m"
 		% [drawn.get(1, 0), drawn.get(-1, 0), drawn.get(0, 0), hands * 1000, fastest, lowest])
 	check(drawn.get(1, 0) > 60 and drawn.get(-1, 0) > 60 and drawn.get(0, 0) > 60, "the host sees the guest at his work and on foot")
@@ -141,6 +143,10 @@ func guest() -> void:
 
 	await sit(0)
 	check(g.mode == "pilot", "guest takes the pilot's seat")
+	g.view = "chase"
+	await until(func(): return not g.mates.own.is_empty(), 1.0)
+	notes.append("guest wears the %s and sees the host in the %s" % [g.mates.own.root.jacket, g.avatars[1].root.jacket])
+	g.view = "cockpit"
 	await seconds(1.5)   # the view jumps about 35 m on taking the seat, which is known
 	g.net.corr_max = 0.0
 	g._key(KEY_G)
@@ -164,6 +170,7 @@ func watch() -> void:
 			_was = Vector3.INF
 			continue
 		drawn[a.station] = drawn.get(a.station, 0) + 1
+		dressed = a.root.jacket
 		if a.station >= 0:
 			var miss: Dictionary = a.root.missed(g.mates.station_pose(a, a.station))
 			hands = maxf(hands, maxf(miss.left, miss.right))

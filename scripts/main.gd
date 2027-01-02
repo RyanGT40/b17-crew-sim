@@ -681,7 +681,7 @@ func pack_crew() -> Array:
 
 func update_avatar(id: int, s: Array) -> void:
 	if not avatars.has(id):
-		avatars[id] = mates.make()
+		avatars[id] = mates.make(id)
 	mates.hear(avatars[id], s)
 
 

@@ -129,7 +129,7 @@ CHECKS = [
     Check("finish", "display", f"{DISPLAY} -s res://tools/finish_check.gd", failures("FINISH"),
           "Every marking where the records put it, an edge at 3 m, soot and oil, the gauges in sun and shade"),
     Check("crew_view", "display", f"{DISPLAY} -s res://tools/crew_check.gd -- --shots", failures("CREW"),
-          "A picture of a crewman at every station and on foot, and that he can be seen in it"),
+          "Pictures of a crewman at every station and on foot, in each jacket, and that he can be seen"),
     Check("ground_view", "display", "--path . --resolution 1280x720 -s res://tools/ground_view_check.gd",
           failures("GROUND VIEW"), "Does the runway or Sable shimmer, and is the paint where field.gd has it?"),
     Check("cloud_route", "display", f"{DISPLAY} -s res://tools/cloud_route.gd", ok("ROUTE"),

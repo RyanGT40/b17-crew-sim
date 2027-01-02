@@ -84,9 +84,10 @@ Playable prototype. The host/client game has only been tested on one PC, with si
 - Walking the full length of the fuselage: nose, crawlway under the pilots, flight deck, bomb
   bay catwalk, radio room, waist and tail. You duck through the doorways
 - [The crew](../crew.md) (`crewmates.gd`, `figure.gd`, `models/crew/`): crewmates in the flying clothes of
-  winter 1944, built by script from a CC0 body. Each holds the guns or controls of his station as
-  they're drawn that frame, and walks, stoops and crawls between them on feet that stay where he puts
-  them. Masks go on at 10,000 feet. The three men in the dinghy are the same figure
+  1944, built by script from a CC0 body. There are two men, one in a leather A-2 and one in a cloth jacket,
+  and a player's number says which he is. Each holds the guns or controls of his station as they're drawn
+  that frame, and walks, stoops and crawls between them on feet that stay where he puts them. Masks go on
+  at 10,000 feet. The three men in the dinghy are the same two
 - Co-op multiplayer over ENet, with prediction, interpolation and lag compensation
 - The B-17G model, with spinning propellers. Its own guns were about two thirds of real size,
   so full-size .50-calibre AN/M2s replace them (`models/guns/`), fed by ammunition chutes that
@@ -129,8 +130,8 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   about 16.7 ms. Sable added up to 0.3 ms on Low and 0.4 on High to the views that look at it. Two
   views that show only a corner of the taxiway took 0.2 to 0.3 ms less, about half of it because the
   lawn is now worked out only where there is lawn. The finish changed no view by more than 0.1 ms
-  on Low, and added up to 0.2 ms on High. Walking past five men at work adds 0.6 ms to half the frames
-  on Low and 1.0 on High, and beside two of them 1.4 and 2.7. In a turn under the banks, half the frames took no longer
+  on Low, and added up to 0.2 ms on High. Walking past five men at work adds 0.5 ms to half the frames
+  on Low and 1.0 on High, and beside two of them 1.5 and 2.5. In a turn under the banks, half the frames took no longer
   than 20.4 ms on Low and 28.6 on High. Medium took 18 to 22 before the sea. Flying
   through a bank, 95% of frames took up to 21 ms on Low, 31 on High and 37 on Ultra before the sea,
   so no setting holds 60 frames a second in cloud and Ultra doesn't hold 30. A Radeon RX 9070 XT
@@ -151,7 +152,7 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   No wear and no de-icer boots: no photograph found shows either on 42-97385
 - **The gauges are drawn unlit** (`instruments.gdshader` is `unshaded`), so they read the same in
   sun, shade and storm. Lighting them needs panel lamps first
-- **A seat nobody has taken is empty,** and every crewmate has the same face and clothes. Nobody speaks
+- **A seat nobody has taken is empty,** and the crew have two faces between them. Nobody speaks
   or gets hurt, and the navigator kneels because his chair isn't modelled
 - No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle
 - Internet play needs UDP port 24829 forwarded

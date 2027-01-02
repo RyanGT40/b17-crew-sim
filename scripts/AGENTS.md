@@ -59,6 +59,9 @@ them), `sound.gd` and `tours.gd`.
   station has to be in `walk` mode, or your own figure is in the way.
 - **`SPADES`, `RIM`, `AXLE` and `CHART` repeat numbers from the Blender scripts.** No pair compares them.
   `crew_check.gd` feels instead for something solid in each hand, and for the chart under the pencil.
+- **A player's number decides his jacket** (`jacket()` in `crewmates.gd`), so every machine dresses him alike
+  with nothing sent. Anything else that should differ from man to man can come from it too. `figure.gd`
+  measures one man's bones and poses both by them.
 - `joints` leaves out the fingers, which aren't worked out each frame. Ask `fingertip()` for one.
 - **Coarser meshes come in four times sooner than Godot's default** (`COARSER`). In small triangles the
   cabin's shader is worked out several times a pixel, and two men close up cost a third more.

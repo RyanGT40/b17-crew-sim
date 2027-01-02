@@ -40,9 +40,10 @@ and what isn't" section with more.
   notations for the paints, and modellers' notes from wartime photographs for the soot and oil.
   [Its guide](../finish.md#whats-real-and-what-isnt) lists each source and the estimates: the
   lettering's shapes, and how dark and long the stains are.
-- **The crew:** the 398th Bomb Group Memorial Association's crew photographs, chiefly four crews of the
-  601st Squadron between December 1944 and March 1945, for what they wear and how it hangs. Its pictures
-  from the summer before, when the aircraft looked as she does here, show more leather A-2 jackets. The
+- **The crew:** the 398th Bomb Group Memorial Association's crew photographs, for what they wear and how it
+  hangs: crews of the 601st Squadron in the summer of 1944 for the leather A-2, and chiefly four between
+  December 1944 and March 1945 for the rest. The Smithsonian's A-2 for its leather and fittings, and the
+  457th's association for how long A-2s and cloth jackets were worn side by side. The
   303rd's pages on flying gear and museum pieces for colours and close-ups, and three veterans' accounts
   for when masks went on and where the ball gunner left his parachute.
   [Its guide](../crew.md#whats-real-and-what-isnt) lists each source and the estimates: how each man

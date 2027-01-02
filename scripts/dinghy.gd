@@ -29,7 +29,7 @@ func _ready() -> void:
 	var boards := Geo.cyl(_raft, 0.95, 0.95, 0.05, Geo.mat(Color("4a3d20"), 0.0, 0.9), Vector3(0, 0.08, 0), Vector3.ZERO, 24)
 	boards.scale = tube.scale
 	for seat in SEATS:
-		var man := Figure.new()
+		var man := Figure.new("b10" if _men.size() == 1 else "a2")
 		man.position = seat[0]
 		man.rotation.y = seat[1]
 		man.wear(false, false, false)

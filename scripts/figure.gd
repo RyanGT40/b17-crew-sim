@@ -11,7 +11,9 @@ extends Node3D
 
 const Finish = preload("res://scripts/finish.gd")
 const Geo = preload("res://scripts/geo.gd")
-const SCENE = preload("res://models/crew/crew.gltf")
+## The two jackets the squadron flew in that summer (docs/crew.md): a cloth B-10 with a fur collar, and a leather A-2.
+## The men in them have different faces, and the same bones.
+const WEARS := {"b10": preload("res://models/crew/crew.gltf"), "a2": preload("res://models/crew/crew_a2.gltf")}
 const SIDES := ["_L", "_R"]
 const FINGERS := ["index", "middle", "ring", "little"]
 ## How far each joint of a finger, and of the thumb, turns in a closed fist.
@@ -83,11 +85,12 @@ static var over := PackedInt32Array()
 static var hip_mid := Vector3.ZERO
 static var limbs := []              # arms, then legs: [upper, lower, end, lengths, rest frames turned about]
 static var _palms := []
-static var _webbing: ShaderMaterial
+static var _webbing := {}          # the harness's material with each jacket
 static var _digits := []            # [hand, bone, axis, how far it turns] for each joint of each hand
 static var _side := [{}, {}]        # the bones of each side by their plain names: looked up often
 static var solved := PackedInt32Array()          # every bone but the fingers, which only follow how closed the hand is
 
+var jacket: String                 # one of WEARS
 var skel: Skeleton3D
 var turned: Array[Quaternion] = []  # each bone in this node's space, after pose()
 var joints := PackedVector3Array()
@@ -101,9 +104,10 @@ var _local: Array[Quaternion] = []
 var _hips := Vector3.ZERO
 
 
-func _init() -> void:
+func _init(wearing := "b10") -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	var model := SCENE.instantiate()
+	jacket = wearing
+	var model: Node = WEARS[jacket].instantiate()
 	add_child(model)
 	Finish.apply([model])
 	skel = model.find_children("*", "Skeleton3D", true, false)[0]
@@ -114,10 +118,10 @@ func _init() -> void:
 			"harness": harness = m
 			"mask_off": _masks.push_front(m)
 			"mask_on": _masks.push_back(m)
-	if _webbing == null:
-		_webbing = harness.mesh.surface_get_material(0).duplicate()
-		_webbing.set_shader_parameter("proud", PROUD)
-	harness.material_override = _webbing
+	if not _webbing.has(jacket):
+		_webbing[jacket] = harness.mesh.surface_get_material(0).duplicate()
+		_webbing[jacket].set_shader_parameter("proud", PROUD)
+	harness.material_override = _webbing[jacket]
 	if bone.is_empty():
 		_measure()
 	turned.resize(stands.size())

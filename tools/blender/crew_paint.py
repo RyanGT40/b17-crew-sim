@@ -75,6 +75,23 @@ class Texels:
         self.h += 0.0002 * row
 
 
+def jacket_seams(x):
+    """Where either jacket is sewn together: round each armhole, under the sleeves and down the sides."""
+    man, p = x.man, x.p
+    for s, side in ((-1, "L"), (1, "R")):
+        a, b = man.bone("arm_" + side)[2], man.bone("arm_" + side)[3]
+        way = (b - a) / np.linalg.norm(b - a)
+        lean = way * [1, 0.35, 1]
+        lean /= np.linalg.norm(lean)
+        here = (p[:, 0] * s > 0.10) & (p[:, 1] > 1.20)
+        d = np.where(here, (p - a) @ lean + 0.006, 1.0)
+        x.seam(d, p[:, 1] + p[:, 2])                              # the armhole
+        arm = (p[:, 0] * s > 0.27)
+        x.seam(np.where(arm & (x.n[:, 1] < 0), p[:, 2] - a[2] + 0.35 * (np.abs(p[:, 0]) - 0.27) - 0.004, 1.0), p[:, 0])
+    body = (np.abs(p[:, 0]) < 0.30) & (p[:, 1] < 1.30) & (np.abs(x.n[:, 0]) > 0.5)
+    x.seam(np.where(body, p[:, 2] + 0.022, 1.0), p[:, 1])
+
+
 def cloth(x, name):
     """Olive drab: the jacket's tighter weave a little greener than the trousers'."""
     trousers = name == "trousers"
@@ -84,20 +101,9 @@ def cloth(x, name):
     x.h += 0.00035 * fbm(x.p * [1, 1.6, 1], 0.016, 8, 3)              # crumpled at every size
     x.rgb *= (1 + 0.20 * np.clip(x.ridge, -1, 1))[:, None]            # faded on the folds
     x.mix((112, 104, 76), 0.35 * np.clip(x.ridge, 0, 1))
-    man, p = x.man, x.p
+    p = x.p
     if name == "jacket":
-        for s, side in ((-1, "L"), (1, "R")):
-            a, b = man.bone("arm_" + side)[2], man.bone("arm_" + side)[3]
-            way = (b - a) / np.linalg.norm(b - a)
-            lean = way * [1, 0.35, 1]
-            lean /= np.linalg.norm(lean)
-            here = (p[:, 0] * s > 0.10) & (p[:, 1] > 1.20)
-            d = np.where(here, (p - a) @ lean + 0.006, 1.0)
-            x.seam(d, p[:, 1] + p[:, 2])                              # the armhole
-            arm = (p[:, 0] * s > 0.27)
-            x.seam(np.where(arm & (x.n[:, 1] < 0), p[:, 2] - a[2] + 0.35 * (np.abs(p[:, 0]) - 0.27) - 0.004, 1.0), p[:, 0])
-        body = (np.abs(p[:, 0]) < 0.30) & (p[:, 1] < 1.30) & (np.abs(x.n[:, 0]) > 0.5)
-        x.seam(np.where(body, p[:, 2] + 0.022, 1.0), p[:, 1])
+        jacket_seams(x)
         x.seam(np.where((p[:, 2] > 0) & (np.abs(p[:, 0]) < 0.20), p[:, 1] - 1.385, 1.0), p[:, 0])
     elif trousers:
         x.seam(np.where(np.abs(x.n[:, 0]) > 0.45, p[:, 2] + 0.014, 1.0), p[:, 1])
@@ -118,6 +124,32 @@ def leather(x, rgb, worn, rough=0.55, grain=0.0016, amount=0.5, seed=40):
     rub = ease(0.0, 0.9, fbm(x.p, 0.022, seed + 4)) * (0.35 + 0.65 * np.clip(x.ridge + 0.3, 0, 1)) * ease(0.5, 0.95, x.ao)
     x.mix(worn, amount * rub)
     x.rough[:] = rough + 0.10 * fbm(x.p, 0.02, seed + 5) + 0.12 * rub
+
+
+def hide(x, name):
+    """The A-2's seal brown horsehide: cracked into fine creases where it bends, and rubbed paler on its folds and
+    edges."""
+    leather(x, (56, 35, 24), (112, 76, 49), 0.45, 0.0017, 0.50, 300)
+    p = x.p
+    bends = 0.35 + 0.65 * ease(0.30, 0.40, np.abs(p[:, 0])) if name == "jacket" else 0.3        # most on the sleeves
+    crack = np.clip(1 - np.abs(fbm(p * [1, 1.5, 1], 0.024, 311, 3)) / 0.055, 0, 1) * bends
+    x.h -= 0.0005 * crack
+    x.dim(0.30 * crack)
+    x.mix((138, 98, 64), 0.30 * np.clip(x.ridge - 0.25, 0, 1))
+    if name == "jacket":
+        jacket_seams(x)
+        x.seam(np.where((p[:, 2] < -0.05) & (p[:, 0] > 0) & (p[:, 0] < 0.06), p[:, 0] - 0.012, 1.0), p[:, 1], 0.0032, 0.0002, 0.0)   # beside the zip
+        x.seam(np.where(np.abs(p[:, 0]) < 0.24, p[:, 1] - 0.994, 1.0), p[:, 0] + p[:, 2], 0.0032, 0.0008, 0.003)
+    else:                                                             # a row of stitches round each edge
+        edge = 0.022 - np.abs(x.t) if name == "placket" else x.t
+        x.seam(edge - 0.0045, x.s, 0.0032, 0.0002, 0.0)
+        x.mix((120, 84, 54), 0.45 * ease(0.0030, 0.0004, edge))
+
+
+def wool(x, name):
+    """Olive drab trousers, browner and paler than the flying ones."""
+    cloth(x, "trousers")
+    x.rgb *= [1.13, 1.05, 1.08]
 
 
 def helmet(x, name):
@@ -187,13 +219,17 @@ def mouton(x, name):
     fur(x, (58, 38, 25), (98, 68, 46), 0.0011, 100)
 
 
-def knit(x, name):
-    x.base((74, 70, 44), 0.06, 0.05, 120)
+def knit(x, name, rgb=(74, 70, 44), grime=(56, 48, 33)):
+    x.base(rgb, 0.06, 0.05, 120)
     rib = np.cos(x.s * 2 * np.pi / 0.0052)
     x.h += 0.0006 * rib
     x.dim(0.28 * np.clip(-rib, 0, 1))
-    x.mix((56, 48, 33), 0.35 * (0.5 + 0.5 * fbm(x.p, 0.05, 121)))
+    x.mix(grime, 0.35 * (0.5 + 0.5 * fbm(x.p, 0.05, 121)))
     x.rough[:] = 0.95
+
+
+def brown_knit(x, name):
+    knit(x, name, (66, 46, 34), (46, 36, 28))
 
 
 def scarf(x, name):
@@ -308,9 +344,9 @@ def hose(x, name):
     x.rough[:] = 0.66
 
 
-def zip_(x, name):
+def zip_(x, name, tape=(82, 78, 52)):
     """Cotton tape with brass teeth down the middle."""
-    x.base((82, 78, 52), 0.05, 0.03, 240)
+    x.base(tape, 0.05, 0.03, 240)
     x.h += 0.00015 * np.sin(x.s * 2 * np.pi / 0.003)
     teeth = np.abs(x.t) < 0.0030
     step = np.mod(x.s + np.where(x.t > 0, 0.0014, 0.0), 0.0028) < 0.0017
@@ -321,6 +357,10 @@ def zip_(x, name):
     for s in (-1, 1):
         x.seam(x.t - s * 0.0105, x.s, 0.003, 0.0, 0.0)
     x.rough[~teeth] = 0.9
+
+
+def talon(x, name):
+    zip_(x, name, (54, 40, 30))
 
 
 def eye(x, name):
@@ -340,7 +380,7 @@ def eye(x, name):
     x.rough[:] = 0.08
 
 
-PAINTS = {"cloth": cloth, "glove": glove, "boot": boot, "sole": sole, "zip": zip_, "boot_strap": boot_strap, "strap_leather": boot_strap,
+PAINTS = {"cloth": cloth, "hide": hide, "wool": wool, "brown_knit": brown_knit, "talon": talon, "glove": glove, "boot": boot, "sole": sole, "zip": zip_, "boot_strap": boot_strap, "strap_leather": boot_strap,
           "steel": steel, "knit": knit, "mouton": mouton, "scarf": scarf, "brass": brass, "button": button, "vest": vest, "vest_web": vest_web,
           "webbing": webbing, "canvas": canvas, "helmet": helmet, "rubber": rubber, "goggle_rubber": goggle_rubber, "lens": lens, "elastic": elastic,
           "mask": mask, "hose": hose, "eye": eye}

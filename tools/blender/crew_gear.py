@@ -260,7 +260,29 @@ def patch(name, ground, outline, aim, paint, lift=0.004, edge=0.004, cell=0.012,
     v, f = grid(pts, close_v=True)
     m = len(O)
     f.append([(len(steps) - 1) * m + i for i in range(m)][::-1])
-    return Piece(name, v, f, paint, sharp=50, **kw)
+    # metres round the edge, and in from it, for stitching
+    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(np.concatenate([flat, flat[:1]]), axis=0), axis=1))])
+    deep = np.array([np.linalg.norm(flat - c, axis=1) * (1 - q) for q in steps])
+    out = Piece(name, v, f, paint, along=np.stack([np.tile(s[:-1], len(steps)), deep.ravel()], axis=1), sharp=50, **kw)
+    out.wrap = (0, s[-1])
+    return out
+
+
+def folded(name, rows, thick, paint, **kw):
+    """A sheet of hide with a thickness. rows: its middle, as points along each of a row of sections. Its second
+    measure is metres from the far edge of the section, for stitching."""
+    C = np.asarray(rows, float)
+    k, m = C.shape[:2]
+    n = unit(np.cross(np.gradient(C, axis=0), np.gradient(C, axis=1)))
+    v, f = grid(np.concatenate([C + n * thick / 2, (C - n * thick / 2)[:, ::-1]], axis=1), close_v=True)
+    for i, last in ((0, False), (k - 1, True)):
+        for j in range(m - 1):
+            q = [i * 2 * m + a for a in (j, j + 1, 2 * m - 2 - j, 2 * m - 1 - j)]
+            f.append(q if last else q[::-1])
+    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(C[:, 0], axis=0), axis=1))])
+    left = np.stack([np.concatenate([np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1)[::-1])[::-1], [0]]) for c in C])
+    along = np.stack([np.repeat(s, 2 * m), np.concatenate([left, left[:, ::-1]], axis=1).ravel()], axis=1)
+    return Piece(name, v, f, paint, along=along, sharp=60, **kw)
 
 
 def loop(points, step=0.012):

@@ -17,6 +17,7 @@ DECIMATE=0.25 blender -b -P tools/blender/build_parts.py -- models/b17/scene.glt
 blender -b -P tools/blender/build_guns.py -- models/guns/guns.gltf
 blender -b -P tools/blender/build_interior.py -- models/b17/b17_parts.gltf models/interior/interior.gltf
 blender -b -P tools/blender/build_crew.py -- models/crew/crew.gltf        # QUICK=1 for a rough sheet
+blender -b -P tools/blender/build_crew.py -- models/crew/crew_a2.gltf a2
 godot --headless --path . --import
 ```
 
@@ -35,10 +36,10 @@ godot --headless --path . --import
 | `stores.py` | Painted faces for those and for small equipment. The sheet packs itself, so a new face is one new entry |
 | `shade.py` | Shade in corners and wear on edges, stored in the interior's vertex colours |
 | `scans/` | CC0 photographs of real surfaces, which `textures.py` works from |
-| `build_crew.py` | The crewman: fits everything to his bones, leaves out what nobody can see, bakes his textures |
+| `build_crew.py` | The two crewmen, in a cloth B-10 or a leather A-2: fits everything to their bones, leaves out what nobody can see, bakes their textures |
 | `crew_body.py`, `crew/` | His body, from MakeHuman's CC0 files |
 | `crew_clothes.py` | His clothes, cut from a plain suit and settled by a cloth simulation |
-| `crew_kit.py`, `crew_gear.py` | Each thing he wears and where it goes; the straps, cords and turned shapes they're made of |
+| `crew_kit.py`, `crew_gear.py` | Each thing he wears and where it goes, with what differs between the two men in `WEARS`; the straps, cords and turned shapes they're made of |
 | `crew_paint.py` | What each of those is painted like |
 
 `build_interior.py` checks its own output and stops with a list of problems when a check fails
@@ -109,6 +110,12 @@ The Wikimedia three-view drawing (Kaboldy, CC BY-SA) is not a good reference. It
   "islands to pack", look for a cap drawn in to a point or a repeated vertex in the last piece you added.
 - **Look at a crewman's clothes bent, not only standing.** Straps and folds that lie right on a standing man
   cut through each other when he leans over a gun.
+- **After a change to the crew, build both men and look at both.** They share all but the jacket, the trousers
+  and the face, and a fault hidden under one man's collar shows on the other.
+- **`snug()` in `crew_kit.py` stops the build** if the zip stands clear of the cloth or something comes up
+  through a strap. Give `ribbon()` whatever the strap has to go over as `over`.
+- **`SECOND_FACE` in `crew_body.py` may not move a joint or an eye,** because the game poses both men by one
+  set of bones, nor the height of the brows and lips, which are painted on. `crew_check.gd` compares the bones.
 - **Moving a bulkhead** means `AFT` in `cabin.py`, `ENDS` in `cabin.gdshaderinc`, and `SEGS`,
   `LINTELS`, `STATIONS` and the zone limits in `layout.gd`. `pairs_check.gd` fails while `ENDS`,
   `LINTELS` or a zone limit lies outside a bulkhead as `cabin.py` builds it.

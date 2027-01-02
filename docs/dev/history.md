@@ -70,3 +70,6 @@
     of capsules, built by script from a CC0 body, cloth that is simulated and equipment modelled from
     photographs. They hold the guns and controls as those are drawn, and walk, stoop and crawl. The men in
     the dinghy are the same figure. A flight test walks the length of the aircraft past them
+29. Leather A-2 jackets on about half the crew, as most of the squadron wore that summer, on a second man
+    with a face of his own. Building him showed up faults in the first: blunt ends to the life vest's yoke
+    under his collar, pockets coming through the straps, and a zip that stood off his waist

@@ -30,7 +30,8 @@ Lag test results on the B-17 so far:
 - Through `tools/check.py` on `0163a11`, which changed no game code, one run: 27 kills with 137 hits
   from 328 shots (42%)
 - With the drift meter and the compass variation, one run: 24 kills with 127 hits from 320 shots (40%)
-- With the crew figures, two runs: 24 kills with 122 hits from 289 shots (42%), and 22 with 110 from 268 (41%)
+- With the crew figures, two runs: 24 kills with 122 hits from 289 shots (42%), and 22 with 110 from 268 (41%).
+  With the A-2s, one run: 24 with 120 from 280 (43%)
 
 Single runs vary a lot, so compare several, and compare hit rates (37 to 46% in all of these with
 lag compensation on, 6% without) before kills.

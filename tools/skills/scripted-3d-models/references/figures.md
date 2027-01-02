@@ -21,6 +21,13 @@ For crew, drivers or bystanders who sit, hold things and walk. The rules for sur
 - **Zero-area triangles and repeated points hang `uv.pack_islands`.** Give them a tiny area first. So do
   slivers that meet at a point: fill a cap from its outline with `tessellate_polygon`.
 - **Turn sleeve and trouser ends in on themselves.** An open end shows daylight through the man.
+- **Press worn creases into leather after the simulation.** Hide keeps the folds it was worn into, and cloth
+  simulated from new has none. Other stiffness, slack and ripples didn't bring any. Use two sets of rings
+  round the sleeve that lean opposite ways, so that they run into each other and fork. One even set looks
+  like a hose.
+- **Give each outfit a face of its own.** Another skin photograph on the same head is the same man. Use shape
+  targets that leave the joints, the eyes and anything painted by height where they are, so that one
+  skeleton does for everyone, and have a check compare the bones.
 
 ## Layers
 
@@ -30,6 +37,11 @@ Straps over a jacket over a body go wrong when he bends, and look right at rest.
   bends and as the mesh is simplified with distance, and what was left out shows as a hole.
 - **Press cloth flat under a pad and give it the pad's weights.** Otherwise its folds stand through.
 - **Lay each strap over the ones before it.** Two laid on the same cloth cut through each other.
+- **Have the build cast rays down on to the top of every strap,** and measure how far each sewn-on strip is
+  from its cloth. A strap laid on a smoothed surface cuts through the corners of pockets, and a zip smoothed
+  too much bridges the waist. Neither shows from the front.
+- **When he gets a second outfit, look again at everything the first one hid.** A fur collar had covered the
+  blunt ends of a life vest's yoke.
 - **Draw a thin outer layer a few millimetres nearer the eye** in the vertex shader. It settles what is
   left without lifting the strap where it can be seen from the side.
 - **Run straps on past the buckle they meet at,** or a gap opens between their ends.
@@ -47,6 +59,8 @@ Straps over a jacket over a body go wrong when he bends, and look right at rest.
   its own last and next place, not from the planted one's.
 - **Create the player's own figure only for views from outside,** and keep hold of it. Hide any other
   figure while the camera is inside it.
+- **Choose each player's outfit from his id.** Every machine then agrees with nothing sent, and he keeps it
+  when he changes places.
 
 ## Checks worth having
 

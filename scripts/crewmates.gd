@@ -26,9 +26,15 @@ var _t := 0.0
 var _eye := Vector3.INF            # where you're looking from, in aircraft space
 
 
+## Which jacket a player has on. It comes from his id, so every machine dresses him alike with nothing sent, and he
+## keeps it when he changes places. The host is 1.
+static func jacket(id: int) -> String:
+	return "a2" if id % 2 else "b10"
+
+
 ## Called by main.gd for a new crewmate.
-func make() -> Dictionary:
-	var man := Figure.new()
+func make(id: int) -> Dictionary:
+	var man := Figure.new(jacket(id))
 	g.bomber.add_child(man)
 	var head := Node3D.new()
 	man.add_child(head)
@@ -42,7 +48,7 @@ func make() -> Dictionary:
 	l.modulate = Color(1, 1, 1)
 	head.add_child(l)
 	l.position = Vector3(0, 0.26, 0)
-	return {"root": man, "body": man.body, "head": head, "label": l, "station": -2, "name": "",
+	return {"id": id, "root": man, "body": man.body, "head": head, "label": l, "station": -2, "name": "",
 		"tpos": Vector3(0, -0.31, -6.45), "tyaw": 0.0, "height": 1.55,        # where he's walking, from the network
 		"at": Vector3.INF, "yaw": 0.0, "stride": 0.0, "pace": 0.0, "high": 1.55,     # and as drawn
 		"settle": 1.0, "phase": randf() * TAU,
@@ -71,11 +77,11 @@ func draw(dt: float) -> void:
 	_t += dt
 	_eye = _home() * g.cam.global_position
 	var mine: bool = g.outside() and not g.dead
-	if mine and own.is_empty():
-		own = make()
-	elif not mine and not own.is_empty():
+	if not own.is_empty() and (not mine or own.id != g.net.me()):          # back inside, or your id has changed
 		own.root.queue_free()
 		own = {}
+	if mine and own.is_empty():
+		own = make(g.net.me())
 	if not own.is_empty():
 		hear(own, g.pack_crew())
 		own.label.hide()

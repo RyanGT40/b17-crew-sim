@@ -2,8 +2,8 @@ extends SceneTree
 ## The crew's figures (docs/crew.md): is every man whole, in his place and holding what he should?
 ## Needs no display:
 ##   godot --headless --path . -s res://tools/crew_check.gd
-## With one, `-- --shots [folder]` also saves a picture of each station and of men on foot, and checks that
-## he can be seen in it:
+## With one, `-- --shots [folder]` also saves pictures of each station and of men on foot, in either jacket, and
+## checks that he can be seen in them:
 ##   godot --path . --resolution 1280x720 --disable-vsync -s res://tools/crew_check.gd -- --shots
 ##
 ## At every station, over the whole range of its gun or wheel: hands on the grips, eye behind the sight,
@@ -44,7 +44,9 @@ func _initialize() -> void:
 	else:
 		game.set_process(false)
 		game.set_physics_process(false)
-		model()
+		for jacket in Figure.WEARS:
+			model(jacket)
+		bones()
 		hull()
 		stations()
 		together()
@@ -54,6 +56,7 @@ func _initialize() -> void:
 		walk()
 		dinghy()
 		await seen()
+		await jackets()
 	print("CREW failures=%d" % failures)
 	quit(int(failures > 0))
 
@@ -66,20 +69,20 @@ func check(ok: bool, what: String) -> void:
 
 # --- the model ------------------------------------------------------------------------------------------------
 
-func model() -> void:
-	var man := Figure.new()
+func model(jacket: String) -> void:
+	var man := Figure.new(jacket)
 	root.add_child(man)
 	var faces := 0
 	for m in [man.body, man.harness] + man._masks:
-		check(m != null and m.mesh.get_surface_count() == 1, "a mesh is missing from the model")
+		check(m != null and m.mesh.get_surface_count() == 1, "a mesh is missing from the man in the " + jacket)
 		faces += m.mesh.surface_get_array_index_len(0) / 3
 		var mat = m.mesh.surface_get_material(0)
 		check(mat is ShaderMaterial and mat.shader == preload("res://shaders/cabin.gdshader") and mat.get_shader_parameter("sheet") != null and mat.get_shader_parameter("relief") != null,
-			"%s isn't lit by the cabin's shader, or has lost its sheet" % m.name)
-	check(faces < 66000, "%d triangles, which is more than the 66,000 allowed" % faces)
+			"the %s's %s isn't lit by the cabin's shader, or has lost its sheet" % [jacket, m.name])
+	check(faces < 66000, "%s: %d triangles, which is more than the 66,000 allowed" % [jacket, faces])
 	for m in [man.body, man.harness] + man._masks:
 		var wrong := against(m.mesh)
-		check(wrong == 0, "%d edges of his %s have a face wound against its neighbour: part of it is inside out" % [wrong, m.name])
+		check(wrong == 0, "%s: %d edges of his %s have a face wound against its neighbour: part of it is inside out" % [jacket, wrong, m.name])
 	# Stood up straight he's an average airman: 5 ft 8 in, and 2 cm of sole.
 	man.pose(game.mates.stance(1.64))
 	var eye: float = man.joints[man.bone.eye].y
@@ -87,7 +90,22 @@ func model() -> void:
 	man.wear(true, false)
 	check(not man.harness.visible and man._masks[1].visible and not man._masks[0].visible, "the mask or harness doesn't change")
 	man.queue_free()
-	print("CREW the model: %d triangles in all, %d bones" % [faces, man.skel.get_bone_count()])
+	print("CREW the man in the %s: %d triangles in all, %d bones" % [jacket, faces, man.skel.get_bone_count()])
+
+
+## figure.gd measures one man's bones and poses them all by those, so each has to have the same ones.
+func bones() -> void:
+	var men := Figure.WEARS.keys().map(func(jacket): return Figure.new(jacket))
+	var first: Skeleton3D = men[0].skel
+	for man in men:
+		var s: Skeleton3D = man.skel
+		var same := s.get_bone_count() == first.get_bone_count()
+		for i in s.get_bone_count() if same else 0:
+			same = same and s.get_bone_name(i) == first.get_bone_name(i) and s.get_bone_parent(i) == first.get_bone_parent(i) \
+				and s.get_bone_global_rest(i).is_equal_approx(first.get_bone_global_rest(i))
+		check(same, "the man in the %s has other bones than the rest" % man.jacket)
+	for man in men:
+		man.free()
 
 
 ## Edges whose two faces run the same way along them. One of the two is inside out, and takes its light from the
@@ -213,7 +231,7 @@ func held(at: Vector3) -> int:
 # --- at the stations --------------------------------------------------------------------------------------------------
 
 func someone(st: int) -> Dictionary:
-	var a: Dictionary = game.mates.make()
+	var a: Dictionary = game.mates.make(42)
 	a.station = st
 	a.phase = 0.0
 	return a
@@ -495,6 +513,36 @@ func seen() -> void:
 	check(game.avatars.is_empty() and men() == 0, "a crewmate who left is still there")
 
 
+## A player keeps his jacket wherever he goes, and sees himself in the one the others see him in.
+func jackets() -> void:
+	var worn := {}
+	for id in [1, 42, 43, 1804289383, 846930886]:
+		game.update_avatar(id, [4, 0, 0, 0, 0, 0, "Gunner"])
+		var man = game.avatars[id].root
+		var first: String = man.jacket
+		worn[first] = worn.get(first, 0) + 1
+		game.update_avatar(id, [-1, 0.0, 0.0, 1.5, 4.0, 0.0, "Gunner"])
+		game.mates.draw(0.016)
+		check(game.avatars[id].root == man and man.jacket == first, "player %d changes his jacket with his place" % id)
+		game.remove_avatar(id)
+		game.update_avatar(id, [6, 0, 0, 0, 0, 0, "Gunner"])
+		check(game.avatars[id].root.jacket == first, "player %d comes back in another jacket, as another machine would see him" % id)
+		if id == game.net.me():
+			game.view = "chase"
+			game.mode = "pilot"
+			game.mates.draw(0.016)
+			check(game.mates.own.root.jacket == first, "you see yourself in another jacket than the others do")
+			game.mates.own.id = 42                            # as after joining a game, which gives you a new number
+			game.mates.draw(0.016)
+			check(game.mates.own.id == id, "you keep the jacket you had before you joined")
+			game.view = "cockpit"
+			game.mates.draw(0.016)
+		game.remove_avatar(id)
+	check(worn.size() == Figure.WEARS.size(), "five players, and all of them in the same jacket")
+	await process_frame
+	print("CREW five players' jackets: ", worn)
+
+
 # --- pictures ----------------------------------------------------------------------------------------------------------------
 
 ## name: [station, or where he stands with his eye height and heading, aim, [camera, what it looks at, field of view]]
@@ -546,27 +594,30 @@ func shots() -> void:
 		game.cam.fov = s[2][2]
 		game.cam.global_transform = Transform3D(Basis(), bt * s[2][0]).looking_at(bt * s[2][1], bt.basis.y)
 		var without := await picture()
-		game.update_avatar(42, word)
-		game.avatars[42].label.hide()
-		for i in 40:
-			game.mates.draw(0.05)
-		var with := await picture()
-		with.save_png(ProjectSettings.globalize_path(folder).path_join(n + ".png"))
-		var changed := 0
-		var burnt := 0
-		for y in range(0, with.get_height(), 4):
-			for x in range(0, with.get_width(), 4):
-				var c := with.get_pixel(x, y)
-				var d := without.get_pixel(x, y)
-				if absf(c.r - d.r) + absf(c.g - d.g) + absf(c.b - d.b) > 0.06:
-					changed += 1
-					if minf(c.r, minf(c.g, c.b)) > 0.985:
-						burnt += 1
-		var part := 100.0 * changed * 16 / (with.get_width() * with.get_height())
-		check(part > 0.8, "%s: he can hardly be seen, in %.1f%% of the picture" % [n, part])
-		check(burnt < 0.02 * changed, "%s: %d points of him are burnt out" % [n, burnt])
-		print("CREW %-20s he fills %.1f%% of the picture" % [n, part])
-		game.remove_avatar(42)
+		for id in [42, 43]:
+			var jacket: String = game.mates.jacket(id)
+			var title: String = n if jacket == "b10" else n + "_" + jacket
+			game.update_avatar(id, word)
+			game.avatars[id].label.hide()
+			for i in 40:
+				game.mates.draw(0.05)
+			var with := await picture()
+			with.save_png(ProjectSettings.globalize_path(folder).path_join(title + ".png"))
+			var changed := 0
+			var burnt := 0
+			for y in range(0, with.get_height(), 4):
+				for x in range(0, with.get_width(), 4):
+					var c := with.get_pixel(x, y)
+					var d := without.get_pixel(x, y)
+					if absf(c.r - d.r) + absf(c.g - d.g) + absf(c.b - d.b) > 0.06:
+						changed += 1
+						if minf(c.r, minf(c.g, c.b)) > 0.985:
+							burnt += 1
+			var part := 100.0 * changed * 16 / (with.get_width() * with.get_height())
+			check(part > 0.8, "%s: he can hardly be seen, in %.1f%% of the picture" % [title, part])
+			check(burnt < 0.02 * changed, "%s: %d points of him are burnt out" % [title, burnt])
+			print("CREW %-22s he fills %.1f%% of the picture, and %.2f%% of him is burnt out" % [title, part, 100.0 * burnt / maxi(changed, 1)])
+			game.remove_avatar(id)
 
 
 func picture() -> Image:

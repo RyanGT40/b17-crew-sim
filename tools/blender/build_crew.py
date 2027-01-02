@@ -1,8 +1,10 @@
 # Builds the crewman: body, flying gear, painted sheet and bones, in one glTF that scripts/figure.gd poses.
 #
-#   blender -b -P tools/blender/build_crew.py -- models/crew/crew.gltf
+#   blender -b -P tools/blender/build_crew.py -- models/crew/crew.gltf            in a cloth B-10
+#   blender -b -P tools/blender/build_crew.py -- models/crew/crew_a2.gltf a2      in a leather A-2
 #
-# The cloth takes two minutes to settle and is kept in the system's temp folder, so a second run is quicker.
+# The two have the same bones. The cloth takes two minutes to settle and is kept in the system's temp folder,
+# so a second run is quicker.
 # QUICK=1 bakes at a quarter of the size, for a look.
 import json
 import math
@@ -19,7 +21,7 @@ from mathutils.bvhtree import BVHTree
 import crew_clothes as clothes
 import crew_kit as kit
 import crew_paint as paint
-from crew_body import Man, SRC
+from crew_body import Man, SECOND_FACE, SRC
 from crew_clothes import Shell, suit, to_blender, to_game
 from crew_gear import Piece
 from crew_paint import ease
@@ -30,7 +32,9 @@ SIZE = 1024 if os.environ.get("QUICK") else 2048
 MESHES = {"suit": "body", "head": "body", "helmet": "body", "vest": "body", "harness": "harness", "mask_on": "mask_on", "mask_off": "mask_off"}
 # Sharpness on the sheet, against plain cloth.
 DENSITY = {"skin": 2.5, "eye": 2.6, "helmet": 1.45, "goggle_rubber": 1.4, "lens": 0.7, "mask": 1.4, "hose": 1.0, "rubber": 1.3, "boot": 0.85, "sole": 0.35,
-           "glove": 1.05, "mouton": 1.0, "canvas": 0.8, "webbing": 1.15, "steel": 1.5, "brass": 1.6, "button": 1.4, "elastic": 1.2, "zip": 1.3, "scarf": 0.8}
+           "glove": 1.05, "mouton": 1.0, "canvas": 0.8, "webbing": 1.15, "steel": 1.5, "brass": 1.6, "button": 1.4, "elastic": 1.2, "zip": 1.3, "talon": 1.3, "scarf": 0.8}
+SHAPES = {"b10": None, "a2": SECOND_FACE}
+FACES = {"b10": dict(photo="skin.jpg"), "a2": dict(photo="skin2.jpg", brows=(48, 36, 28), beard=0.8, seed=340)}
 START = time.time()
 
 
@@ -112,7 +116,7 @@ def visible(pieces, ground, rays=26, far=0.7):
         for i in range(len(p.t)):
             ways = ball[ball @ k[i] > 0.05]
             keep[i] = any(on.ray_cast(Vector(s), Vector(d), far)[0] is None for s in spots[i] for d in ways)
-        for _ in range(2 if p.paint in ("cloth", "knit", "vest", "canvas") else 1):        # cloth that moves may show a little more
+        for _ in range(2 if p.paint in ("cloth", "hide", "wool", "knit", "brown_knit", "vest", "canvas") else 1):        # cloth that moves may show a little more
             seen = np.zeros(len(p.v), bool)
             seen[p.t[keep].ravel()] = True
             keep |= seen[p.t].any(axis=1)
@@ -324,7 +328,7 @@ def spread(maps, cover, times=8):
             cover |= new
 
 
-def paint_sheet(pieces, obs, fine, man):
+def paint_sheet(pieces, obs, fine, man, face):
     b = Baker()
     for ob in obs.values():
         ob.data.materials.append(b.mat)
@@ -375,7 +379,7 @@ def paint_sheet(pieces, obs, fine, man):
     bend = (slope(Ns, 1) * Pu).sum(axis=2) / lu ** 2 + (slope(Ns, 0) * Pv).sum(axis=2) / lv ** 2
     ridge = np.clip(bend / 110.0, -1, 1)
     rgb, rough, metal, high = np.full((SIZE, SIZE, 3), 90.0), np.full((SIZE, SIZE), 0.8), np.zeros((SIZE, SIZE)), np.zeros((SIZE, SIZE))
-    photo = bpy.data.images.load(os.path.join(SRC, "skin.jpg"))
+    photo = bpy.data.images.load(os.path.join(SRC, face["photo"]))
     photo.colorspace_settings.name = "Non-Color"
     px = np.zeros(photo.size[0] * photo.size[1] * 4, np.float32)
     photo.pixels.foreach_get(px)
@@ -386,7 +390,7 @@ def paint_sheet(pieces, obs, fine, man):
             continue
         x = paint.Texels(P[k], N[k], M[k][:, :2] - 1.0, A[k], ridge[k], man)
         if p.paint == "skin":
-            paint.skin(x, photo, M[k][:, :2] - 1.0)
+            paint.skin(x, photo, M[k][:, :2] - 1.0, **{a: b for a, b in face.items() if a != "photo"})
         else:
             paint.PAINTS[p.paint](x, p.name)
         rgb[k], rough[k], metal[k], high[k] = x.rgb, x.rough, x.metal, x.h
@@ -615,14 +619,16 @@ def write(path, man, pieces, bones, more):
 
 
 def main():
-    path = os.path.abspath(sys.argv[sys.argv.index("--") + 1])
+    asked = sys.argv[sys.argv.index("--") + 1:]
+    path, wears = os.path.abspath(asked[0]), asked[1] if len(asked) > 1 else "b10"
+    kind = kit.WEARS[wears]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    man = Man()
-    coat, coat_fine = clothes.jacket(man)
+    man = Man(SHAPES[wears])
+    coat, coat_fine = clothes.jacket(man, **kind["cut"])
     slacks, slacks_fine = clothes.trousers(man)
     say("clothes settled")
-    pieces = kit.dress(man, coat, slacks) + [head_piece(man)]
+    pieces = kit.dress(man, coat, slacks, kind) + [head_piece(man)]
     for i, p in enumerate(pieces):
         p.id = i + 1
         p.t_all = p.t = triangles(p.v, p.faces)
@@ -690,7 +696,7 @@ def main():
     me.shade_smooth()
     fine_ob = bpy.data.objects.new("fine", me)
     bpy.context.scene.collection.objects.link(fine_ob)
-    rgb, normal, orm = paint_sheet(own, obs, fine_ob, man)
+    rgb, normal, orm = paint_sheet(own, obs, fine_ob, man, FACES[wears])
     stem = os.path.splitext(path)[0]
     save(stem + ".jpg", rgb, 92)
     save(stem + "_n.jpg", normal, 95)

@@ -75,7 +75,8 @@ The solo tour saves its stops to `_shots/`. Four of the README's pictures are fr
 `08_left_waist_gun`. The fifth is the storm guide's `storm-approach.png`, which is
 `mission_final_3` from `mission_check.gd` at 1280x720. That guide's `storm-radio.png` is
 `mission_static` from the same run. The sixth is the crew guide's `crew-waist.png`. That and
-`crew-navigator.png` are `left_waist_outside` and `navigator` from `crew_check.gd -- --shots`.
+`crew-navigator.png` are `left_waist_outside_a2` and `navigator` from `crew_check.gd -- --shots`, which
+takes each view in both jackets. `crew-jackets.png` is `03_waist` from `crew_route.gd`.
 The navigator guide uses `nav_plotter` and `nav_landfall` from
 `navigator_check.gd`, and `wind_eyepiece_301` and `wind_computer` from `wind_check.gd`. The radio
 guide uses `radio_desk` and `radio_hatch` from `radio_check.gd`.

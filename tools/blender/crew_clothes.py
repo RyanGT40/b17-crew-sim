@@ -322,13 +322,44 @@ def lifted(shell, body, gap):
     return Shell(v, shell.faces)
 
 
+def creased(shell, man, deep=0.0060, apart=0.031, seed=21):
+    """Worn hide: rings of creases round each sleeve from just above the elbow to the cuff, and long drapes above
+    them. Hide keeps the folds it has been worn into, and cloth simulated from new has none, so these are pressed
+    in to match the jackets in the Darner crew's photograph. deep: metres from ridge to valley."""
+    v, n, move = shell.v, shell.relaxed(4).normals(), np.zeros(len(shell.v))
+    valley = lambda turns: np.abs(np.sin(np.pi * turns)) ** 0.7                 # sharp at the bottom, broad on top
+    for side in "LR":
+        k = np.flatnonzero((v[:, 0] < 0) == (side == "L"))
+        p, s = v[k], seed + (40 if side == "R" else 0)
+        (_, _, a, elbow), (_, _, _, wrist) = man.bone("arm_" + side), man.bone("forearm_" + side)
+        upper, end = np.linalg.norm(elbow - a), np.linalg.norm(elbow - a) + np.linalg.norm(wrist - elbow) * CUFF
+        run, way, near = along(man, p, ["arm_" + side, "forearm_" + side])
+        foot = np.where((run < upper)[:, None], a + way * run[:, None], elbow + way * (run - upper)[:, None])
+        ahead = np.array([0, 0, -1.0]) - way * -way[:, 2:3]
+        ahead /= np.linalg.norm(ahead, axis=1, keepdims=True)
+        out = p - foot
+        turn = np.arctan2((out * np.cross(way, ahead)).sum(axis=1), (out * ahead).sum(axis=1))
+        arm = near < 0.12
+        # Two sets of rings that lean opposite ways, so that they run into each other and fork.
+        one = run / apart + 0.30 * np.cos(turn - 0.6) + 0.45 * fbm(p, 0.09, s)
+        two = run / (apart * 1.27) - 0.38 * np.cos(turn + 0.9) + 0.45 * fbm(p, 0.08, s + 3)
+        rings = np.minimum(valley(one), 0.40 + 0.60 * valley(two)) - 0.58
+        much = (0.70 + 0.45 * fbm(p, 0.10, s + 7)) * (0.85 + 0.15 * np.cos(turn))
+        move[k] += arm * deep * much * rings * ease(upper * 0.66, upper * 1.0, run) * ease(end + 0.001, end - 0.024, run)
+        long = valley(turn / (2 * np.pi) * 5 + 0.25 * np.sin(run * 11) + 0.35 * fbm(p, 0.12, s + 11)) - 0.64
+        move[k] += arm * deep * 0.75 * long * ease(0.03, 0.10, run) * ease(upper * 1.02, upper * 0.72, run)
+    return Shell(v + n * move[:, None], shell.faces)
+
+
 WAIST_J, WAIST_T = 0.965, 1.010        # the jacket's lower seam and the trousers' waist, metres up
 ANKLE = 0.278                          # the trousers are gathered here, over the boots, and hang a little lower
 CUFF = 0.77                            # how far down the forearm the sleeves end, over their knit cuffs
 
 
-def jacket(man, level=2, spare=(0.036, 0.20), bend=1.5, gravity=0.4, seed=3, ripple=(0.010, 0.060), **cloth):
-    """Returns the cloth of the jacket, without band, cuffs or collar: (for the game, as it settled)."""
+def jacket(man, level=2, fit=(0.030, 0.027), spare=(0.036, 0.20, 0.20), bend=1.5, gravity=0.4, seed=3, ripple=(0.010, 0.060), creases=None, **cloth):
+    """Returns the cloth of the jacket, without band, cuffs or collar: (for the game, as it settled). fit: the room
+    in the body and the sleeves, in metres. spare: how far it blouses, and the extra length in each metre of sleeve
+    above and below the elbow. creases: for creased(), if it's hide."""
     s, _ = suit(man)
     s = s.cut((0, WAIST_J, 0), (0, 1, 0))
     for side in "LR":
@@ -352,22 +383,25 @@ def jacket(man, level=2, spare=(0.036, 0.20), bend=1.5, gravity=0.4, seed=3, rip
     # Room for shirt, heated suit and lining. The blouse is there from the start: pushed up from the band,
     # stiff cloth creases across the chest instead.
     up = np.clip((y - WAIST_J) / 0.19, 0, 1)
-    room = 0.030 + 0.002 * ease(0, 0.5, up) + spare[0] * np.sin(np.pi * up ** 0.7) - 0.014 * ease(1.44, 1.50, y)
+    room = fit[0] + 0.002 * ease(0, 0.5, up) + spare[0] * np.sin(np.pi * up ** 0.7) - 0.014 * ease(1.44, 1.50, y)
     end = upper + lower * CUFF
-    sleeve = 0.027 - 0.011 * ease(end - 0.030, end, run)
+    sleeve = fit[1] - 0.011 * ease(end - 0.030, end, run)
     room = room * (1 - arm) + sleeve * arm
     # It starts nearly down on the shoulders. Dropped on them, the slack gathers in a crease across the chest.
     top = ease(0.30, 0.80, n[:, 1]) * (1 - arm)
-    room = room * (1 - top) + 0.021 * top
+    room = room * (1 - top) + 0.021 * (fit[0] / 0.030) * top
     start = Shell(p + n * room[:, None], s.faces).relaxed(6 * level * level)
     rest = start.v.copy()
     start = rippled(start, run, arm * ease(end, end - 0.03, run), seed, *ripple)
     rest[:, 1] -= 0.02 * np.clip(y - WAIST_J, 0, 1) * (1 - arm)
-    rest += way * (spare[1] * np.clip(run, 0, None) * arm)[:, None]
+    rest += way * ((spare[1] * np.clip(run, 0, None) + (spare[2] - spare[1]) * np.clip(run - upper, 0, None)) * arm)[:, None]
     hold = np.zeros(len(p))
     for loop in start.rims():
         hold[loop] = 1.0
     out = Shell(settle("jacket", start, rest, hold, man_under(man, 0.012), bend=bend, gravity=gravity, **cloth), s.faces)
+    if creases is not None:
+        out = creased(out.relaxed(2).finer(1), man, **creases)
+        return turned_in(lightened(out.relaxed(2), 8600)), out.relaxed(1)
     return turned_in(lightened(out.relaxed(3), 7000)), out.relaxed(1)
 
 

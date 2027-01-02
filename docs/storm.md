@@ -30,6 +30,9 @@ an hour.
    out on its rim.
 7. **Going home:** tune to Sable D/F, **3750 kc**, and hold the key the same way. It answers with
    a course, such as `SABLE QUJ 208 208`. Pass it to the pilot. `QFG` means you're over the field.
+8. **Navigator:** that course is also a line on the chart. Cross it with a bearing on Mercer, the one beacon
+   still working, and you have a fix. Use the radio compass on LOOP, as the storm drowns COMP.
+   [The navigator's guide](navigator.md#in-the-storm-with-the-radio-operator) has the steps.
 
 **Alone**, do the radio and chart work before you let the brakes off. In the air, the autopilot
 holds height and heading while you're out of the pilot's seat.

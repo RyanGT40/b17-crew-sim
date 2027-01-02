@@ -23,6 +23,10 @@ and what isn't" section with more.
 - **The drift meter, flight computer and compass variation:**
   [the navigator's guide](../navigator.md#whats-real-and-what-isnt) says what came from where. The
   drift meter's field of view, magnification and scale are made up.
+- **The radio compass and beacons:** a wartime B-17G manual for the set's controls, a later set's manual for its
+  panel, its procedure and its accuracy, and accounts of the Eighth Air Force's beacons.
+  [The navigator's guide](../navigator.md#whats-real-and-what-isnt) lists each. The beacons themselves, how far
+  they carry and how soon static drowns them are made up.
 - **Nose glass:** Hangar Thirteen on the shallower nose and triangular pane fitted from block
   G-15-BO, and the photograph `B-17G Nose in Detail` on Commons.
 - **The mission:** [its guide](../storm.md#whats-real-and-what-isnt) says what came from where.

@@ -56,7 +56,7 @@ var held := 0.0
 var _by := ""          # and which control that is
 var _rest := {}
 var _makers := {}
-var keep := not "-s" in OS.get_cmdline_args()   # a scripted check must not touch the player's settings
+var keep := not "-s" in OS.get_cmdline_args() and not "--script" in OS.get_cmdline_args()   # a scripted check must not touch the player's settings
 var pads := {}         # for the checks: device -> true to treat it as a gamepad
 var names := {}        # and device -> the name to give it
 

@@ -17,6 +17,10 @@ const Weather = preload("res://scripts/weather.gd")
 const Cockpit = preload("res://scripts/cockpit.gd")
 const Model = preload("res://scripts/b17_model.gd")
 const DriftMeter = preload("res://scripts/drift_meter.gd")
+const Beacons = preload("res://scripts/beacons.gd")
+const Flights = preload("res://scripts/flights.gd")
+const Radio = preload("res://scripts/radio.gd")
+const CompassBox = preload("res://scripts/compass_box.gd")
 
 const NUMBER := "(?<![\\w.])-?\\d+(?:\\.\\d+)?"
 const TOL := 1e-4
@@ -29,10 +33,13 @@ func _init() -> void:
 	airfield()
 	cumulus()
 	cloud_base()
+	cloud_deck()
 	sable_shade()
 	switches()
 	hatch_gun()
 	drift_tube()
+	beacons()
+	compass_box()
 	bulkheads()
 	counts()
 	globals()
@@ -225,6 +232,94 @@ func cloud_base() -> void:
 		[Weather.CEILING, Weather.SCUD] + base)
 	same("how thick the low cloud is, in ceiling_density()", nums(line(banks, "* smoothstep(base - ")),
 		nums(line("res://scripts/weather.gd", "* smoothstep(under - ")))
+
+
+## The solid layer of cloud: layer() in weather.gd says what it hides, and deck_clearance() draws it.
+func cloud_deck() -> void:
+	var said := body("res://scripts/weather.gd", "func layer(")
+	var banks := "res://shaders/banks.gdshaderinc"
+	var drawn := body(banks, "float deck_clearance(")
+	for part in [["the layer's lumps", "var lumps := ([^;]*?)\n\tvar", "float lumps = ([^;]*);"],
+			["how they change with height", "var h := ([^\n]*)", "float h = ([^;]*);"],
+			["the slope of the gap's wall", "var rim: float = ([^\n]*)", "float rim = ([^;]*);"]]:
+		var a := groups(part[1], said)
+		var b := groups(part[2], drawn)
+		if a.is_empty() or b.is_empty():
+			fail("can't read %s on both sides" % part[0])
+		else:
+			same(part[0], nums(b[0]), nums(a[0]))
+			# The same sum, and not only the same numbers in it.
+			compared += 1
+			if shape(a[0]) != shape(b[0]):
+				fail("%s: %s against %s" % [part[0], shape(b[0]), shape(a[0])])
+	same("how thick it is near its surface", nums(line(banks, "return smoothstep(-")).slice(0, 2),
+		nums(line("res://scripts/weather.gd", "return smoothstep(-32.0, 136.0, layer(")).slice(0, 2))
+	# The rays are followed only between these heights, so the lumps have to fit inside them.
+	var high := 0.0
+	for n in groups("([\\d.]+) \\* sin\\(\\d+\\.0 \\* \\w\\.\\w [+-] [\\d.]+ \\* (?:sin|\\w)", said):
+		high += n.to_float()
+	var ends := nums(line("res://shaders/clouds.gdshader", "cloud_deck.xy + vec2("))
+	compared += 1
+	if high < 100.0 or ends.size() < 2 or ends[1] < high or ends[0] > -32.0:
+		fail("clouds.gdshader follows a ray from %s to the layer, and its lumps are %s m high" % [ends.slice(0, 2), high])
+	# Far from its surface the lumps are left out, and the shade stops above it. Both have to be beyond the
+	# lumps and every fade.
+	var low := 0.0
+	var top := 0.0
+	for fade in groups("smoothstep\\((-?[\\d.]+, -?[\\d.]+), (?:raw|first|second|third|clearance\\()", text(banks) + text("res://shaders/clouds.gdshader")):
+		low = maxf(low, -nums(fade)[0])
+		top = maxf(top, nums(fade)[1])
+	var far := nums(line(banks, "if (core > "))
+	var above := nums(line(banks, "h > cloud_deck.y + "))
+	compared += 1
+	if low < 110.0 or top < 145.0 or far.size() < 2 or far[0] < high + top or -far[1] < high + low or above.is_empty() or above[-1] < high + low:
+		fail("lumps of %s m and fades of %s and %s reach past where deck_clearance() (%s) or bank_shade() (%s) stops looking" % [high, low, top, far, above])
+	# transmission() in weather.gd looks for cloud only between these heights.
+	for id in Flights.LIST:
+		var deck: Dictionary = Flights.LIST[id].get("deck", {})
+		compared += 1
+		if not deck.is_empty() and (deck.base - 32.0 < 500.0 or deck.top + high > Cumulus.HEIGHT):
+			fail("%s has cloud from %s to %s m, past the heights transmission() looks at" % [id, deck.base, deck.top + high])
+
+
+## A sum with its names taken out: the signs, the brackets and the functions.
+func shape(s: String) -> String:
+	s = RegEx.create_from_string("(?:at\\.distance_to|distance)\\([^()]*\\)").sub(s, "D", true)
+	s = RegEx.create_from_string("\\b(?!sin\\b)[A-Za-z_][\\w.]*").sub(s, "x", true)
+	return RegEx.create_from_string("[\\s\\\\\\d.]+").sub(s, "", true)
+
+
+## Mercer is on the radio operator's cards as well as on the navigator's chart.
+func beacons() -> void:
+	var cards := {"radio.gd's card": Radio.NETS}
+	for id in Flights.LIST:
+		if Flights.LIST[id].has("nets"):
+			cards[id + "'s card"] = Flights.LIST[id].nets
+	for card in cards:
+		var found := 0
+		for net in cards[card]:
+			if Beacons.LIST.has(net.name):
+				found += 1
+				var b: Dictionary = Beacons.LIST[net.name]
+				same("%s on %s: frequency and time" % [net.name, card], [net.kc, net.start, net.period], [b.kc, 0, Beacons.CYCLE])
+				compared += 1
+				if net.message != b.call or not net.get("dash", false):
+					fail("%s on %s calls %s, and on the chart %s" % [net.name, card, net.message, b.call])
+		compared += 1
+		if not found:
+			fail("no beacon on %s" % card)
+
+
+## The radio compass's control box, drawn over the navigator's chart and painted for the bulkhead. Both are
+## laid out in inches from its top left corner.
+func compass_box() -> void:
+	var painted := body("res://tools/blender/stores.py", "@face(\"compass_box\"")
+	for knob in CompassBox.KNOBS:
+		var at: Vector2 = CompassBox.KNOBS[knob]
+		compared += 1
+		if not "%.2f * q, %.2f * q" % [at.x, at.y] in painted:
+			fail("stores.py paints nothing at %s inches, where compass_box.gd has the %s knob" % [at, knob])
+	same("where OFF, COMP, ANT and LOOP are", groups("\\(\"(?:OFF|COMP|ANT|LOOP)\", (-?\\d+)\\)", painted).map(func(a): return a.to_float()), CompassBox.POSITIONS)
 
 
 ## field_shade.gdshaderinc lights Sable's buildings as ocean.gdshader lights the ground.

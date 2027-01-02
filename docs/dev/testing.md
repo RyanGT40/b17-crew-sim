@@ -87,6 +87,26 @@ picture, and reads 6째 and 2째 where the drift is 6.2째 and 2.1째. He finds 249�
 Worth finding out: what wind do you find, and how far from Sable does the last leg end? Is there time
 for all of it alone, walking back to the cockpit for each turn?
 
+## The radio compass by hand
+
+Nobody has flown [radio bearings](../navigator.md#find-yourself-by-radio) by hand yet. In `bearing_check.gd` a
+scripted navigator works the set with its keys, listens to the sound the game makes, and clicks on the chart:
+
+| | Miles out |
+|---|---:|
+| The crew's estimate, by 08:00:51 | 4.1 |
+| His first fix, on COMP | 0.09 |
+| His second, by ear on the loop | 0.50 |
+| Nearest he passes to Sable | 0.57 |
+| The same flight on dead reckoning alone | 5.2 |
+
+The check seeds its static, so each run gives the same figures. Eight seeds changed none of those. Half his
+bearings by ear in the storm were within 2.9째 to 4.1째, and the worst was 17째 to 18째 out. He picks the tone out by
+matching its pitch, which beats any ear.
+
+Worth finding out: can you hear the null, over cloud and in the storm, or do you go by the meter? How long do
+three bearings take? Can you find the gap over Sable alone, with a walk to the cockpit for each turn?
+
 ## The crew by hand
 
 The [figures](../crew.md) have been seen only in pictures and on scripted walks. To watch one live, start

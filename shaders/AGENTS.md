@@ -9,9 +9,9 @@ one side changes alone. The scripts' notes are in [scripts/AGENTS.md](../scripts
 - **Materials are swapped by name.** `finish.gd` replaces the imported materials with the shaders
   in `shaders/`. The tables in `cabin.gdshaderinc` (hull cross-sections, windows, compartments)
   are measured from this hull, so another one needs new ones.
-- **Global shader uniforms are declared in `project.godot`** (`cloud_origin`, `solar`, `wing_beam`,
-  `cabin_light`, `sea_wind` and the storm's). A new one has to go there too.
-  `pairs_check.gd` fails on one that isn't declared there, or is declared with another type.
+- **Global shader uniforms are declared in `project.godot`** (`cloud_origin`, `cloud_deck`,
+  `cloud_gap`, `solar`, `wing_beam`, `cabin_light`, `sea_wind` and the storm's). A new one has to go
+  there too. `pairs_check.gd` fails on one that isn't declared there, or is declared with another type.
 - **Graphics settings may change sampling only.** Whatever decides what someone can see goes through
   `in_sight()` in `main.gd`, which reads the weather on the CPU. `cloud_view_check.gd` hides a target
   behind a bank on all four settings, and `coop_check.gd` checks that a late guest has the host's
@@ -38,6 +38,10 @@ one side changes alone. The scripts' notes are in [scripts/AGENTS.md](../scripts
   behind it. Change one and the other has to follow, or the crew sees cloud where the game says the
   air is clear. `cloud_origin` is the eye's place in the moving air, already wrapped to the tile.
   `pairs_check.gd` compares the bytes, the fade, the tile's size and how `tools/clouds.py` packs it.
+- **A flight has the banks or a solid layer, not both.** The layer (`deck` in `flights.gd`) is a sum rather
+  than a texture: `layer()` in `weather.gd` for what it hides, and `deck_clearance()` in `banks.gdshaderinc`
+  to draw it. `pairs_check.gd` compares the two, and checks that the heights where each stops looking are
+  beyond the lumps. The finer lumps change with height. Without that, the wall of the gap hangs like a curtain.
 - **The front is described in `weather.gd` and `storm.gdshaderinc`.** Its cloud base is repeated in
   `storm_sky.gdshader` (`CEILING` and `SCUD`) and in `ceiling_density()` in `banks.gdshaderinc`.
   `pairs_check.gd` compares the cloud base in all three.

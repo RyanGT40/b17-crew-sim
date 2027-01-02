@@ -51,6 +51,8 @@ func fill() -> void:
 	var phones := PackedFloat32Array()
 	if g.started and not g.dead and g.radio.power and (g.mode == "radio" or g.mode == "gun" and g.cur == g.HATCH):
 		phones = g.radio.audio(g.air_tick(), frames)
+	elif g.seat() == "compass" and g.finder.way != g.finder.OFF:
+		phones = g.finder.sound(g.air_tick(), frames)
 	for i in frames:
 		var s = 0.0
 		for k in 4:

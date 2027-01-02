@@ -7,6 +7,7 @@ extends RefCounted
 ## from 0 in the fine air ahead to 1 in the storm, and the rest follows from that. The figures
 ## are tuned for the game: bad, but with room under the cloud for an approach.
 const Cumulus = preload("res://scripts/cumulus.gd")
+const Field = preload("res://scripts/field.gd")
 const FINE := 45000.0      # how far you can see ahead of it, metres
 const MURK := 2700.0       # and in the storm
 const CLOUD := 90.0        # and inside a cloud
@@ -18,6 +19,7 @@ var front := {}            # from the flight's entry in flights.gd. Empty in ste
 var calm := Vector2.ZERO
 var _way := Vector2.ZERO
 var banks := false
+var deck := {}             # a solid layer of cloud, from flights.gd. A flight has this or the banks, not both
 var drift := Vector2.ZERO
 var _sun := Vector3.UP
 
@@ -28,6 +30,7 @@ func set_up(flight: Dictionary) -> void:
 	var up: Vector2 = flight.get("sun", Vector2(48, 215))
 	_sun = Basis.from_euler(Vector3(-deg_to_rad(up.x), PI - deg_to_rad(up.y), 0)).z
 	banks = flight.has("clouds") or not front.is_empty()
+	deck = flight.get("deck", {})
 	drift = flight.get("clouds", front.get("ahead", Vector2.ZERO))
 	if banks:
 		Cumulus.prepare()
@@ -107,7 +110,7 @@ func sunward(t: float) -> Vector3:
 ## Soft shadow on the airframe. Sample up the same column as bank_shade() over the sea,
 ## starting above the aircraft. A little diffuse light still gets through the banks.
 func sun_beam(p: Vector3, toward: Vector3, t: float) -> float:
-	if not banks or p.y >= Cumulus.HEIGHT:
+	if not cloudy() or p.y >= Cumulus.HEIGHT:
 		return 1.0
 	var thickness := 0.0
 	for i in 20:
@@ -118,11 +121,28 @@ func sun_beam(p: Vector3, toward: Vector3, t: float) -> float:
 	return 0.04 + 0.96 * exp(-0.56 * thickness)
 
 
+func cloudy() -> bool:
+	return banks or not deck.is_empty()
+
+
 func cloud_at(at: Vector2, t: float) -> Vector2:
 	return (at - drift * t).posmod(Cumulus.TILE)
 
 
+## Metres inside the solid layer, negative outside it. Its top is uneven, and over Sable there is a gap
+## in it, wider at the top. deck_clearance() in banks.gdshaderinc draws it from the same sum.
+func layer(at: Vector2, height: float, t: float) -> float:
+	var p := cloud_at(at, t) * TAU / Cumulus.TILE
+	var h := 0.01 * height
+	var lumps := 45.0 * sin(11.0 * p.x + 1.7 * sin(7.0 * p.y)) + 40.0 * sin(13.0 * p.y + 1.9 * sin(5.0 * p.x)) \
+		+ 25.0 * sin(31.0 * p.x + 17.0 * p.y + 2.0 * sin(19.0 * p.y) + h) + 20.0 * sin(37.0 * p.y - 23.0 * p.x + 2.0 * sin(29.0 * p.x) - h)
+	var rim: float = 0.5 * (at.distance_to(Field.CENTRE) - deck.gap) - 0.25 * (height - deck.base)
+	return minf(minf(height - deck.base, deck.top + lumps - height), rim + lumps)
+
+
 func inside(at: Vector2, height: float, t: float) -> float:
+	if not deck.is_empty():
+		return smoothstep(-32.0, 136.0, layer(at, height, t))
 	var front_cover := overcast(at, height, t)
 	if not banks or height < 500.0 or height > Cumulus.HEIGHT or front_cover >= 1.0:
 		return front_cover
@@ -134,7 +154,7 @@ func inside(at: Vector2, height: float, t: float) -> float:
 ## Fraction of contrast left after crossing cloud. Both ends can be in clear air.
 ## A common midpoint rule keeps the two directions symmetric, even on a client without a GPU.
 func transmission(a: Vector3, b: Vector3, t: float) -> float:
-	if not banks or maxf(a.y, b.y) < 150.0:
+	if not cloudy() or maxf(a.y, b.y) < 150.0:
 		return 1.0
 	if front.is_empty() and (maxf(a.y, b.y) < 500.0 or minf(a.y, b.y) > Cumulus.HEIGHT):
 		return 1.0
@@ -217,9 +237,24 @@ func thunder(at: Vector2, t: float) -> float:
 ## How much of a weak signal the static hides, 0 to 1. Each flash is a crash in the headphones,
 ## and rain driving past the aerials adds a steady hiss.
 func interference(at: Vector2, t: float) -> float:
-	var out := 0.16 * depth(at, t)
+	return clampf(0.16 * depth(at, t) + crashes(at, t), 0.0, 1.0)
+
+
+func crashes(at: Vector2, t: float) -> float:
+	return strikes(at, t).reduce(func(sum, s): return sum + s[1], 0.0)
+
+
+## The flashes still sounding in a receiver here, as [where, how loud].
+func strikes(at: Vector2, t: float) -> Array:
+	var out := []
 	var n := floori(t / SLOT)
 	for f in [flash(n), flash(n - 1)]:
 		if not f.is_empty() and t >= f[0]:
-			out += f[2] * exp(-(t - f[0]) * 3.5) * clampf(1.25 - at.distance_to(f[1]) / 11000.0, 0.1, 1.0)
-	return clampf(out, 0.0, 1.0)
+			out.append([f[1], f[2] * exp(-(t - f[0]) * 3.5) * clampf(1.25 - at.distance_to(f[1]) / 11000.0, 0.1, 1.0)])
+	return out
+
+
+## How much charge the aircraft picks up from the front's rain and cloud, 0 to 1. It crackles away off
+## the wing tips and the aerials, and a plain aerial hears little else.
+func charge(at: Vector2, height: float, t: float) -> float:
+	return clampf(rain(at, t) + 0.6 * overcast(at, height, t), 0.0, 1.0)

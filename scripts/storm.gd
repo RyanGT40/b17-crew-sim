@@ -107,10 +107,11 @@ func set_quality(level: int) -> void:
 ## At the start of every flight, and back on the title screen.
 func begin(flight: Dictionary) -> void:
 	visible = flight.has("front")
-	_layer.visible = g.weather.banks
+	_layer.visible = g.weather.cloudy()
 	_last = 0.0
 	_struck = -1
 	_bolt.hide()
+	_share("cloud_deck", Vector4.ZERO)
 	_share("storm_edge", Vector4(0, 1, -1e9, 1))
 	_share("storm_eye", Vector4.ZERO)
 	_share("storm_light", Vector4.ZERO)
@@ -150,6 +151,9 @@ func draw(dt: float, cam: Camera3D, outside: bool) -> void:
 	_share("storm_light", Vector4(grey.r, grey.g, grey.b, glow))
 	_share("storm_rain", rain)
 	_share("cloud_origin", Vector4(air.x, p.y, air.y, float(w.banks)))
+	if not w.deck.is_empty():
+		_share("cloud_deck", Vector4(w.deck.base, w.deck.top, w.deck.gap, 1))
+		_share("cloud_gap", w.Field.CENTRE - eye)
 	_share("solar", Vector4(toward.x, toward.y, toward.z, strength))
 
 	# Shade the aircraft at its position, not at the chase camera. The sea and ground

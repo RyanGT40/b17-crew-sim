@@ -41,7 +41,7 @@ const EVERYWHERE := [
 ]
 const NAMES := {"title": "Title screen", "lost": "Aircraft lost", "ground": "Pilot, on the ground", "air": "Pilot, in flight",
 	"walk": "On foot", "gun": "Gunner", "nose": "Bombardier's guns", "sight": "Norden sight", "chart": "Navigator's table",
-	"window": "Navigator's window", "drift": "Drift meter", "radio": "Radio desk", "cabin": "Radio room"}
+	"window": "Navigator's window", "drift": "Drift meter", "compass": "Radio compass", "radio": "Radio desk", "cabin": "Radio room"}
 const SEATS := {
 	"title": POINTER + [
 		["flight_up", "up", KEY_NONE, "", "Flight above"],
@@ -116,6 +116,25 @@ const SEATS := {
 		["computer", "", KEY_W, "W", "Flight computer, for the wind"],
 		["variation_west", "", KEY_BRACKETLEFT, "[", "Compass variation 1° west"],
 		["variation_east", "", KEY_BRACKETRIGHT, "]", "Compass variation 1° east"],
+		["radio_compass", "", KEY_L, "L", "Radio compass"],
+		["bearing", "", KEY_B, "B", "Lay a bearing on the chart"],
+	],
+	"compass": POINTER + [
+		["loop_turn", "right_stick", KEY_NONE, "← →", "Turn the loop"],
+		["loop_fast", "", KEY_NONE, "Shift", "Turn it faster"],
+		["function", "x", KEY_F, "F", "Function switch"],
+		["kc_down", "left", KEY_COMMA, ",", "Tune down 1 kc", "repeat"],
+		["kc_up", "right", KEY_PERIOD, ".", "Tune up 1 kc", "repeat"],
+		["kc_down_ten", "down", KEY_DOWN, "↓", "Tune down 10 kc", "repeat"],
+		["kc_up_ten", "up", KEY_UP, "↑", "Tune up 10 kc", "repeat"],
+		["take_bearing", "rb", KEY_SPACE, "Space", "Log the bearing"],
+		["radio_compass", "y", KEY_L, "L", "Back to the chart"],
+		["window", "", KEY_V, "V", "Look out of the window"],
+		["quieter", "lt", KEY_MINUS, "-", "Volume down"],
+		["louder", "rt", KEY_EQUAL, "=", "Volume up"],
+		["band", "ls", KEY_B, "B", "Next band"],
+		["leave", "b", KEY_X, "X", "Leave the table"],
+		["answer_radio", "view", KEY_J, "J", "Answer the radio room"],
 	],
 	"drift": [
 		["turn_grid", "right_stick", KEY_NONE, "Mouse", "Turn the grid"],

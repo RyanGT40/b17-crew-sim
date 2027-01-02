@@ -4,13 +4,17 @@ extends Control
 const Chart = preload("res://scripts/nav_chart.gd")
 const Nav = preload("res://scripts/navigation.gd")
 const Computer = preload("res://scripts/flight_computer.gd")
+const Box = preload("res://scripts/compass_box.gd")
+const Beacons = preload("res://scripts/beacons.gd")
 const Wood = preload("res://models/textures/ply.jpg")
 const Seats = preload("res://scripts/seats.gd")
 const BOARD := Vector2(1280, 720)
 const MAP := Rect2(30, 60, 772, 528)
 const LOG := Rect2(846, 244, 400, 162)
-const TOOLS := {KEY_P: "Pencil", KEY_D: "Dividers", KEY_F: "Fix", KEY_R: "D.R.", KEY_E: "Eraser"}
-const ASIDE := {KEY_G: "Drift", KEY_W: "Wind"}   # tabs for the drift meter and the flight computer
+const TOOLS := {KEY_P: "Pencil", KEY_D: "Dividers", KEY_F: "Fix", KEY_R: "D.R.", KEY_B: "Bearing", KEY_E: "Eraser"}
+const ASIDE := {KEY_G: "Drift", KEY_W: "Wind", KEY_L: "Radio"}   # tabs for the drift meter, the flight computer and the radio compass
+const TABS := [86, 102, 63, 71, 95, 87, 79, 71, 79]              # how wide each of them is
+const TIMED := [KEY_F, KEY_R, KEY_B]                             # tools whose marks have a time of their own
 const KEYS := {
 	KEY_BRACKETLEFT: Rect2(975, 114, 24, 24), KEY_BRACKETRIGHT: Rect2(1093, 114, 24, 24),
 	KEY_PAGEUP: Rect2(1160, 185, 40, 30), KEY_PAGEDOWN: Rect2(1205, 185, 40, 30),
@@ -27,7 +31,9 @@ const AUTO := Nav.AUTO
 var g
 var nav
 var chart := Chart.new()
+var _CAP := RegEx.create_from_string(" *\\{(\\w+)\\} *")
 var computer := Computer.new()
+var box := Box.new()
 var serif := SystemFont.new()
 var hand := SystemFont.new()
 var tool := KEY_P
@@ -59,6 +65,10 @@ func _ready() -> void:
 	computer.position = MAP.position
 	computer.size = MAP.size
 	add_child(computer)
+	box.g = g
+	box.position = MAP.position
+	box.size = MAP.size
+	add_child(box)
 	get_viewport().size_changed.connect(_fit)
 	g.lesson.visibility_changed.connect(_fit)
 	_fit()
@@ -133,14 +143,18 @@ func _changed(op: String) -> void:
 		tool = KEY_P
 		base = AUTO
 		page = 0
-		chart.mph = 235
+		chart.mph = roundi(g.flight().get("power", Vector2(0, 235)).y)
 		chart.metres = Chart.METRES
 		chart.pan_to(Chart.INITIAL)
 		computer.hide()
+		box.hide()
 	computer.queue_redraw()
 	if op == "wind":
 		chart.queue_redraw()
-	if op in ["leg", "fix", "dr", "drift", "reset", "erase"]:
+	if op in ["lay", "bring"]:
+		chart.queue_redraw()
+		_print_sheet()
+	if op in ["leg", "fix", "dr", "drift", "bearing", "reset", "erase"]:
 		if op != "erase":
 			page = 0
 		if op in ["leg", "reset"] or nav.find_row(chart.selected).is_empty():
@@ -158,6 +172,8 @@ func refresh() -> void:
 	visible = g.started and not g.dead and g.mode == "nav" and not g.nav_window and not g.nav_drift
 	if visible:
 		queue_redraw()
+		if box.visible:
+			box.queue_redraw()
 
 
 func cancel() -> void:
@@ -166,6 +182,10 @@ func cancel() -> void:
 	down = Vector2.INF
 	pan = Vector2.INF
 	locked = false
+	chart.swing = false
+	chart.ghost = {}
+	chart.picked = 0
+	box.let_go()
 	chart.queue_redraw()
 
 
@@ -204,13 +224,38 @@ func _select(index: int) -> void:
 		if row.kind == "leg":
 			fresh.clear()
 			chart.selected = row.id
-		if row.kind != "drift" and not Rect2(Vector2.ZERO, chart.size).has_point(chart.point(row.b)):
+		elif row.kind == "bearing":   # take it up again, to lay it from somewhere
+			box.hide()
+			_work(KEY_B)
+			chart.picked = row.id
+		if row.b.is_finite() and not Rect2(Vector2.ZERO, chart.size).has_point(chart.point(row.b)):
 			chart.pan_to(row.b)
 		chart.queue_redraw()
 		computer.queue_redraw()
 
 
+## The bearing that goes down at the next click on a station: the one picked in the log, or the oldest
+## that hasn't been laid.
+func pending() -> Dictionary:
+	if chart.picked:
+		return nav.find_row(chart.picked)
+	for row in nav.rows:
+		if row.kind == "bearing" and not row.a.is_finite():
+			return row
+	return {}
+
+
+## The radio compass has keys of its own while it's in front.
 func key(k: Key) -> void:
+	if box.visible:
+		box.key(k)
+	else:
+		_work(k)
+
+
+func _work(k: Key) -> void:
+	if g.lesson.visible and k in [KEY_B, KEY_W, KEY_BRACKETLEFT, KEY_BRACKETRIGHT]:
+		return   # the tutorial is about still air and a clear sky, and doesn't know these
 	if k in TOOLS:
 		cancel()
 		tool = k
@@ -238,7 +283,7 @@ func key(k: Key) -> void:
 		g.net.request_nav("hack")
 		base = Nav.WATCH
 	elif k == KEY_T:
-		if tool in [KEY_F, KEY_R]:
+		if tool in TIMED:
 			base = AUTO if base == Nav.WATCH else Nav.WATCH
 		else:
 			var sources := [AUTO, 0, Nav.WATCH, Nav.NOW]
@@ -246,8 +291,6 @@ func key(k: Key) -> void:
 	elif k == KEY_MINUS or k == KEY_EQUAL:
 		chart.mph = clampi(chart.mph + (5 if k == KEY_EQUAL else -5), 50, 450)
 		chart.queue_redraw()
-	elif k in [KEY_W, KEY_BRACKETLEFT, KEY_BRACKETRIGHT] and g.lesson.visible:
-		return   # the tutorial is about still air, and doesn't know these
 	elif k == KEY_W:
 		cancel()
 		computer.visible = not computer.visible
@@ -257,13 +300,16 @@ func key(k: Key) -> void:
 
 
 func _tab(i: int) -> Rect2:
-	return Rect2(30 + i * 111, 623, 106, 40)
+	return Rect2(30 + TABS.slice(0, i).reduce(func(sum, w): return sum + w + 5, 0), 623, TABS[i], 40)
 
 
 func mouse(event: InputEventMouse) -> void:
 	cursor = get_global_transform_with_canvas().affine_inverse() * event.position
 	var p := cursor - MAP.position
 	var inside := MAP.has_point(cursor)
+	if box.visible and (inside or event is InputEventMouseButton and not event.pressed):
+		box.mouse(event, p)
+		return
 	if inside and computer.visible:
 		computer.mouse(event, p)
 		return
@@ -272,8 +318,10 @@ func mouse(event: InputEventMouse) -> void:
 			chart.pan_to(chart.centre + (pan - p) * chart.metres)
 			pan = p
 		elif chart.pin.is_finite() and not locked and inside:
-			chart.tip = chart.snap(p)
+			chart.tip = chart.ground(p) if chart.swing else chart.snap(p)
 			chart.queue_redraw()
+		elif tool == KEY_B:
+			_hold_over(p if inside else Vector2.INF)
 		return
 	if event.button_index == MOUSE_BUTTON_RIGHT:
 		if event.pressed and inside:
@@ -284,7 +332,9 @@ func mouse(event: InputEventMouse) -> void:
 		return
 	if not event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT and down.is_finite():
-			if inside and down.distance_to(p) > 6.0:
+			if chart.swing and down.distance_to(p) <= 6.0:
+				_lay()
+			elif inside and down.distance_to(p) > 6.0:
 				_finish(p)
 			down = Vector2.INF
 		return
@@ -300,14 +350,15 @@ func mouse(event: InputEventMouse) -> void:
 		else:
 			for i in TOOLS.size():
 				if _tab(i).has_point(cursor):
-					key(TOOLS.keys()[i])
+					box.hide()
+					_work(TOOLS.keys()[i])
 			for i in ASIDE.size():
 				if _tab(TOOLS.size() + i).has_point(cursor):
-					g._key(ASIDE.keys()[i])   # the drift meter isn't on the table
+					g._key(ASIDE.keys()[i])   # they aren't on the table
 					return
 			for k in KEYS:
 				if KEYS[k].has_point(cursor):
-					key(k)
+					_work(k)
 
 
 func _press(p: Vector2) -> void:
@@ -315,6 +366,8 @@ func _press(p: Vector2) -> void:
 		var id := chart.nearest(p)
 		if id:
 			g.net.request_nav("erase", Vector2.ZERO, Vector2.ZERO, id)
+	elif tool == KEY_B:
+		_press_bearing(p)
 	elif nav.rows.size() >= Nav.MAX_ROWS:
 		return
 	elif tool == KEY_F or tool == KEY_R:
@@ -334,7 +387,52 @@ func _press(p: Vector2) -> void:
 		_finish(p)
 
 
+## On a station the pencil comes down, to lay the bearing in hand or to be drawn out into one that
+## somebody else has given. On a line, it moves the line up to the last bearing, or puts it back.
+func _press_bearing(p: Vector2) -> void:
+	if chart.swing:
+		_finish(p)
+		return
+	var at: Vector2 = chart.station_at(p)
+	if at.is_finite():
+		chart.pin = at
+		chart.tip = at
+		chart.swing = true
+		chart.dividers = false
+		down = p
+		chart.queue_redraw()
+		return
+	var id: int = chart.nearest_line(p)
+	chart.picked = 0
+	if id:
+		g.net.request_nav("bring", Vector2.ZERO, Vector2.ZERO, id)
+
+
+func _lay() -> void:
+	var row := pending()
+	if not row.is_empty():   # otherwise the pencil stays on the station, to draw one by hand
+		g.net.request_nav("lay", chart.pin, Vector2.ZERO, row.id)
+		cancel()
+
+
+## Show how the bearing in hand would lie from the station under the pointer.
+func _hold_over(p: Vector2) -> void:
+	var at: Vector2 = chart.station_at(p) if p.is_finite() else Vector2.INF
+	var row := pending()
+	var now := {} if row.is_empty() or not at.is_finite() else {"at": at, "toward": row.toward, "both": row.both}
+	if now != chart.ghost:
+		chart.ghost = now
+		chart.queue_redraw()
+
+
 func _finish(p: Vector2) -> void:
+	if chart.swing:
+		if chart.point(chart.pin).distance_to(p) > 6.0:
+			g.net.request_nav("given", chart.pin, Vector2.ZERO, Nav.bearing(chart.pin - chart.ground(p)), base)
+			if base == Nav.WATCH:
+				base = AUTO
+		cancel()
+		return
 	chart.tip = chart.snap(p)
 	if not measured():
 		cancel()
@@ -349,9 +447,19 @@ func _finish(p: Vector2) -> void:
 
 func _text(x: float, y: float, s: String, px := 15, col := INK, font: Font = chart.type, width := -1.0) -> void:
 	if s.contains("{"):
+		s = _in_front(s) if box.visible else s
 		g.glyphs.draw(self, font, Vector2(x + maxf(width, 0.0) / 2, y), s, px, col, width > 0)
 		return
 	draw_string(font, Vector2(x, y), s, HORIZONTAL_ALIGNMENT_CENTER if width > 0 else HORIZONTAL_ALIGNMENT_LEFT, width, px, col)
+
+
+## The radio compass has keys of its own while it's in front, so the table's are left off what lies
+## behind it. Everything there can still be clicked.
+func _in_front(s: String) -> String:
+	for m in _CAP.search_all(s):
+		if not Seats.has("compass", m.get_string(1)):
+			s = s.replace(m.get_string(), " ")
+	return s.strip_edges()
 
 
 func _button(r: Rect2, text: String, lit := false, enabled := true, px := 16) -> void:
@@ -383,7 +491,10 @@ func _draw() -> void:
 	var head := "TRUE NORTH · " + ("WIND " + Nav.wind_text(nav.wind) if nav.wind.y else "NO WIND NOTED")
 	_text(802 - chart.type.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 43, head, 14, RED)
 	_scale_bar()
-	if measured():
+	if measured() and chart.swing:
+		var out := Nav.bearing(chart.tip - chart.pin)
+		_text(358, 610, "%03d° from %s, or %03d° to it" % [out, Beacons.name_at(chart.pin).capitalize(), (out + 180) % 360], 17, RED)
+	elif measured():
 		var d: Vector2 = chart.tip - chart.pin
 		var plan: Vector2i = Nav.allow(Nav.bearing(d), chart.mph, nav.wind)
 		var seconds := Nav.duration(d, maxi(20, plan.y))
@@ -395,10 +506,10 @@ func _draw() -> void:
 		_text(370, 610, "One tick: 30 sec at the ground speed" if nav.wind.y else "One tick: 30 sec at the planned speed", 15)
 	for i in TOOLS.size():
 		var k: int = TOOLS.keys()[i]
-		_button(_tab(i), "%s %s" % [Seats.tag("chart", k), TOOLS[k]], tool == k, true, 13)
+		_button(_tab(i), "%s %s" % [Seats.tag("chart", k), TOOLS[k]], tool == k and not box.visible, k != KEY_B or not g.lesson.visible, 13)
 	for i in ASIDE.size():
 		var k: int = ASIDE.keys()[i]
-		_button(_tab(TOOLS.size() + i), "%s %s" % [Seats.tag("chart", k), ASIDE[k]], k == KEY_W and computer.visible, not g.lesson.visible, 13)
+		_button(_tab(TOOLS.size() + i), "%s %s" % [Seats.tag("chart", k), ASIDE[k]], k == KEY_W and computer.visible or k == KEY_L and box.visible, not g.lesson.visible, 13)
 	_instruments(now)
 	_log(now)
 	if g.lesson.visible:
@@ -408,23 +519,46 @@ func _draw() -> void:
 	if not note.is_empty():
 		_text(18, 707, note, 17, IVORY)
 		return
-	_text(18, 707, g.msg_text if g.msg_t > 0 else _hint(), 15, IVORY)
+	var keys := _keys()
+	var hint: String = g.msg_text if g.msg_t > 0 else _hint()
+	_text(18, 707, hint, fit(hint, keys), IVORY)
+	_text(1262 - g.glyphs.width(chart.type, keys, 15), 707, keys, 15, IVORY)
+
+
+## The largest lettering, up to the usual 15, in which a hint stays clear of the keys beside it.
+func fit(hint: String, keys: String) -> int:
+	var room: float = 1224.0 - g.glyphs.width(chart.type, keys, 15)
+	var px := 15
+	while px > 10 and g.glyphs.width(chart.type, hint, px) > room:
+		px -= 1
+	return px
+
+
+func _keys() -> String:
 	var keys := "{zoom_in} zoom · {cancel} pan or cancel · {home} · {window} window · {leave} leave"
 	if g.sticks.on_pad:
 		keys = "{click} draw · {cancel} cancel · {pan} move · {zoom_out}{zoom_in} zoom · {window} window · {leave} leave"
 	if computer.visible:
 		keys = "{click} note the wind · {cancel} rub it out · {leave} leave"
-	_text(1262 - g.glyphs.width(chart.type, keys, 15), 707, keys, 15, IVORY)
+	if box.visible:
+		keys = "{function} switch · {kc_down}{kc_up} tune · {loop_turn} loop · {radio_compass} chart · {leave} leave"
+	return keys
 
 
 func _hint() -> String:
+	if box.visible:
+		return box.hint()
 	if computer.visible:
 		return computer.hint()
 	if tool == KEY_E:
 		return "Rub out a mark on the chart or strike its line from the log."
+	if tool == KEY_B:
+		return _bearing_hint()
 	if nav.rows.size() >= Nav.MAX_ROWS:
 		return "Log full. Use the eraser to free a line."
-	if tool in [KEY_F, KEY_R] and base == Nav.WATCH:
+	if tool == KEY_F and chart.lines().any(func(r): return not chart.spent(r)):
+		return "Circle where your bearings cross, for %s. Time source  {base}" % Nav.clock(nav.hack if base == Nav.WATCH else g.nav_time())
+	if tool in TIMED and base == Nav.WATCH:
 		return "Mark your position at %s. Time source  {base}" % Nav.clock(nav.hack)
 	if tool == KEY_F:
 		return "Circle your observed position. Use the coast you can see."
@@ -435,6 +569,21 @@ func _hint() -> String:
 	if chart.pin.is_finite():
 		return "Place the other point. Read track, miles and time below the chart."
 	return "Set the first point, then the second. Start at D.P. or a prior mark."
+
+
+func _bearing_hint() -> String:
+	if chart.swing:
+		return "Pull the line round to the bearing you were given, then let go."
+	var row := pending()
+	if row.is_empty() and nav.rows.size() >= Nav.MAX_ROWS:
+		return "Log full. Use the eraser to free a line."
+	if not row.is_empty():
+		return "Click the beacon you took the %s bearing on, %d kc." % [Nav.clock(row.at), row.kc] if row.kc else "Click the station your %s bearing was from." % Nav.clock(row.at)
+	if chart.lines().is_empty():
+		return "Take a bearing at the radio compass first  {radio_compass}"
+	if chart.lines().any(func(r): return r.to < nav.latest()):
+		return "Click an older line to bring it up to %s, your last bearing." % Nav.clock(nav.latest())
+	return "You're somewhere on each line. Drag from a station to add one."
 
 
 func _scale_bar() -> void:
@@ -500,6 +649,32 @@ func _needle(c: Vector2, turns: float, length: float, w: float, col := IVORY) ->
 	draw_line(c - d * 6, c + d * length, col, w, true)
 
 
+## One line of the log. A leg's speed is over the ground. An observation has the compass and airspeed
+## dial as they read. A bearing has the station's direction where a leg has its track, then what the
+## tuning dial said, and where the line was laid from.
+func _entry(line: int, r: Dictionary, columns: Array) -> void:
+	var y := 244 + 27 * line
+	var leg: bool = r.kind == "leg"
+	var chosen: bool = r.id in [chart.selected, chart.picked]
+	if chosen:
+		draw_rect(Rect2(846, y, 400, 27), Color(0.50, 0.23, 0.10, 0.11))
+	var what: String = r.kind.to_upper()
+	var track := "%03d" % r.course if leg else "-"
+	var far: String = "%.2f" % (r.a.distance_to(r.b) / Nav.MILE) if leg else "-"
+	var last := Nav.clock(r.eta) if leg else "-"
+	if r.kind == "drift":
+		what = "DFT"
+		far = "0°" if r.drift == 0 else "%d°%s" % [absi(r.drift), "R" if r.drift > 0 else "L"]
+	elif r.kind == "bearing":
+		what = "D/F" if r.kc == 0 else "LOOP" if r.both else "COMP"
+		track = "%03d" % r.toward
+		far = str(r.kc) if r.kc else "-"
+		last = Beacons.name_at(r.a) if r.a.is_finite() else "-"
+	var cells := [what, Nav.clock(r.at), track, "%03d" % r.steer, str(r.gs), far, last]
+	for j in 7:
+		_text(columns[j], y + 19, cells[j], 14 if cells[j].length() < 9 or j == 1 else 12, RED if chosen else LEAD, hand, columns[j + 1] - columns[j])
+
+
 func _log(t: int) -> void:
 	_text(848, 209, "NAVIGATOR'S LOG", 20, INK, serif)
 	_text(1090, 206, "%d / %d" % [page + 1, _pages()], 14)
@@ -517,11 +692,15 @@ func _log(t: int) -> void:
 		_text(858, 329, "Check your position at the time of the call.", 16, LEAD, hand)
 		_text(858, 356, "Plot the new leg from there.", 16, LEAD, hand)
 		_text(858, 389, "Give the pilot a heading and a turn time.", 16, LEAD, hand)
-	elif nav.rows.is_empty() and g.flight().has("log"):
+	elif nav.rows.all(func(r): return r.id < 0) and g.flight().has("log"):
+		# What was pencilled in beforehand comes first.
+		for i in nav.rows.size():
+			_entry(i, nav.rows[i], columns)
 		var notes: Array = g.flight().log
-		_text(858, 274, notes[0], 18, RED, serif)
+		var top: int = 274 + 27 * nav.rows.size()
+		_text(858, top, notes[0], 18, RED, serif)
 		for i in range(1, notes.size()):
-			_text(858, 273 + 29 * i, notes[i], 16, LEAD, hand)
+			_text(858, top - 1 + (29 if nav.rows.is_empty() else 24) * i, notes[i], 16, LEAD, hand)
 	elif nav.rows.is_empty():
 		_text(858, 274, "Exercise 1     /     Outward leg", 18, RED, serif)
 		_text(858, 302, "Plot from D.P. to Gate Island.", 17, LEAD, hand)
@@ -532,24 +711,11 @@ func _log(t: int) -> void:
 		for x in columns:
 			draw_line(Vector2(x, 220), Vector2(x, 406), Chart.GRID)
 		for i in _count():
-			var r = nav.rows[_first() + i]
-			var y := 244 + 27 * i
-			var leg: bool = r.kind == "leg"
-			var chosen: bool = r.id == chart.selected
-			if chosen:
-				draw_rect(Rect2(846, y, 400, 27), Color(0.50, 0.23, 0.10, 0.11))
-			# A leg's speed is over the ground. An observation has the compass and airspeed dial as they read.
-			var far: String = "%.2f" % (r.a.distance_to(r.b) / Nav.MILE) if leg else "-"
-			if r.kind == "drift":
-				far = "0°" if r.drift == 0 else "%d°%s" % [absi(r.drift), "R" if r.drift > 0 else "L"]
-			var cells := [r.kind.to_upper() if r.kind != "drift" else "DFT", Nav.clock(r.at), "%03d" % r.course if leg else "-", "%03d" % r.steer, str(r.gs),
-				far, Nav.clock(r.eta) if leg else "-"]
-			for j in 7:
-				_text(columns[j], y + 19, cells[j], 14, RED if chosen else LEAD, hand, columns[j + 1] - columns[j])
-	_text(846, 427, "OBS TIME   {base}" if tool in [KEY_F, KEY_R] else "LEG START   {base}", 14)
+			_entry(i, nav.rows[_first() + i], columns)
+	_text(846, 427, "OBS TIME   {base}" if tool in TIMED else "LEG START   {base}", 14)
 	_text(1052, 427, "PLANNED SPEED  {slower}{faster}", 14)
 	var source: String = {AUTO: "Join points", 0: "Departure", Nav.NOW: "Now", Nav.WATCH: "Watch mark"}[base]
-	if tool in [KEY_F, KEY_R] and base != Nav.WATCH:
+	if tool in TIMED and base != Nav.WATCH:
 		source = "Now"
 	_button(KEYS[KEY_T], source)
 	_button(KEYS[KEY_MINUS], "-")

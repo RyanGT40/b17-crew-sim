@@ -81,6 +81,19 @@ def unit(name, region, c, facing, depth, m="crinkle", w=None, h=None, sheet="equ
     return a, b
 
 
+def compass_ind(c):
+    """The navigator's radio compass indicator, I-82-A. Its pointer is a node of its own with its origin on
+    the spindle, pointing at 0. b17_model.gd turns it."""
+    unit("compass_ind", "compass_ind", c, "-z", 0.070, m="black", fix=True, sheet="stores")
+    r, z = 0.0587 * 139 / 143, c[2] - 0.0034
+    w, head = 0.0009, 0.0042
+    outline = [(-w, -0.84), (w, -0.84), (w, 0.70), (head, 0.70), (0, 0.90), (-head, 0.70), (-w, 0.70)]
+    bits = []
+    K.prism("compass_pointer", [(c[0] + x, c[1] + y * r) for x, y in outline], "z", z, z + 0.0007, "radium", keep=bits)
+    K.lathe("compass_spindle", [(-0.0012, 0.0), (-0.0012, 0.0030), (-0.0004, 0.0040), (0.0032, 0.0040)], (c[0], c[1], z), "z", "black", seg=14, keep=bits)
+    K.join("Nav_compass_needle", bits, origin=(c[0], c[1], z))
+
+
 def sign(region, c, facing, w=None, sheet="equip", lift=0.0015):
     n, r = FACING[facing]
     return K.face("sign_" + region, region, c, r, (0, 1, 0), width=w, sheet=sheet, lift=lift)
@@ -490,9 +503,8 @@ def nose():
         unit("s3_jack", "jackbox", (x, -0.105, z3 - 0.050), "-z", 0.045, w=0.11, fix=True)
         turret.hose(K, "s3_hose", [(x + s * 0.068, -0.03, z3 - 0.030), (x + s * 0.068, -0.10, z3 - 0.030), (x + s * 0.075, -0.24, z3 - 0.075), (x + s * 0.070, -0.33, z3 - 0.060)], 0.0150, pitch=0.0075)
         K.lathe("s3_hose_end", [(-0.012, 0.0150), (0.030, 0.0150), (0.034, 0.0115), (0.052, 0.0115), (0.052, 0.0)], (x + s * 0.070, -0.33, z3 - 0.060), (0, -1, 0), "bare", seg=10)
-    unit("compass_box", "compass_box", (-0.365, 0.180, z3 - 0.115), "-z", 0.105, w=0.145, fix=True, sheet="stores")
-    for x in (-0.510, -0.612):
-        unit("compass_ind", "compass_ind", (x, 0.150, z3 - 0.060), "-z", 0.055, m="black", w=0.092, fix=True, sheet="stores")
+    unit("compass_box", "compass_box", (-0.365, 0.180, z3 - 0.115), "-z", 0.105, fix=True, sheet="stores")
+    compass_ind((-0.552, 0.170, z3 - 0.075))
     unit("nav_switches", "nav_switches", (-0.735, -0.100, z3 - 0.045), "-z", 0.040, w=0.125, fix=True, sheet="stores")
     for x in (-0.150, -0.020):
         wall_plate("compass_card", (x, 0.085, z3 - 0.004), (0, 0, -1), w=0.115)

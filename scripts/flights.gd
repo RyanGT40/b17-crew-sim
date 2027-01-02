@@ -4,12 +4,17 @@ extends RefCounted
 ##
 ## start: "runway" lined up, "apron" at the hangars, "final" six kilometres out, "cruise".
 ## height: optional cruise starting altitude in metres above the sea. course: the true heading there.
+## at: where a cruise starts, when it isn't the departure point, in metres east and south of it.
+## estimate: where the crew thinks that is, already marked in the navigator's log. power: throttle and mph,
+## for a slower cruise.
 ## variation: what the navigator's compass was left set to, when that isn't right for the strait.
 ## wind: where the air is going, metres a second east and south. load: weight over 55,000 lb.
 ## fighters: seconds of flight above 300 m before the first. Leave it out for none.
 ## fail: an engine stops during the take-off run. cold: engines stopped. coach: show advice.
 ## sun: height and bearing at zero on the flight clock. clouds: drift of broken cloud aloft,
 ## metres a second east and south. Training without a front or clouds has an open sky.
+## deck: a solid layer of cloud instead: its base, its top, and the radius of the gap over Sable, metres.
+## beacons: the radio beacons that are working, when it isn't all of them.
 ## front: weather that moves. way: the bearing it moves on. reach: how far along that its edge is
 ## when the brakes come off, in metres from the departure point. pace: metres a second. width: from
 ## the edge to the worst of it. ahead and astern: the wind either side of it.
@@ -22,12 +27,12 @@ extends RefCounted
 const FRONT := {"way": 30.0, "reach": -3920.0, "pace": 22.0, "width": 5000.0, "ahead": Vector2(2.34, -1.35), "astern": Vector2(10.8, 2.9)}
 const LIST := {
 	"storm": {"name": "Mission · Storm over Mercer Strait", "start": "runway", "load": 0.909, "sun": Vector2(27, 115),
-		"front": FRONT, "bombs": 0, "dinghy": Vector2(3571, -8849),
+		"front": FRONT, "bombs": 0, "dinghy": Vector2(3571, -8849), "beacons": ["MERCER"],
 		"nets": [
 			{"name": "RED CROWN", "kc": 5350, "start": 20, "period": 60, "message": "RED CROWN DINGHY 2 MILES EAST OF GATE I"},
 			{"name": "CASTLE", "kc": 4825, "answers": "fix"},
 			{"name": "SABLE D/F", "kc": 3750, "answers": "course"},
-			{"name": "MERCER", "kc": 325, "start": 0, "period": 10, "message": "MR"},
+			{"name": "MERCER", "kc": 325, "start": 0, "period": 10, "message": "MR", "dash": true},
 		],
 		"orders": [
 			["SITUATION", "A crew ditched in the strait this morning. One dinghy was seen. Find it, and bring the bomber home before the weather shuts the field."],
@@ -41,7 +46,7 @@ const LIST := {
 		],
 		"log": ["Rescue patrol", "Red Crown has the dinghy's position.", "Plot to it from Sable.", "Call the course before take-off.", "Keep the log. You'll need it in cloud."],
 		"about": "Find a ditched crew, then bring the bomber home through the weather. For a pilot, a navigator and a radio operator, or one player doing all three."},
-	"foul": {"name": "Landing in the storm", "start": "final", "coach": true, "load": 0.909, "sun": Vector2(27, 115), "front": FRONT, "clock": 700.0,
+	"foul": {"name": "Landing in the storm", "start": "final", "coach": true, "load": 0.909, "sun": Vector2(27, 115), "front": FRONT, "clock": 700.0, "beacons": ["MERCER"],
 		"about": "The end of the storm mission by itself: low cloud, rain and gusts on the approach."},
 	"runway": {"name": "Free flight · start on the runway", "start": "runway", "fighters": 60.0, "clouds": Vector2(5, -2),
 		"about": "Take off from Sable and go where you like. Fighters find you once you've climbed."},
@@ -64,6 +69,10 @@ const LIST := {
 	"wind": {"name": "Navigation practice · wind and drift", "start": "cruise", "course": 301.0, "wind": Vector2(12.60, -4.59), "variation": 0,
 		"log": ["Anvil, Fish Hook, Sable", "Left D.P. on 301 true for Anvil.", "No wind known, so none allowed for.", "Set the variation on your compass.", "Read the drift on two headings."],
 		"about": "Three legs in a wind nobody has measured. Find it with the drift meter and allow for it. No fighters."},
+	"bearings": {"name": "Navigation practice · radio bearings", "start": "cruise", "at": Vector2(-11000, -13000), "course": 95.0, "power": Vector2(0.6, 195),
+		"wind": Vector2(-5.59, -9.68), "estimate": Vector2(-6500, -9000), "deck": {"base": 650.0, "top": 1500.0, "gap": 2600.0},
+		"log": ["Home to Sable, by radio", "An hour over cloud since the last fix.", "DR is where we should be by now.", "Take bearings on three beacons.", "The cloud is open over Sable."],
+		"about": "Lost above solid cloud. Find yourself by the radio beacons, then find the gap over Sable. No fighters."},
 	"radio": {"name": "Radio practice", "start": "cruise", "radio": true,
 		"about": "Copy a message and pass it on. One fighter attacks while you work."},
 }

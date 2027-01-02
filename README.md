@@ -108,6 +108,11 @@ see [Testing](#testing).
   the bomber off course. The navigator lines up a grid on the sea's foam through the drift meter, on
   two headings, and crosses the readings on a flight computer. Legs plotted after that allow for it.
   Nothing aboard knows the real wind, so a careless reading gives a wrong one.
+- **Finding yourself by radio.** [On another](docs/navigator.md#find-yourself-by-radio) solid cloud hides the
+  sea, and the crew's estimate is miles out. The navigator tunes a radio compass, identifies each beacon by
+  its Morse and crosses three bearings on the chart. The game works out the signal a tilting loop aerial
+  would pick up. The null, the two ends the set can't tell apart and the error in a banked turn all come
+  from that sum. In the storm, static drowns the easy way of doing it and not the hard one.
 - **A storm nobody has to send.** A front crosses the map on the
   [first mission](docs/storm.md). Its wind, gusts, cloud, lightning and radio static are
   worked out from two things: a place, and the flight's clock. Every machine gets the same gust
@@ -205,7 +210,8 @@ just short of the bombardier. [Fly the two-leg exercise to Fish Hook](docs/navig
 New to the table? **Navigator tutorial** on the title screen teaches it one step at a
 time, using the real controls. **F10** returns to the menu. Once two legs in still air are easy,
 try **Navigation practice · wind and drift**, where
-[you have to find the wind](docs/navigator.md#find-the-wind).
+[you have to find the wind](docs/navigator.md#find-the-wind), and then **radio bearings**, where
+[you have to find yourself](docs/navigator.md#find-yourself-by-radio).
 
 For [radio practice](docs/radio.md), pick **Radio practice** instead. Walk aft across the
 bomb bay catwalk and press **E** at **Radio operator**. Tune Red Crown on band 3, **5350 kc**.
@@ -219,8 +225,9 @@ The call starts at 08:00:20 and repeats every minute. One fighter comes in high 
 | Pilot | W/S pitch · A/D bank · Q/E rudder · R/F throttle · G gear · [ ] flaps · , . trim · P altitude hold · V cockpit/chase · drag to look · X leave seat |
 | In the cockpit | Hold right-click to lean in to the panel · click a switch · drag the throttles · K acknowledge the navigator's call |
 | On foot | WASD walk · mouse look (click to capture, Esc releases) · E take the station beside you |
-| Navigator | P pencil · D dividers · F visual fix · R dead reckoning · E eraser · C call selected leg · V window/chart · G drift meter · W flight computer · [ ] compass variation · Space mark time · X leave |
+| Navigator | P pencil · D dividers · F fix · R dead reckoning · B bearing line · E eraser · C call selected leg · V window/chart · G drift meter · W flight computer · L radio compass · [ ] compass variation · Space mark time · X leave |
 | Drift meter | Mouse turns the grid · ←/→ turn it slowly · right-click magnifies · Space logs the reading · G chart · X leave |
+| Radio compass | F function switch · ↑/↓ tune by 10 kc · , . by 1 · ←/→ turn the loop, Shift for fast · - = volume · B band · Space logs the bearing · L chart · X leave |
 | Radio operator | P power · B band · drag tuning or use ←/→ · wheel or , . fine-tune · L log · ↑/↓ choose entry · C pass to crew · hold Space to transmit, on a mission · V cabin/desk · X leave |
 | On the ground | Space brakes · H parking brake · L tail wheel lock · 1 to 4 starters · T call the tower (also in the air) · Enter fly again after landing |
 | Any time | F1 lists every action at your seat · Tab reads a mission's orders · F10 twice for the menu |
@@ -327,6 +334,10 @@ godot --headless --path . --fixed-fps 60 -s res://tools/wind_check.gd
 
 # Does the foam, as drawn, pass the drift meter the way the ground does? Needs a display.
 godot --path . --resolution 1280x720 --disable-vsync --fixed-fps 60 -s res://tools/wind_check.gd -- sea
+
+# Tune the radio compass, cross three bearings over cloud and fly home by them, then try it in the
+# storm's static. Omit --headless for pictures.
+godot --headless --path . --fixed-fps 60 -s res://tools/bearing_check.gd
 
 # Take the whole navigator tutorial with real mouse and key input.
 godot --headless --path . --fixed-fps 60 -s res://tools/nav_tutorial_check.gd
@@ -446,6 +457,18 @@ On the whole 2560x1440 screen, the Radeon RX 9070 XT needed 1.6 to 2.1 ms for ev
 High and on Ultra. Through the bank, 95% of frames took no longer than 3.6 ms on High and 4.0 on
 Ultra. Those were single runs, before the sea.
 
+The [radio bearings flight](docs/navigator.md#find-yourself-by-radio) has a solid layer of cloud instead, worked
+out as a sum rather than read from the tile. The integrated GPU timed five places on it, twice each, and the
+cloud flight and a clear sky at the same places:
+
+| Median GPU time, ms | Low | High |
+|---|---:|---:|
+| Solid layer | 15.0 to 22.1 | 23.1 to 35.6 |
+| Banks | 16.0 to 19.2 | 22.4 to 28.6 |
+| Clear sky | 8.7 to 9.2 | 13.0 to 13.6 |
+
+Its worst place is just above its top, and there High doesn't hold 30 frames a second.
+
 ### What the sea costs
 
 [The sea](docs/sea.md) was timed the same way on Low and High, against the build before it
@@ -564,6 +587,7 @@ frames.
 | `scripts/navigation.gd` | The crew's watch, flight log, course calls and acknowledgements |
 | `scripts/nav_desk.gd`, `scripts/nav_chart.gd` | Plotting tools, instruments and the sheets on the table |
 | `scripts/drift_meter.gd`, `scripts/flight_computer.gd` | The navigator's drift meter, and the disc that turns its readings into a wind |
+| `scripts/beacons.gd`, `scripts/radio_compass.gd`, `scripts/compass_box.gd` | The radio beacons, what the navigator's loop aerial makes of them, and the set's controls and dial |
 | `scripts/nav_tutorial.gd` | The navigator tutorial's steps and prompts |
 | `scripts/radio.gd` | Timed Morse traffic, receiver audio, watch log and interphone calls |
 | `scripts/radio_desk.gd`, `scripts/radio_face.gd` | Receiver controls, listening schedule and log, including the set and paper in the cabin |
@@ -599,8 +623,8 @@ notes for each folder and [the project's status](docs/dev/status.md) are.
 - [Sable](docs/sable.md#not-there-yet) has no dispersal pans or bomb store, its hangars don't open,
   and nothing on the field moves.
 - One throttle moves all four engines, and the new ground controls have keys but no switches to click.
-- The [navigator](docs/navigator.md#later-stages) can't plot radio bearings or take star sights yet, and
-  the log doesn't allow for turns.
+- The [navigator](docs/navigator.md#later-stages) can't take star sights yet, and the log doesn't allow for
+  turns.
 - The [radio](docs/radio.md) operator can send one long dash for direction finders on a mission,
   but can't send words yet.
 - A packaged build, so people can play without installing Godot.

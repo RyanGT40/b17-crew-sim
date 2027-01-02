@@ -22,6 +22,10 @@ own wings. The sun moves with the flight's clock.
 The free flights, from the runway and in cruise, have the same clouds. The cruise start, at
 7,900 ft, is in a higher, thinner layer. The training flights have a clear sky.
 
+**Navigation practice · radio bearings** has a solid layer instead, from about 2,100 ft up to 4,900. It hides
+the sea everywhere but over Sable, where there's a gap about 3 miles across.
+[The navigator's guide](navigator.md#find-yourself-by-radio) says how to find it.
+
 ## What the cloud hides
 
 Every player sees the same clouds, whatever their graphics setting. They come from one tile,
@@ -73,7 +77,8 @@ check hides a target behind a bank on all four.
 On the integrated graphics of a Ryzen 7 9800X3D at 1280x720, a fixed view took 13 to 16 ms on
 Low, 18 to 22 on Medium, 19 to 24 on High and 19 to 25 on Ultra. Flying through the bank is
 harder: 95% of frames took no longer than 21, 26, 31 and 37 ms. So every setting but Ultra holds
-30 frames a second in cloud there. A Radeon RX 9070 XT at 2560x1440 needed no more than 4 ms on
+30 frames a second in cloud there. Just above the top of the solid layer, half the frames took longer than
+22 ms on Low and 36 on High, which is under 30 a second. A Radeon RX 9070 XT at 2560x1440 needed no more than 4 ms on
 High or Ultra. The README has [the full table](../README.md#what-the-clouds-cost).
 
 ## Checks
@@ -111,5 +116,5 @@ Made up, or tuned for the game:
 
 - Flying through a bank is smooth. Real cumulus is bumpy, and wet.
 - No rain from the banks, and no thunderstorms outside the front.
-- Clouds aren't drawn beyond 14 miles. They fade out from 9 miles.
+- Clouds aren't drawn beyond 14 miles. They fade out from 9 miles. The solid layer goes on to 37.
 - The sea reflects the sky, but not the banks.

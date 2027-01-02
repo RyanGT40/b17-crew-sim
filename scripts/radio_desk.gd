@@ -231,8 +231,9 @@ func _draw() -> void:
 	_text(782, 59, "MERCER STRAIT   /   CW WATCH", 20)
 	_text(1125, 60, Nav.clock(g.nav_time()), 22, RED, true)
 	_text(782, 92, "CALL SIGN                     KC               LISTEN EACH MINUTE", 15, RED)
-	for i: int in r.nets.size():
-		var net: Dictionary = r.nets[i]
+	var card: Array = r.nets.filter(func(n): return n.get("card", true))
+	for i: int in card.size():
+		var net: Dictionary = card[i]
 		var y := 127 + 34 * i
 		draw_line(Vector2(782, y - 23), Vector2(1236, y - 23), RULE)
 		_text(782, y, net.name, 20, INK, true)

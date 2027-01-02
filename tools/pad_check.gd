@@ -158,6 +158,10 @@ func _initialize() -> void:
 	g = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	g.glyphs = Listener.new()
 	root.add_child(g)
+	if g.sticks.keep:
+		printerr("FAIL: this run would save over the player's own controls")
+		quit(1)
+		return
 	g.inputs.real_mouse = false
 	b = g.bomber
 	Seats = g.Seats
@@ -166,7 +170,7 @@ func _initialize() -> void:
 	await frames(60)
 	table()
 	devices()
-	for act in [title, ground, air, walk, guns, chart, wind, radio, mission, transmitting, sheets, moved, unplugged, cold, wrecked, lost]:
+	for act in [title, ground, air, walk, guns, chart, wind, compass, radio, mission, transmitting, sheets, moved, unplugged, cold, wrecked, lost]:
 		await act.call()
 	for seat in Seats.SEATS:
 		for r in Seats.rows(seat):
@@ -740,6 +744,77 @@ func wind() -> void:
 	await point_at(tab.call(0))
 	await press("a")
 	check(g.seat() == "drift", "the drift meter, clicked on the desk")
+	await press("b")
+	check(g.mode == "walk", "B leaves it")
+
+
+func compass() -> void:
+	await start("bearings")
+	await press("b", true)
+	await sit(g.NAV)
+	var d = g.desk
+	var f = g.finder
+	var tab := func(i: int) -> Vector2: return d.get_global_transform_with_canvas() * d._tab(i).get_center()
+	await point_at(tab.call(d.TOOLS.size() + 2))
+	await press("a")
+	check(g.seat() == "compass", "the radio compass, clicked on the desk")
+	await press("x")
+	check(f.way == f.COMP, "X turns the function switch")
+	says(plain(d._keys()), "[X] switch", "the line under the table names the pad's buttons")
+	await press("ls")
+	check(f.band == 1, "left stick press changes the band")
+	await press("ls")
+	await press("ls")
+	var kc: int = f.kc
+	await press("up")
+	check(f.kc == kc + 10, "D-pad up tunes up 10 kc")
+	await press("down")
+	await press("right")
+	check(f.kc == kc + 1, "right tunes up 1 kc")
+	await press("left")
+	check(f.kc == kc, "left tunes back")
+	hold("up", true)
+	await frames(60)
+	hold("up", false)
+	await frames()
+	check(f.kc > kc + 40, "held down, it keeps tuning")
+	f.kc = 325
+	await press("rt")
+	check(f.audio == 7, "RT turns the volume up")
+	await press("lt")
+	check(f.audio == 6, "and LT down")
+	await point_at(d.get_global_transform_with_canvas() * (d.box.position + d.Box.place(d.Box.KNOBS.audio)))
+	await press("a")
+	check(f.audio == 7, "point at a knob and A turns it")
+	await press("x")
+	await press("x")
+	check(f.way == f.LOOP, "round to LOOP")
+	var turned := []
+	for push in [0.5, 1.0]:
+		var was: float = f.loop
+		axis(JOY_AXIS_RIGHT_X, push)
+		await frames(20)
+		axis(JOY_AXIS_RIGHT_X, 0.0)
+		await frames(2)
+		turned.append(wrapf(f.loop - was, -180, 180))
+	check(turned[0] > 1.0 and turned[1] > 3.0 * turned[0], "the right stick turns the loop, and pushed right over, fast: %s" % [turned])
+	await shot("compass")
+	await press("rb")
+	check(g.nav.rows.size() == 2 and g.nav.rows[1].kind == "bearing" and g.nav.rows[1].both, "RB logs the bearing")
+	await press("view")
+	await press("menu")
+	check(g.guide.mode == "list", "the list works at the radio compass")
+	await press("menu")
+	await press("y")
+	check(g.seat() == "chart", "Y goes back to the chart")
+	await point_at(tab.call(d.TOOLS.keys().find(KEY_B)))
+	await press("a")
+	check(d.tool == KEY_B, "the bearing tool, clicked on the desk")
+	await point_at(d.chart.to_screen(f.Beacons.LIST.MERCER.at))
+	await press("a")
+	check(g.nav.rows[1].a == f.Beacons.LIST.MERCER.at, "stick and A lay it from the beacon")
+	await pick("radio_compass")
+	check(g.seat() == "compass" and g.guide.mode == "", "it is in the list too, and nothing is left in front of it")
 	await press("b")
 	check(g.mode == "walk", "B leaves it")
 

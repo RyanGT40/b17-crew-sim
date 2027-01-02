@@ -58,6 +58,14 @@ cloud_origin={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
+cloud_deck={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+cloud_gap={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
 solar={
 "type": "vec4",
 "value": Vector4(0, 1, 0, 1)

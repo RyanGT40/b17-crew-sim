@@ -113,6 +113,8 @@ CHECKS = [
           failures("NAV TUTORIAL"), "The whole navigator tutorial, with real mouse and key input"),
     Check("wind", "quick", f"{HEADLESS} {FIXED} -s res://tools/wind_check.gd", failures("WIND"),
           "Set the compass, read the drift on two headings, find the wind and fly home by it"),
+    Check("bearing", "quick", f"{HEADLESS} {FIXED} -s res://tools/bearing_check.gd", failures("BEARING"),
+          "Tune the radio compass, cross three bearings over cloud, twice, and fly home by them; then the storm's static"),
     Check("radio", "quick", f"{HEADLESS} {FIXED} -s res://tools/radio_check.gd", failures("RADIO"),
           "Copy, log and pass a message, then shoot down the fighter"),
     Check("crew", "quick", f"{HEADLESS} -s res://tools/crew_check.gd", failures("CREW"),
@@ -184,7 +186,7 @@ NETWORKED = ["scripts/net.gd", "scripts/combat.gd", "scripts/bomber.gd", "script
 FIGURES = ["scripts/figure.gd", "scripts/crewmates.gd", "scripts/layout.gd"]
 # Files outside scripts/ and shaders/ that tools/pairs_check.gd compares with them.
 PAIRED = ["scripts/layout.gd", "tools/blender/instruments.py", "tools/blender/props.py", "tools/blender/cabin.py",
-          "tools/blender/hull.py", "tools/clouds.py", "project.godot"]
+          "tools/blender/hull.py", "tools/blender/stores.py", "tools/clouds.py", "project.godot"]
 
 
 def wanted_for(changed):

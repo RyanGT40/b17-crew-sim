@@ -24,6 +24,8 @@ const Norden = preload("res://scripts/norden.gd")
 const Navigation = preload("res://scripts/navigation.gd")
 const Desk = preload("res://scripts/nav_desk.gd")
 const DriftMeter = preload("res://scripts/drift_meter.gd")
+const RadioCompass = preload("res://scripts/radio_compass.gd")
+const Beacons = preload("res://scripts/beacons.gd")
 const Tutorial = preload("res://scripts/nav_tutorial.gd")
 const Radio = preload("res://scripts/radio.gd")
 const RadioDesk = preload("res://scripts/radio_desk.gd")
@@ -111,6 +113,7 @@ var norden = Norden.new()
 var nav = Navigation.new()
 var desk
 var drift = DriftMeter.new()
+var finder = RadioCompass.new()
 var lesson = Tutorial.new()
 var radio = Radio.new()
 var radio_desk = RadioDesk.new()
@@ -230,6 +233,7 @@ func _ready() -> void:
 	hud.g = self
 	hud.visible = false
 	layer.add_child(hud)
+	finder.g = self
 	desk = Desk.new()
 	desk.g = self
 	hud.add_child(desk)
@@ -238,6 +242,7 @@ func _ready() -> void:
 	radio_desk.g = self
 	hud.add_child(radio_desk)
 	hud.add_child(hud.sheet)
+	finder.setup()
 	lesson.g = self
 	hud.add_child(lesson)
 	orders.g = self
@@ -338,6 +343,7 @@ func _departure() -> void:
 		"runway": at = Field.world(Vector2(60 - Field.LENGTH / 2, 0))
 		"apron": at = Field.world(Vector2(-60, 195))
 		"final": at = Field.world(Vector2(-6000 - Field.LENGTH / 2, 0))
+		"cruise": at = f.get("at", at)
 	ox = at.x
 	oz = at.y
 	bomber.reset()
@@ -355,6 +361,9 @@ func _departure() -> void:
 		bomber.basis = Basis(Vector3.UP, yaw + asin(clampf(push / bomber.speed, -0.5, 0.5)))
 	elif f.start == "cruise":
 		bomber.position.y = f.get("height", bomber.position.y)
+		if f.has("power"):
+			bomber.throttle = f.power.x
+			bomber.speed = f.power.y * 0.44704
 		bomber.basis = Basis(Vector3.UP, -deg_to_rad(f.get("course", 0.0)))
 	if not bomber.down:
 		bomber.ap_alt = bomber.position.y
@@ -426,7 +435,9 @@ func compass() -> int:
 
 
 func _new_log(epoch: int) -> void:
-	nav.reset(epoch, flight().start != "cruise", flight().get("variation", Navigation.VARIATION))
+	var f := flight()
+	nav.reset(epoch, f.start != "cruise" or f.has("at"), f.get("variation", Navigation.VARIATION),
+		[f.estimate, roundi(f.course), roundi(f.power.y)] if f.has("estimate") else [])
 
 
 func _start_lesson() -> void:
@@ -448,7 +459,7 @@ func start_game(id := "") -> void:
 	orb_yaw = 0.0
 	orb_pitch = 0.12
 	flying = id if id != "" else chosen
-	radio.reset(flight().get("radio", false), flight().get("nets", Radio.NETS))
+	radio.reset(flight().get("radio", false), Beacons.nets(flight()))
 	_departure()
 	_new_log(net.tick)
 	_load_guns()
@@ -530,7 +541,7 @@ func restart(epoch := -1) -> void:
 	else:
 		_conditions()
 	_new_log(net.tick if epoch < 0 else epoch)
-	radio.reset(radio.exercise, flight().get("nets", Radio.NETS))
+	radio.reset(radio.exercise, Beacons.nets(flight()))
 	if mode == "nav":
 		_set_window(false)
 	_load_guns()
@@ -631,6 +642,14 @@ func _set_drift(open: bool) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+## The radio compass, on the bulkhead behind the table. It is shown over the chart.
+func _set_finder(open: bool) -> void:
+	_set_window(false)
+	desk.cancel()
+	desk.computer.hide()
+	desk.box.visible = open
+
+
 func leave_station() -> void:
 	if mode == "walk":
 		return
@@ -642,6 +661,8 @@ func leave_station() -> void:
 	if mode == "gun":
 		st_fire[cur] = false
 	if mode == "nav":
+		finder.hand = 0.0
+		finder.tell()
 		nav_window = false
 		nav_drift = false
 		desk.cancel()
@@ -776,6 +797,8 @@ func _tick(dt: float) -> void:
 			bomber.animate(dt)
 		net.client_tick()
 	radio.hiss = weather.interference(here(), bomber._t)
+	if started and not dead:
+		finder.tick(dt)
 	if started and not dead:
 		norden.tick(self)
 		if mode == "walk":
@@ -1042,7 +1065,7 @@ func hints_text() -> String:
 			return "{look} look  ·  {zoom} lean in  ·  {window} chart  ·  {leave} leave"
 		"drift":
 			return "{turn_grid} turn the grid  ·  {fine_grid} slowly  ·  {zoom} magnify  ·  {take_drift} log the reading  ·  {drift} chart  ·  {leave} leave"
-		"chart":
+		"chart", "compass":
 			return "{window} look outside  ·  {leave} leave table"
 		"sight":
 			if norden.tracking():

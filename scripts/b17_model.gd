@@ -173,6 +173,7 @@ static func build(b: Node3D) -> Dictionary:
 	parts["switches"] = {}
 	for switch in scene.find_children("Panel_switch_*", "MeshInstance3D", true, false):
 		parts.switches[switch.name.trim_prefix("Panel_switch_")] = _rig(scene, to_b, switch.name)
+	parts["pointer"] = _rig(inner, to_b, "Nav_compass_needle")
 	parts["boot"] = _boot(scene, to_b)
 	var hatch: Dictionary = parts.turrets.radio
 	pose_hatch(hatch, PI, HATCH_REST)
@@ -653,6 +654,13 @@ static func _boot(scene: Node, to_b: Transform3D) -> Dictionary:
 		mi.set_surface_override_material(s, mats[s])
 	mi.extra_cull_margin = 0.3
 	return {"mats": mats, "xf": to_b * mi.global_transform, "at": Vector2.INF}
+
+
+## The pointer of the navigator's radio compass, degrees clockwise from the nose as he sees it. The dial
+## faces forward.
+static func point(parts: Dictionary, degrees: float) -> void:
+	var rig: Dictionary = parts.pointer
+	_place(rig, _about(rig.rest.origin, deg_to_rad(degrees), Vector3.BACK) * rig.rest)
 
 
 ## Lays the chutes, and stretches the tail's canvas, to wherever the guns now point. Cheap

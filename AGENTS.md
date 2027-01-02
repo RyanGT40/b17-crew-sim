@@ -5,7 +5,7 @@ Read this first if you are an AI agent, or a person, picking up this project. Th
 that hold everywhere, and what comes next. Each part of the code has its own notes, in an
 `AGENTS.md` in its folder: see [where things are](#where-things-are).
 
-**Last updated:** 2027-01-01. Update [the status](docs/dev/status.md) and the next steps whenever
+**Last updated:** 2027-01-02. Update [the status](docs/dev/status.md) and the next steps whenever
 you finish a piece of work, and put a new pitfall in the notes for its folder.
 
 ## What this is
@@ -49,16 +49,15 @@ Suggested order. Ask Ryan before starting something large.
    Island and Fish Hook apart through the port window? Is the radio operator busy for long enough?
    Does a bank read as cloud at speed, and is the aircraft easy to fly on the gauges inside it? The
    drift meter can be lined up by eye. Is there time to find the wind alone and fly home by it, with
-   a walk to the cockpit for every turn? With a second player aboard, do the crewmates look right at
-   work and on the move?
+   a walk to the cockpit for every turn? On the radio compass, can a player hear the null, and cross three
+   bearings in time? With a second player aboard, do the crewmates look right at work and on the move?
 2. **What the graphics plan left.** Its five parts are done: the sky, the sea, Sable, the aircraft's
    finish and the crew. Wear on the skin and de-icer boots wait for photographs of this aircraft that
    show them. The navigator's swivel chair isn't modelled, so he kneels. Give anything new a flight test
    the crew can fly, as the `*_route.gd` scripts in `tools/` do, and time it in motion on integrated
    graphics
-3. **Navigation stage 3:** radio fixes. Beacons to tune in, a loop to turn and bearings to plot, each
-   only as good as the compass it's read against. [Later stages](docs/navigator.md#later-stages) go
-   on to star sights. The tutorial stops at still air, and could cover finding the wind too.
+3. **Navigation stage 4:** star sights on a clear night. [The guide](docs/navigator.md#later-stages) says
+   what that needs. The tutorial stops at still air, and could go on to the wind and the radio compass.
 4. **More missions.** Ryan wants several on different maps, some starting on the runway and some in
    cruise. Something to bomb, with results the crew can see.
 5. **Let the crew pick things up.** Ryan's example is a first aid kit used to heal another player.

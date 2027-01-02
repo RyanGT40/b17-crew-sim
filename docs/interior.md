@@ -48,6 +48,7 @@ behind, and each can be seen and reached from the way through the aircraft.
 | The top turret below its dome | *Operation and Service Instructions* for the Sperry A-1, A-1A and A-1B turrets, AN 11-45C-5, January 1945 |
 | Where the extinguishers, first aid kits, flare pistol, cranks and emergency radio were kept, and what they were for | [*Pilot Training Manual for the B-17*](https://archive.org/details/50-13), AAF Manual 50-13 |
 | Wooden doors and their charts, the radio room's shelves, the fuse box, the curved guard and the hanger at the ball turret, and bare metal everywhere but the flight deck | Wartime photographs in the Hangar Thirteen Foundation's [survey of the B-17G](https://hangarthirteen.org/monograms-1-48-b-17g-plastic-vs-reality/), with its pages on [doors](https://hangarthirteen.org/interior-doors/) and [oxygen bottles](https://hangarthirteen.org/oxygen-bottles/) |
+| The navigator's radio compass: one control box and a 5 inch indicator | [AN 08-30ARN7-2](https://aafradio.org/docs/ARN-7_operating.pdf) for the box's layout, which it draws for a later set with one more band, and a wartime B-17G manual ([text](https://airpages.ru/eng/mn/b17_19.shtml)) for what this set had. Where on the bulkhead they hung is a guess |
 | The first aid kit's pouch and contents | [Med-Dept](https://www.med-dept.com/articles/individual-first-aid-kits/), and the training manual above |
 
 The two technical manuals are in Hangar Thirteen's [library](https://hangarthirteen.org/library/).

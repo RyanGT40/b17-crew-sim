@@ -70,6 +70,7 @@ MATERIALS = {
     "rubber": ("rubber", (34, 34, 35), 1.0, 1.0),
     "lamp": (None, (255, 226, 170), 0.0, 0.4),
     "amber": (None, (214, 120, 24), 0.0, 0.25),                # the call lamps, unlit
+    "radium": (None, (232, 220, 172), 0.0, 0.6),               # luminous paint, by day
     "hull": (None, (178, 180, 186), 1.0, 0.36),                # outside skin; the game swaps in its airframe shader
     "well": (None, (74, 77, 66), 0.0, 0.75),                   # outside, but in its own shade: the engine lights this
     "undercarriage": (None, (92, 92, 94), 0.6, 0.5),           # and this

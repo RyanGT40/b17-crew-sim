@@ -29,7 +29,7 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   bytes, never on the graphics card (`transmission()` in `weather.gd`, `in_sight()` in `main.gd`):
   the HUD's markers and range, fighter fire, the call that fighters are coming, and the dinghy's
   flares. The banks shade the sea, the islands, each wing and the cabin. The sun moves with the
-  flight's clock (`sunward()`)
+  flight's clock (`sunward()`). A flight can have a solid layer instead, with one gap (`layer()`)
 - Graphics settings Low, Medium, High and Ultra on the title screen (`_setup_quality()` in
   `title.gd`), saved in `user://graphics.cfg`. They change cloud sampling, MSAA and SSAO, never what
   anyone can see
@@ -67,7 +67,7 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   hatch gun, ball turret, left waist, right waist and tail. Players walk between them. The host
   refuses a station that's out of reach. The navigator and bombardier can work in the nose at
   the same time, and so can two people in the radio room
-- [Navigator's table](../navigator.md), stages 1 and 2: plot a course, keep a flight log, estimate
+- [Navigator's table](../navigator.md), stages 1 to 3: plot a course, keep a flight log, estimate
   position by dead reckoning and check it against the coast through the port window. The
   navigator calls a timed turn with `C`. The pilot acknowledges with `K` and flies the turn
 - [Finding the wind](../navigator.md#find-the-wind) (`drift_meter.gd`, `flight_computer.gd`): line a
@@ -75,6 +75,13 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   the flight computer. Legs inked after that allow for the wind. The compass reads true only once the
   navigator has set the variation printed on the chart. **Navigation practice · wind and drift** is
   the exercise, and every other flight starts with the variation set
+- [Finding yourself by radio](../navigator.md#find-yourself-by-radio) (`beacons.gd`, `radio_compass.gd`,
+  `compass_box.gd`): three beacons to tune in, identify by their Morse and take bearings on, with a pointer
+  that turns itself or a loop turned by ear. Bearings become lines on the chart, which can be brought up to
+  one time and crossed. The errors come from working out the signal in a loop that tilts with the aircraft.
+  Static spoils COMP in the storm and lightning kicks the pointer. **Navigation practice · radio bearings**
+  is the exercise, over solid cloud that is open only above Sable. In the storm, one bearing and one of the
+  radio operator's courses make a fix. The set in the nose shows the same pointer
 - Navigator tutorial (`nav_tutorial.gd`), solo, from the title screen. It uses the real controls,
   holds the flight while the player reads, and ends with the pilot acknowledging the second leg
 - [Radio room](../radio.md), stage 1: tune the receiver, copy timed Morse, log it with `L` and
@@ -114,9 +121,11 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   fighters attack
 - **The brakes, tail wheel lock, starters and wipers have no cockpit switches.** One throttle
   moves all four engines
-- **The navigator has no radio or celestial fixes,** and the log doesn't allow for turns, which are
+- **The navigator has no celestial fixes,** and the log doesn't allow for turns, which are
   nearly 2½ miles across at 30° of bank. The drift meter has been lined up by hand, but nobody has
   reported flying the whole exercise by a wind they found. The tutorial covers still air only
+- **Nobody has used the radio compass by hand yet.** The scripted navigator finds Sable with it. Whether a
+  player can hear the null, and has time for three bearings, is untested. The pilots have no indicator
 - **The radio can send one long dash, not words.** Outside the mission the traffic is a fixed
   schedule of made-up stations, and nobody answers
 - **Nothing to bomb** but sea and islands
@@ -134,7 +143,8 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   on Low and 1.0 on High, and beside two of them 1.5 and 2.5. In a turn under the banks, half the frames took no longer
   than 20.4 ms on Low and 28.6 on High. Medium took 18 to 22 before the sea. Flying
   through a bank, 95% of frames took up to 21 ms on Low, 31 on High and 37 on Ultra before the sea,
-  so no setting holds 60 frames a second in cloud and Ultra doesn't hold 30. A Radeon RX 9070 XT
+  so no setting holds 60 frames a second in cloud and Ultra doesn't hold 30. The solid layer costs
+  about what the banks do, except just above its top: 22 ms on Low and 36 on High. A Radeon RX 9070 XT
   needed 1.6 to 2.1 ms at 2560x1440 in the fixed views before the sea, and up to 4 in cloud. The
   README has the tables
 - **Cumulus is smooth and dry.** No bumps, rain or icing in a bank, no thunderstorms outside the
@@ -145,7 +155,7 @@ Playable prototype. The host/client game has only been tested on one PC, with si
 - **Sable's hangars are closed and empty, and nothing on the field moves.** No dispersal pans, bomb
   store or technical site, and the grass doesn't get wet or muddy in the rain
 - No packaged build or GitHub release
-- No CI. Twenty-seven scripted checks and the cloud, sea, Sable, finish and crew routes report a pass or
+- No CI. Twenty-eight scripted checks and the cloud, sea, Sable, finish and crew routes report a pass or
   failure, and `tools/check.py` runs them and says which passed. Someone has to look at the tour
   pictures
 - **Apart from the markings, the outside is still the original sheet,** at about 40 pixels a metre.

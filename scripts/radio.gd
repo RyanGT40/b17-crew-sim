@@ -11,6 +11,7 @@ const ATTACK := 55  # seconds from departure in radio practice
 const PILOT := 1
 const NAVIGATOR := 2
 const DOT := 4  # simulation ticks, about 18 words/minute
+const PAUSE := 8  # dots of silence before a beacon calls again
 const CODE := [".-", "-...", "-.-.", "-..", ".", "..-.", "--.", "....", "..", ".---", "-.-", ".-..", "--",
 	"-.", "---", ".--.", "--.-", ".-.", "...", "-", "..-", "...-", ".--", "-..-", "-.--", "--.."]
 const FIGURES := ["-----", ".----", "..---", "...--", "....-", ".....", "-....", "--...", "---..", "----."]
@@ -20,7 +21,7 @@ const NETS := [
 	{"name": "CASTLE", "kc": 4825, "start": 5, "period": 60, "message": "CASTLE KEEP RADIO SILENCE"},
 	{"name": "RED CROWN", "kc": 5350, "start": 20, "period": 60, "message": "RED CROWN DIVERT TO WEST KEY HOLD ALT"},
 	{"name": "BEACON", "kc": 3750, "start": 10, "period": 60, "message": "BEACON WIND CALM"},
-	{"name": "MERCER", "kc": 325, "start": 0, "period": 10, "message": "MR"},
+	{"name": "MERCER", "kc": 325, "start": 0, "period": 10, "message": "MR", "dash": true},
 ]
 
 var revision := 0
@@ -62,13 +63,14 @@ func _init() -> void:
 
 func _tune_to(stations: Array) -> void:
 	nets = stations
-	_signals = nets.map(func(station): return _keying(station.get("message", "")))
+	_signals = nets.map(func(station): return keying(station.get("message", ""), station.period if station.get("dash", false) else 0))
 	_answer = {}
 
 
 ## One timing track drives both the audible CW and the assisted copy. A letter
 ## can only appear after the operator has listened to its last element.
-static func _keying(text: String) -> Dictionary:
+## cycle: for a beacon, the seconds from one call to the next, filled with a long dash to take a bearing on.
+static func keying(text: String, cycle := 0) -> Dictionary:
 	var bits := ""
 	var ends := {}
 	for i in text.length():
@@ -81,6 +83,9 @@ static func _keying(text: String) -> Dictionary:
 			bits += "10" if element == "." else "1110"
 		bits += "00"
 		ends[bits.length() * DOT - 1] = Vector2i(i, (bits.length() - first) * DOT)
+	if cycle:
+		bits += "0000"
+		bits += "1".repeat(cycle * 60 / DOT - bits.length() - PAUSE) + "0".repeat(PAUSE)
 	return {"bits": bits, "ends": ends}
 
 
@@ -119,10 +124,11 @@ func _clear_copy() -> void:
 
 
 func channel() -> int:
+	var best := -1
 	for i in nets.size():
-		if absi(kc - nets[i].kc) < 10:
-			return i
-	return -1
+		if absi(kc - nets[i].kc) < (10 if best < 0 else absi(kc - nets[best].kc)):
+			best = i
+	return best
 
 
 ## The station that gives this kind of answer, or -1.
@@ -320,7 +326,7 @@ func apply(e: Array) -> void:
 			key_at = v
 			_clear_ticks = 0
 		"answer":
-			_answer = {"net": v[0], "at": v[1], "text": v[2], "track": _keying(v[2])}
+			_answer = {"net": v[0], "at": v[1], "text": v[2], "track": keying(v[2])}
 		"pilot", "navigator": heard |= v
 		_: set(op, v)
 	if not power:
@@ -358,5 +364,5 @@ func unpack(p: Array) -> void:
 	_tune_to(p[18])
 	key_at = p[19]
 	if p[20]:
-		_answer = {"net": p[20][0], "at": p[20][1], "text": p[20][2], "track": _keying(p[20][2])}
+		_answer = {"net": p[20][0], "at": p[20][1], "text": p[20][2], "track": keying(p[20][2])}
 	changed.emit("reset")

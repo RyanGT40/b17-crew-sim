@@ -73,3 +73,7 @@
 29. Leather A-2 jackets on about half the crew, as most of the squadron wore that summer, on a second man
     with a face of his own. Building him showed up faults in the first: blunt ends to the life vest's yoke
     under his collar, pockets coming through the straps, and a zip that stood off his waist
+30. Radio bearings, the navigator's third stage: beacons, a radio compass and lines of position, with an
+    exercise above solid cloud. The set is a sum for the signal in a loop aerial, and the null, the
+    wrong-way-round bearing and the error in a bank came out of it without being added. The control box in
+    the nose was painted again from a drawing, with a pointer that turns

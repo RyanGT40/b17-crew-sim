@@ -12,7 +12,7 @@ void vertex() {
 	vec3 delta = MODEL_MATRIX[3].xyz - CAMERA_POSITION_WORLD;
 	float away = length(delta);
 	float optical = max(storm_eye.z * away, storm_murk(delta.xz, away));    // as solid things get
-	if (cloud_origin.w > 0.5 && away > 12.0 && max(cloud_origin.y, MODEL_MATRIX[3].y) > 150.0) {
+	if (cloudy() && away > 12.0 && max(cloud_origin.y, MODEL_MATRIX[3].y) > 150.0) {
 		int count = int(min(ceil(away / 40.0), 96.0));
 		vec3 stride = delta / float(count);
 		float depth = length(stride) / 30.0;

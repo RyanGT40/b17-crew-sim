@@ -82,16 +82,18 @@ func host() -> void:
 	check(g.optics and g.owners[1] == g.net.me() and g.owners[7] > 1 and g.owners[0] > 1, "three independent roles")
 	check(await until(func(): return g.heading() > 3 and g.heading() < 30, 20.0), "remote pilot turns by hand")
 	check(g.nav_time() >= g.nav.find_row(g.nav.order).get("at", 999), "no early turn")
-	check(await until(func(): return g.owners[7] == 0), "navigator leaves")
+	check(await until(func(): return g.owners[7] == 0, 30.0), "navigator leaves")
+	check(g.finder.way == g.finder.COMP and g.finder.kc == 325 and needle() < 5.0, "the host's set is as he left it, with the pointer on Mercer: %.1f deg off" % needle())
 	await sit(7)
-	check(g.nav.rows.size() == 4 and g.nav.roger, "relief inherits both legs, the fix and the drift reading, no edits from former navigator")
+	check(g.nav.rows.size() == 5 and g.nav.roger, "relief inherits both legs, the fix, the drift reading and the bearing, no edits from former navigator")
+	check(g.nav.rows[4].a == mercer(), "laid from its beacon")
 	check(g.nav.wind == Vector2i(292, 27) and g.nav.variation == -12, "and the wind and the compass setting: %s, %d" % [g.nav.wind, g.nav.variation])
 	g._key(KEY_SPACE)
 	check(await until(func(): return g.nav.hack > 0), "relief marks time")
 	start_guest("relief")
 	check(await until(func(): return g.avatars.size() >= 2 and g.avatars.values().any(func(a): return a.name == "relief"), 12.0), "fresh connection")
 	await create_timer(1.0).timeout
-	check(g.nav.rows.size() == 4 and g.owners[7] == g.net.me(), "desk remains exclusive")
+	check(g.nav.rows.size() == 5 and g.owners[7] == g.net.me(), "desk remains exclusive")
 	print("NAV CREW host time=%s, %d entries, snapshot=%d bytes" % [g.nav.clock(g.nav_time()), g.nav.rows.size(), var_to_bytes(g.net.snapshot()).size()])
 	g.net.restart()
 	for role in guests:
@@ -103,7 +105,7 @@ func host() -> void:
 		var notes := FileAccess.get_file_as_string("user://nav_%s.txt" % role)
 		print(notes.strip_edges())
 		check(OS.get_process_exit_code(pid) == 0 and notes.contains(role + " failures=0"), role + " report")
-	check(g.nav.rows.is_empty() and not g.nav.order and not g.nav.hack and not g.nav.wind.y and g.compass() == g.heading(), "mission restart")
+	check(g.nav.rows.is_empty() and not g.nav.order and not g.nav.hack and not g.nav.wind.y and g.compass() == g.heading() and g.finder.way == g.finder.OFF, "mission restart")
 
 
 func navigator() -> void:
@@ -149,10 +151,40 @@ func navigator() -> void:
 	pencil.pressed = true
 	root.push_input(pencil, true)
 	check(await until(func(): return g.nav.wind == Vector2i(292, 27)), "the wind, from the pencil: %s" % g.nav.wind)
+	# A bearing on Mercer, tuned in by hand, identified and laid from its beacon.
+	g._key(KEY_W)
+	g._key(KEY_L)
+	for k in [KEY_F, KEY_UP, KEY_UP, KEY_PERIOD, KEY_PERIOD, KEY_PERIOD, KEY_PERIOD, KEY_PERIOD]:
+		g._key(k)
+	check(g.finder.way == g.finder.COMP and g.finder.kc == 325, "the radio compass at a guest's table")
+	check(await until(func(): return g.finder.heard == "MR", 14.0), "he hears Mercer's call: '%s'" % g.finder.heard)
+	check(needle() < 3.5, "the needle points at it: %.1f deg off" % needle())
+	g._key(KEY_SPACE)
+	check(await until(func(): return g.nav.rows.size() == 5 and g.nav.rows[4].kind == "bearing" and g.nav.rows[4].kc == 325), "a bearing in the log")
+	g._key(KEY_L)
+	g._key(KEY_B)
+	pencil.position = chart.to_screen(mercer())
+	pencil.pressed = true
+	root.push_input(pencil, true)
+	pencil.pressed = false
+	root.push_input(pencil, true)
+	check(await until(func(): return g.nav.rows[4].a == mercer()), "laid from the beacon")
+	check(absf(wrapf(g.nav.rows[4].toward - rad_to_deg(atan2(mercer().x - g.here().x, g.here().y - mercer().y)), -180, 180)) < 8.0, "about where it should be: %d" % g.nav.rows[4].toward)
+	var left: int = g.nav.hack
 	g._key(KEY_X)
 	g.net.request_nav("fix", Vector2(100, 300))
-	check(await until(func(): return g.nav.hack > 0), "watch handed over")
-	check(g.nav.rows.size() == 4, "released navigator cannot write")
+	check(await until(func(): return g.nav.hack > left), "watch handed over")
+	check(g.nav.rows.size() == 5, "released navigator cannot write")
+
+
+func mercer() -> Vector2:
+	return g.finder.Beacons.LIST.MERCER.at
+
+
+## How far this machine's pointer is from where Mercer really is.
+func needle() -> float:
+	var away: Vector2 = mercer() - g.here()
+	return absf(wrapf(g.finder.loop - rad_to_deg(atan2(away.x, -away.y)) + g.heading(), -180, 180))
 
 
 func pilot() -> void:
@@ -174,11 +206,12 @@ func pilot() -> void:
 	turn.pressed = false
 	Input.parse_input_event(turn)
 	check(await until(func(): return g.nav.variation == -12 and posmod(g.heading() - g.compass(), 360) == 2), "the pilot's compass repeats the navigator's")
-	check(await until(func(): return g.nav.order == 0, 22.0), "restart clears pilot call")
+	check(await until(func(): return g.nav.order == 0, 45.0), "restart clears pilot call")
 
 
 func relief() -> void:
-	check(g.nav.rows.size() == 4 and g.nav.roger and g.nav.hack > 0, "one copy of each entry on reconnect")
+	check(g.nav.rows.size() == 5 and g.nav.roger and g.nav.hack > 0, "one copy of each entry on reconnect")
+	check(g.nav.rows[4].a == mercer() and g.nav.rows[4].kc == 325 and g.finder.way == g.finder.COMP and g.finder.kc == 325, "the bearing, its line and the radio compass as it was left")
 	check(g.nav.wind.y == 27 and g.nav.variation == -12, "the wind and the compass setting too")
 	check(abs(g.nav_time() - g.nav.hack) <= 10, "boarding does not restart the watch")
 	g._place_at(g.STATIONS[7].exit, 0.0)

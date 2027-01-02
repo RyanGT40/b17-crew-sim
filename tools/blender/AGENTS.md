@@ -98,6 +98,9 @@ The Wikimedia three-view drawing (Kaboldy, CC BY-SA) is not a good reference. It
   aerials.
 - **The navigator's drift meter looks down the tube that `props.py` stands on the nose floor.** `AT` in
   `drift_meter.gd` repeats where that is, and `pairs_check.gd` compares them.
+- **The radio compass's pointer is a node of its own,** `Nav_compass_needle`, with its origin on the spindle.
+  `b17_model.gd` turns it. `stores.py` paints the control box as `compass_box.gd` draws it over the chart, and
+  `pairs_check.gd` compares where the knobs are.
 - **`hull.py` reads `SEGS`, `LINTELS`, `LANE`, `DUCK` and `STATIONS` out of `layout.gd`.** After
   you change any of them, rebuild the interior so the floors and checks follow. It also repeats
   the sums in `ceiling_at()` (`layout.gd`) and the eye height in `crew.gd`, so change those

@@ -86,10 +86,10 @@ them), `sound.gd` and `tours.gd`.
 
 - **The chart never reads the bomber's position.** `navigation.gd` records marks in metres
   east and south of departure (world X/Z), independent of origin shifts. The chart reads in
-  statute miles and mph. `V` switches between the table and the window, and `G` between the table
-  and the drift meter. `Space` saves time, heading and airspeed at the sighting. A fix plotted
-  later must keep those readings, even if the navigator puts the aircraft on the wrong side of an
-  island.
+  statute miles and mph. `V` switches between the table and the window, `G` between the table
+  and the drift meter, and `L` between the table and the radio compass. `Space` saves time, heading
+  and airspeed at the sighting. A fix plotted later must keep those readings, even if the navigator
+  puts the aircraft on the wrong side of an island.
 - **Show the crew `compass()`, never `heading()`.** `heading()` is true, and nobody aboard can see
   it. The compass is out until the navigator sets the variation (`nav.variation`), which only the
   wind exercise leaves undone. The log takes down what the compass says, right or wrong.
@@ -98,6 +98,17 @@ them), `sound.gd` and `tours.gd`.
   keeps the wind it was inked with (`extra`). Its `course` and `mph` are the track and the airspeed,
   and its `steer` and `gs` allow for the wind, so the pilot is told `steer`. A drift reading is a row
   with no place on the chart: use `placed()` for anything drawn or clicked there.
+- **The radio compass works out a signal, and the errors come with it.** `pick()` in `radio_compass.gd` is
+  what a loop that tilts with the aircraft takes in from a beacon. The null, its two ends and the error in a
+  bank all come from that, so don't add or correct them anywhere else. Only `deviation()` is put in by hand.
+- **The set belongs to the aircraft.** On COMP every machine turns the loop for itself. On LOOP the
+  navigator's machine turns his at once and sends `set` when his hand has been still for half a second, so
+  the others lag behind him.
+- **A bearing is a row in the log.** `a` is the beacon, or `INF` until he lays it, and `b` is always `INF`.
+  `to` and `shift` are the time his line has been brought up to and how far that moved it. `carry()` works
+  that out from the heading and airspeed in the log and the noted wind, never from the real ones.
+- **`beacons.gd` feeds two receivers,** the navigator's and, through `nets()`, the radio operator's. A
+  flight's `beacons` says which are on the air. `"card": false` keeps a station off the operator's card.
 - **The log stays with the aircraft.** `nav.epoch` is the host tick at 08:00:00. `net.gd`
   checks the seat, epoch and request number before accepting an edit. It sends reliable,
   numbered edits and a full notebook on boarding. Keep the log out of the 20 Hz snapshots.

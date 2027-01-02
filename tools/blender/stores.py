@@ -196,45 +196,96 @@ def _(f):
 
 # --- nose -------------------------------------------------------------------------------------------
 
-@face("compass_box", 150, 190, 2.5)
+# Radio compass SCR-269-G, as the navigator had it. The control box is laid out from the dimensioned drawing
+# of the same panel in AN 08-30ARN7-2 (figure 2-6), in inches from its top left corner, and
+# scripts/compass_box.gd draws it again close up over his chart. The indicator's dial is 5 inches across.
+@face("compass_box", 190, 178, 2.5)
 def _(f):
+    q = 25.4
+
+    def arc(r, a0, a1, n=40):
+        return [(2.09 * q + math.sin(math.radians(a)) * r * q, 2.57 * q - math.cos(math.radians(a)) * r * q) for a in np.linspace(a0, a1, n)]
+
+    def bar(x, y, r, deg, long):
+        s, c = math.sin(math.radians(deg)), math.cos(math.radians(deg))
+        f.disc(x, y, r * 1.14, colour=(0.02, 0.02, 0.02), rough=0.5)
+        f.disc(x, y, r, colour=(0.055, 0.055, 0.06), height=2.0, rough=0.35)
+        f.path([(x - s * r * 0.7, y + c * r * 0.7), (x + s * long, y - c * long)], r * 0.62, colour=(0.075, 0.075, 0.08), height=2.5, rough=0.3)
+        f.path([(x + s * r * 0.3, y - c * r * 0.3), (x + s * long, y - c * long)], 1.1, colour=WHITE)
+
     f.fill(BLK, 0.5, seed=10, wrinkle=0.10)
-    f.rect(18, 14, 132, 62, 5, colour=(0.03, 0.03, 0.03), height=1.4, rough=0.35)
-    f.rect(24, 20, 126, 56, 3, colour=(0.80, 0.76, 0.60), height=-1.6, rough=0.25)
-    for r, figs in enumerate((("200", "260", "320", "410"), ("410", "520", "680", "850"), ("850", "1100", "1400", "1750"))):
-        y = 30 + r * 10
-        f.path([(28, y), (122, y)], 0.35, colour=INK)
-        for t in range(25):
-            f.path([(28 + t * 3.9, y), (28 + t * 3.9, y - (3.4 if t % 6 == 0 else 1.8))], 0.3, colour=INK)
-        for t, s in enumerate(figs):
-            f.text(s, 36 + t * 26, y - 4, 3.2, INK)
-    f.path([(66, 20), (66, 56)], 0.6, colour=(0.6, 0.08, 0.05))
-    f.text("RADIO CONTROL BOX BC-434-A", 75, 72, 4.6)
-    f.dial(40, 104, 22, 5, ["", "", ""], (150, 30), 0.6, title="TUNING")
-    f.knob(110, 104, 18)
-    for t, s in enumerate(("OFF", "COMP", "ANT", "LOOP")):
-        a = math.radians(160 - 47 * t)
-        f.text(s, 110 + math.cos(a) * 29, 106 - math.sin(a) * 27, 4.2)
-    for x, r, s in ((34, 12, "BAND"), (75, 12, "AUDIO"), (116, 16, "TUNE")):
-        f.knob(x, 152, r)
-        f.text(s, x, 176, 4.4)
-    corners(f, 8)
+    f.path(arc(1.61, -34, 34), 1.24 * q, colour=(0.03, 0.03, 0.03), height=1.4, rough=0.35)
+    f.path(arc(1.61, -33, 33), 1.06 * q, colour=(0.80, 0.76, 0.60), height=-1.6, rough=0.25)
+    for i in range(-18, 19):                 # the scale, parked at 300 kc
+        long = 0.34 if i % 10 == 0 else 0.24 if i % 5 == 0 else 0.14
+        f.path(arc(2.06, i * 2.4, i * 2.4, 1) + arc(2.06 - long, i * 2.4, i * 2.4, 1), 0.6 if i % 10 == 0 else 0.35, colour=INK)
+    for i in (-10, 0, 10):
+        x, y = arc(1.52, i * 2.4, i * 2.4, 1)[0]
+        f.text(str(300 + i), x, y + 2.4, 5.2, INK)
+    f.path(arc(1.10, 0, 0, 1) + arc(2.12, 0, 0, 1), 0.6, colour=(0.6, 0.08, 0.05))
+    bar(2.09 * q, 2.57 * q, 9.2, -118, 13.5)
+    for x, y, s in ((0.86, 2.99, "200-410"), (3.26, 2.61, "410-850"), (3.16, 3.16, "850-1750")):
+        f.text(s, x * q, y * q, 4.4)
+    f.knob(4.07 * q, 1.02 * q, 9)
+    f.text("LIGHTS", 4.07 * q, 1.68 * q, 4.2)
+    x, y, r = 6.05 * q, 1.39 * q, 1.18 * q     # the tuning meter
+    f.disc(x, y, r, colour=(0.03, 0.03, 0.03), height=2.4, rough=0.35)
+    f.disc(x, y, r * 0.86, colour=(0.80, 0.77, 0.66), height=-1.4, rough=0.25)
+    for t in range(11):
+        a = math.radians(-50 + 10 * t)
+        f.path([(x + math.sin(a) * r * 1.02, y + 16 - math.cos(a) * r * 1.02), (x + math.sin(a) * r * 1.16, y + 16 - math.cos(a) * r * 1.16)], 0.6, colour=INK)
+    f.text("TUNE FOR", x, y + 3, 3.4, INK)
+    f.text("MAXIMUM", x, y + 8, 3.4, INK)
+    f.path([(x, y + 16), (x + math.sin(math.radians(-50)) * r * 1.05, y + 16 - math.cos(math.radians(-50)) * r * 1.05)], 0.9, colour=INK)
+    f.disc(x, y + 16, 5, colour=(0.05, 0.05, 0.05), height=0.8, rough=0.35)
+    f.knob(4.36 * q, 3.57 * q, 16)
+    f.text("AUDIO", 4.14 * q, 4.5 * q, 4.6)
+    bar(6.48 * q, 3.57 * q, 9.2, 0, 13.0)
+    f.text("LOOP", 6.48 * q, 2.80 * q, 4.6)
+    f.text("L", 5.89 * q, 3.28 * q, 5.2)
+    f.text("R", 7.07 * q, 3.28 * q, 5.2)
+    x, y = 2.07 * q, 5.27 * q                  # the tuning crank
+    f.disc(x, y, 24, colour=(0.02, 0.02, 0.02), rough=0.5)
+    f.disc(x, y, 21, colour=(0.055, 0.055, 0.06), height=2.2, rough=0.35)
+    f.path([(x, y), (x - 1.27 * q * 0.80, y)], 7.0, colour=(0.10, 0.10, 0.10), height=2.0, rough=0.3)
+    f.disc(x - 1.27 * q * 0.80, y, 6.5, colour=(0.05, 0.05, 0.05), height=5.0, rough=0.25)
+    f.text("TUNING", x, 6.72 * q, 4.6)
+    f.disc(3.62 * q, 5.05 * q, 5.0, colour=(0.02, 0.02, 0.02), height=1.2, rough=0.35)
+    f.disc(3.62 * q, 5.05 * q, 3.6, colour=(0.05, 0.20, 0.09), height=0.8, rough=0.15)
+    bar(5.23 * q, 5.48 * q, 9.6, -72, 14.0)
+    for s, a in (("OFF", -72), ("COMP", -28), ("ANT", 20), ("LOOP", 66)):
+        f.text(s, (5.23 + math.sin(math.radians(a)) * 0.87) * q, (5.48 - math.cos(math.radians(a)) * 0.87) * q + 2, 4.6)
+    f.disc(6.89 * q, 5.5 * q, 6.4, colour=(0.02, 0.02, 0.02), rough=0.5)
+    f.disc(6.89 * q, 5.5 * q, 4.4, colour=(0.20, 0.05, 0.03), height=1.6, rough=0.3)
+    f.text("CONTROL", 6.85 * q, 6.02 * q, 3.6)
+    f.text("RADIO CONTROL BOX  BC-434-A", 5.05 * q, 6.72 * q, 3.8)
+    for x, y in ((0.27, 0.27), (7.23, 6.73), (0.27, 6.73)):
+        f.screw(x * q, y * q, 2.4)
 
 
-@face("compass_ind", 96, 96, 3)
+# Without its pointer, which turns in the game: compass_needle in props.py.
+@face("compass_ind", 143, 143, 2.6)
 def _(f):
+    c, r = 71.5, 58.7
     f.fill((0.06, 0.06, 0.062), 0.4, seed=11)
-    f.disc(48, 48, 44, colour=(0.04, 0.04, 0.04), height=1.8, rough=0.35)
-    f.disc(48, 48, 39, colour=(0.03, 0.03, 0.032), height=-1.0, rough=0.2)
-    for d in range(0, 360, 5):
-        a = math.radians(90 - d)
-        r0 = 30 if d % 30 == 0 else 33.5 if d % 10 == 0 else 35.5
-        f.path([(48 + math.cos(a) * r0, 48 - math.sin(a) * r0), (48 + math.cos(a) * 37.5, 48 - math.sin(a) * 37.5)], 0.7 if d % 30 == 0 else 0.4, colour=WHITE)
+    f.disc(c, c, r + 7.5, colour=(0.04, 0.04, 0.04), height=1.8, rough=0.35)
+    f.disc(c, c, r + 2.6, colour=(0.03, 0.03, 0.032), height=-1.0, rough=0.2)
+    glow = (0.86, 0.80, 0.58)
+    for d in range(0, 360, 2):
+        a = math.radians(d)
+        r0 = r - (6.9 if d % 30 == 0 else 5.0 if d % 10 == 0 else 2.3)
+        f.path([(c + math.sin(a) * r0, c - math.cos(a) * r0), (c + math.sin(a) * r, c - math.cos(a) * r)], 0.8 if d % 10 == 0 else 0.45, colour=glow)
         if d % 30 == 0:
-            f.text(str(d // 10), 48 + math.cos(a) * 24.5, 50 - math.sin(a) * 24.5, 5, WHITE)
-    a = math.radians(90 - 32)
-    f.path([(48 - math.cos(a) * 20, 48 + math.sin(a) * 20), (48 + math.cos(a) * 30, 48 - math.sin(a) * 30)], 1.8, colour=(0.82, 0.62, 0.10))
-    f.disc(48, 48, 4, colour=(0.10, 0.10, 0.10), height=0.6)
+            f.text(str(d), c + math.sin(a) * (r - 13.3), c - math.cos(a) * (r - 13.3) + 2.8, 6.2, glow)
+    for t in range(25):                      # the index at the top is the nose
+        w = 3.7 * (1 - t / 24)
+        f.path([(c - w, c - r - 5.6 + t * 0.24), (c + w, c - r - 5.6 + t * 0.24)], 0.4, colour=(0.84, 0.46, 0.26))
+    f.text("RADIO COMPASS", c, c + 22, 5.4, glow)
+    f.disc(132.5, 10.5, 7.6, colour=(0.02, 0.02, 0.02), height=1.2, rough=0.5)
+    f.disc(132.5, 10.5, 6.0, colour=(0.10, 0.10, 0.105), height=2.0, rough=0.35)
+    f.text("VAR.", 132.5, 12.2, 3.6)
+    for x, y in ((6.5, 6.5), (6.5, 136.5), (136.5, 136.5)):
+        f.screw(x, y, 2.4)
 
 
 @face("compass_card", 120, 170, 3)

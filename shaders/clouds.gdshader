@@ -50,9 +50,11 @@ vec3 scatter(vec3 p, float edge, float distance_m, float facing) {
 // Premultiplied sunlight, sky fill and coverage along the ray up to the first solid surface.
 vec4 trace_banks(vec3 d, float limit) {
 	float dy = abs(d.y) < 0.00001 ? 0.00001 : d.y;
-	vec2 ends = (vec2(500.0, 3160.0) - cloud_origin.y) / dy;
+	bool solid = cloud_deck.w > 0.5;
+	float reach = solid ? 60000.0 : 23000.0;
+	vec2 ends = ((solid ? cloud_deck.xy + vec2(-40.0, 140.0) : vec2(500.0, 3160.0)) - cloud_origin.y) / dy;
 	float t = max(12.0, min(ends.x, ends.y));
-	float stop = min(min(limit, 23000.0), max(ends.x, ends.y));
+	float stop = min(min(limit, reach), max(ends.x, ends.y));
 	// 200 m behind the front's edge the banks have gone into its cloud (bank_density).
 	// March only the part of the ray in front of that.
 	float toward = dot(d.xz, storm_edge.xy);
@@ -88,7 +90,7 @@ vec4 trace_banks(vec3 d, float limit) {
 		if (density > 0.0) {
 			float cover = 1.0 - exp(-stride * density / 30.0);
 			// Fade the whole bank into the distance, not each step independently.
-			float weight = clear * cover * (1.0 - smoothstep(15000.0, 23000.0, at));
+			float weight = clear * cover * (1.0 - smoothstep(0.65 * reach, reach, at));
 			light += weight * scatter(p, raw + detail_at(p), at, facing);
 			opacity += weight;
 			clear *= 1.0 - cover;

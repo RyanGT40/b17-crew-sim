@@ -5,10 +5,11 @@ const Cockpit = preload("res://scripts/cockpit.gd")
 const Radio = preload("res://scripts/radio.gd")
 const Sticks = preload("res://scripts/sticks.gd")
 const Seats = preload("res://scripts/seats.gd")
+const RadioCompass = preload("res://scripts/radio_compass.gd")
 
 var g
 const POINTER := 77      # the device number on clicks made with the gamepad
-const POINTED := ["title", "lost", "chart", "radio"]   # seats worked with a pointer
+const POINTED := ["title", "lost", "chart", "compass", "radio"]   # seats worked with a pointer
 var pointer := Vector2.INF
 var _pad_zoom := false
 var real_mouse := true     # the checks turn it off, so a hand on the desk can't disturb them
@@ -111,7 +112,8 @@ func unhandled(event: InputEvent) -> void:
 				g.dragging = false
 				g.firing = false
 	elif event is InputEventKey and event.pressed:
-		var repeat: bool = g.mode == "radio" and event.physical_keycode in [KEY_LEFT, KEY_RIGHT, KEY_COMMA, KEY_PERIOD]
+		var held_down := {"radio": [KEY_LEFT, KEY_RIGHT, KEY_COMMA, KEY_PERIOD], "compass": [KEY_UP, KEY_DOWN, KEY_COMMA, KEY_PERIOD]}
+		var repeat: bool = event.physical_keycode in held_down.get(seat(), [])
 		if not event.echo or repeat:
 			key(event.physical_keycode)
 
@@ -124,7 +126,7 @@ func seat() -> String:
 		return "lost"
 	match g.mode:
 		"pilot": return "ground" if g.bomber.down else "air"
-		"nav": return "window" if g.nav_window else "drift" if g.nav_drift else "chart"
+		"nav": return "window" if g.nav_window else "drift" if g.nav_drift else "compass" if g.desk.box.visible else "chart"
 		"radio": return "radio" if g.radio_desk.visible else "cabin"
 		"gun": return "sight" if g.optics else "nose" if g.STATIONS[g.cur].get("bomb", false) else "gun"
 	return "walk"
@@ -296,10 +298,25 @@ func frame(dt: float) -> void:
 		turn.x += (held(KEY_RIGHT) - held(KEY_LEFT)) * 0.1
 	if turn != Vector2.ZERO and not here in POINTED:
 		look(turn * Sticks.TURN * dt)
+	if g.mode == "nav":
+		g.finder.hand = _loop_switch(turn.x) if here == "compass" else 0.0
 	# Show the picture once by itself, but never over someone's flying.
 	if g.sticks.on_pad and not g.guide.shown and g.guide.mode == "" and g.started and not g.dead and g.tour == "" and not g.lesson.visible and (g.mode != "pilot" or g.bomber.parked):
 		g.guide.open("picture")
 	g.guide.step(dt)
+
+
+## The radio compass's L-R switch: held over it turns the loop slowly, and pushed in as well, fast.
+func _loop_switch(stick: float) -> float:
+	var way: float = held(KEY_RIGHT) - held(KEY_LEFT)
+	var fast := held(KEY_SHIFT) > 0.0
+	if way == 0.0 and absf(stick) > 0.1:
+		way = signf(stick)
+		fast = absf(stick) > 0.7
+	elif way == 0.0:
+		way = signf(g.desk.box.press)
+		fast = absf(g.desk.box.press) > 1.0
+	return way * (RadioCompass.FAST if fast else RadioCompass.SLOW)
 
 
 func key(k: Key) -> void:
@@ -342,6 +359,8 @@ func key(k: Key) -> void:
 		g._set_window(not g.nav_window)
 	elif k == KEY_G and g.mode == "nav" and not g.lesson.visible:
 		g._set_drift(not g.nav_drift)
+	elif k == KEY_L and g.mode == "nav" and not g.lesson.visible:
+		g._set_finder(seat() != "compass")
 	elif g.mode == "nav" and g.nav_drift:
 		if k == KEY_SPACE:
 			g.drift.take()

@@ -40,6 +40,10 @@ for the repeat. You can pass on an incomplete message. The crew will see the gap
 | Red Crown | 5350 kc | 20 seconds past |
 | Mercer | 325 kc | Every 10 seconds |
 
+Mercer is a radio beacon: its call is MR, and the long dash after it is for taking bearings on. It’s on band 1,
+with two more that aren’t on your card, Anvil on 290 kc and East Bank on 378. The navigator has
+[a set of his own](navigator.md#find-yourself-by-radio) that shows which way they lie.
+
 | Control | Use |
 |---|---|
 | **P**, **O**, **D** | Power, CW oscillator, dial lamp. Without the oscillator you won’t hear Morse. |
@@ -88,12 +92,12 @@ are a game figure too.
 
 ## Later stages
 
-The [storm mission](storm.md) has taken a first piece from three of these: the key, courses from the
-ground, and answers that depend on where the bomber is.
+The [storm mission](storm.md) has taken a first piece from two of these: the key, and answers that depend on
+where the bomber is. Stage 3, radio navigation, went to the navigator, who has
+[the radio compass](navigator.md#find-yourself-by-radio). He can also plot the courses you get from the ground.
 
 | Stage | What the operator gets |
 |---|---|
 | 2. Transmitting | The BC-375, sending words by Morse, position reports from the navigator, and orders to keep radio silence |
-| 3. Radio navigation | Station identification, and bearings the navigator can plot |
 | 4. Failures | Damaged aerials and power, and distress calls |
 | 5. Missions | Traffic that follows what is happening in the flight |

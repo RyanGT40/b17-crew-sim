@@ -3,10 +3,12 @@ extends Control
 ## Panning, magnification and the two points under the dividers are local to the reader.
 const Nav = preload("res://scripts/navigation.gd")
 const Field = preload("res://scripts/field.gd")
+const Beacons = preload("res://scripts/beacons.gd")
 const PAPER = preload("res://shaders/chart.gdshader")
 const INK := Color("283835")
 const LEAD := Color("2c3850")
 const RED := Color("9a3426")
+const GREEN := Color("2a6449")   # lines of position
 const GRID := Color(0.12, 0.20, 0.22, 0.29)
 const INITIAL := Vector2(0, -6250)
 const METRES := 33.0
@@ -29,6 +31,9 @@ var selected := 0
 var pin := Vector2.INF
 var tip := Vector2.INF
 var dividers := false
+var swing := false       # the line under the pencil is a bearing from a station, not a leg
+var ghost := {}          # a bearing held over a station, before it is laid
+var picked := 0          # the bearing the navigator has in hand
 var mph := 235
 var occupied: Array[Rect2] = []
 
@@ -77,9 +82,26 @@ func to_screen(world: Vector2) -> Vector2:
 	return get_global_transform_with_canvas() * point(world)
 
 
-## The rows of the log that are marks on the paper. A drift reading is an angle, and has no place.
+## The rows of the log that are marks on the paper. A drift reading is an angle, and has no place. A
+## bearing is a line.
 func placed() -> Array:
-	return nav.rows.filter(func(r): return r.kind != "drift")
+	return nav.rows.filter(func(r): return not r.kind in ["drift", "bearing"])
+
+
+## The bearings that have been laid from a station.
+func lines() -> Array:
+	return nav.rows.filter(func(r): return r.kind == "bearing" and r.a.is_finite())
+
+
+## A station to lay a bearing from: a beacon, or Sable, whose direction finder gives the course home.
+func station_at(p: Vector2) -> Vector2:
+	var best := 16.0
+	var out := Vector2.INF
+	for at: Vector2 in Beacons.LIST.values().map(func(b): return b.at) + [Field.CENTRE]:
+		if p.distance_to(point(at)) < best:
+			best = p.distance_to(point(at))
+			out = at
+	return out
 
 
 ## Snap only to the crew's own pinpricks, never to a coastline or the aeroplane.
@@ -92,8 +114,9 @@ func snap(p: Vector2) -> Vector2:
 			if d < best:
 				best = d
 				out = mark
-	if p.distance_to(point(Field.CENTRE)) < best:
-		return Field.CENTRE
+	for at: Vector2 in [Field.CENTRE] + Beacons.LIST.values().map(func(b): return b.at):
+		if p.distance_to(point(at)) < best:
+			return at
 	if p.distance_to(point(Vector2.ZERO)) < best:
 		return Vector2.ZERO
 	return out
@@ -108,6 +131,19 @@ func nearest(p: Vector2) -> int:
 			q = Geometry2D.get_closest_point_to_segment(p, q, point(r.b))
 		if q.distance_to(p) <= best:
 			best = q.distance_to(p)
+			id = r.id
+	return id if id else nearest_line(p)
+
+
+func nearest_line(p: Vector2) -> int:
+	var best := 11.0
+	var id := 0
+	for r in lines():
+		var line: Array = Nav.line(r)
+		var off: Vector2 = p - point(line[0])
+		var away := absf(off.cross(line[1])) if r.both or off.dot(line[1]) > 0 else off.length()
+		if away <= best:
+			best = away
 			id = r.id
 	return id
 
@@ -183,6 +219,11 @@ func _draw() -> void:
 		draw_line(dp - 11 * v, dp + 11 * v, RED, 1.5, true)
 	_label(dp + Vector2(-127 if pin == Vector2.ZERO else -70, 0), "D.P." if nav.ground else "D.P.  0800", 15, RED)
 	_airfield()
+	_beacons()
+	for r in lines():
+		_bearing(r)
+	if ghost:
+		_ray(point(ghost.at), -Nav.toward(ghost.toward), ghost.both, RED, 1.6, 7.0)
 	for r in placed():
 		occupied.append(Rect2(point(r.b) - Vector2(9, 9), Vector2(18, 18)))
 	for r in placed():
@@ -201,6 +242,76 @@ func _draw() -> void:
 	if pin.is_finite() and tip.is_finite():
 		_plotter(point(pin), point(tip))
 	draw_rect(Rect2(Vector2.ZERO, size), INK, false, 3)
+
+
+## The usual symbol for a radio beacon, rings of dots round a point, with a box for its call.
+func _beacons() -> void:
+	for name in Beacons.LIST:
+		var b: Dictionary = Beacons.LIST[name]
+		var c := point(b.at)
+		draw_circle(c, 2.5, GREEN)
+		for ring in [7, 12]:
+			for i in ring * 2:
+				draw_circle(c + Vector2.from_angle(i * PI / ring) * ring, 0.9, GREEN)
+		var text := "%s %d" % [b.call, b.kc]
+		var w := type.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8
+		var side := -1 if b.at.x > 0 else 1
+		var box := Rect2(c + Vector2(18 if side > 0 else -18 - w, -8), Vector2(w, 16))
+		draw_rect(box, Color(0.95, 0.92, 0.80, 0.8))
+		draw_rect(box, GREEN, false, 1.0)
+		_label(box.get_center(), text, 13, GREEN)
+		occupied.append(box)
+		occupied.append(Rect2(c - Vector2(12, 12), Vector2(24, 24)))
+
+
+## A line on the paper from a station outwards, to the edge of the sheet. both: and the other way.
+func _ray(from: Vector2, way: Vector2, both: bool, col: Color, wide: float, dash := 0.0) -> void:
+	var far := from.distance_to(size / 2) + size.length()
+	var start := from - way * far if both else from
+	if dash > 0.0:
+		draw_dashed_line(start, from + way * far, col, wide, dash)
+	else:
+		draw_line(start, from + way * far, col, wide, true)
+
+
+## Once there is a fix as late as this line, it has done its work, and it's drawn faintly.
+func spent(r: Dictionary) -> bool:
+	return nav.rows.any(func(f): return f.kind == "fix" and f.at >= r.to)
+
+
+func _bearing(r: Dictionary) -> void:
+	var line: Array = Nav.line(r)
+	var from := point(line[0])
+	var way: Vector2 = line[1]
+	var done := spent(r)
+	var col := RED if r.id == picked else Color(GREEN, 0.38 if done else 1.0)
+	if r.to != r.at:
+		_ray(point(r.a), way, r.both, Color(GREEN, 0.3), 1.0, 5.0)
+	_ray(from, way, r.both, col, 1.3 if done else 1.9)
+	if done:
+		return
+	var side := way.orthogonal() * 10
+	var places := []
+	for reach in [130, 200, 270, 90, 340, 420, 500]:
+		for ends in ([1, -1] if r.both else [1]):
+			places.append(from + way * reach * ends + side)
+			places.append(from + way * reach * ends - side)
+	_along(places, way, Nav.clock(r.at) + ("" if r.to == r.at else " to " + Nav.clock(r.to)), 12, col)
+
+
+## A note written along a line, the right way up, in the first place where nothing is in its way.
+func _along(places: Array, way: Vector2, text: String, px: int, col: Color) -> void:
+	var run := way if way.x >= 0 else -way
+	var wide := type.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var bounds := Rect2(Vector2.ZERO, size).grow(-3)
+	for p: Vector2 in places:
+		var boxes := range(-4, 5).map(func(i): return Rect2(p + run * wide * i / 9.0 - Vector2(8, 7), Vector2(16, 14)))
+		if boxes.all(func(box): return bounds.encloses(box) and not occupied.any(func(r): return r.intersects(box))):
+			occupied.append_array(boxes)
+			draw_set_transform(p, run.angle())
+			_label(Vector2.ZERO, text, px, col)
+			draw_set_transform(Vector2.ZERO)
+			return
 
 
 ## The usual symbol for an airfield, a ring with its runway drawn through it.
@@ -249,6 +360,9 @@ func _plotter(a: Vector2, b: Vector2) -> void:
 	for v in [Vector2.RIGHT, Vector2.UP]:
 		draw_line(a - v * 38, a + v * 38, INK, 1, true)
 	if a.distance_to(b) < 2:
+		return
+	if swing:
+		_ray(a, d, false, RED, 1.8, 6.0)
 		return
 	draw_dashed_line(a, b, RED, 1.8, 6.0)
 	draw_line(a, a + d * r, RED, 2, true)

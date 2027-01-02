@@ -12,8 +12,9 @@ const VARIATION := -10   # of the compass over the strait, degrees, east positiv
 const MOST_SET := 30     # as far as the knob on the master indicator turns
 const MOST_DRIFT := 40   # the end of the drift meter's scale
 const MOST_WIND := 60    # the edge of the flight computer's disc, mph
+const SET_OFF := [0, 0, 300, 6, 0.0]   # the radio compass as a flight finds it: switch, band, kilocycles, volume, loop
 
-var ground := false     # the flight began on the ground, so nobody was at D.P. at 0800
+var ground := false     # the flight began somewhere else, so nobody was at D.P. at 0800
 var epoch := 0          # host tick at 0800
 var revision := 0       # also the serial number of the last edit
 var rows := []          # ink on the chart and the corresponding lines of the log
@@ -24,15 +25,20 @@ var call_id := 0        # a repeated call needs a fresh readback
 var roger := false
 var wind := Vector2i.ZERO    # as the navigator found it: the bearing it blows FROM, and mph. Legs inked from now on allow for it
 var variation := VARIATION   # as set on the master indicator. Set right, the compass reads true
+var finder := SET_OFF        # how the radio compass was last left. radio_compass.gd works it
 
 
-func reset(tick: int, from_ground := false, set_to := VARIATION) -> void:
+## estimate: where the crew thinks it is at 0800, with the heading and airspeed then, if that's in doubt.
+func reset(tick: int, from_ground := false, set_to := VARIATION, estimate := []) -> void:
 	epoch = tick
 	ground = from_ground
 	wind = Vector2i.ZERO
 	variation = set_to
+	finder = SET_OFF
 	revision = 0
 	rows.clear()
+	if estimate:
+		rows.append(_row([-1, "dr", estimate[0], estimate[0], 0, estimate[1], estimate[2], 0]))
 	hack = 0
 	readings = Vector2i(0, 235)
 	order = 0
@@ -75,6 +81,12 @@ static func allow(track: int, mph: int, from: Vector2i) -> Vector2i:
 static func drift_line(reading: Dictionary) -> Array:
 	var over := toward(reading.course + reading.drift)
 	return [(toward(reading.course) - over * cos(deg_to_rad(reading.drift))) * reading.mph, over]
+
+
+## Where a bearing puts the aircraft: somewhere on a line through the station. Gives a point on it and
+## the way from the station out towards the aircraft. A bearing by the loop alone may be either way.
+static func line(row: Dictionary) -> Array:
+	return [row.a + row.shift, -toward(row.toward)]
 
 
 static func wind_text(from: Vector2i) -> String:
@@ -147,6 +159,32 @@ func edit(op: String, a: Vector2, b: Vector2, value: int, base: int, now: int, h
 		"variation":
 			if absi(value) == 1 and absi(variation + value) <= MOST_SET:
 				return [n, op, variation + value]
+		"set":
+			# value: the function switch, and four times the band. base: kilocycles. a: the loop, and the volume.
+			if value >= 0 and value < 12 and base >= 200 and base <= 1750 and a.is_finite():
+				return [n, op, [value % 4, value / 4, base, clampi(roundi(a.y), 0, 10), fposmod(a.x, 360.0)]]
+		"bearing":
+			# value: the pointer, from the nose. base: twice the kilocycles, and one more if the set knew which
+			# way the station lay. The log adds the compass. It doesn't know where any station is.
+			if rows.size() < MAX_ROWS and value >= 0 and value < 360 and base >= 400 and base <= 3501:
+				return [n, op, Vector2.INF, Vector2.INF, now, heading, mph, [posmod(heading + value, 360), base / 2, base % 2 == 0, now, Vector2.ZERO]]
+		"given":
+			# One that somebody else took, such as the course to steer for a station.
+			if rows.size() < MAX_ROWS and _on_paper(a) and value >= 0 and value < 360:
+				var seen := hack if base == WATCH else now
+				var by := readings if base == WATCH else Vector2i(heading, mph)
+				return [n, "bearing", a, Vector2.INF, seen, by.x, by.y, [value, 0, false, seen, Vector2.ZERO]]
+		"lay":
+			if find_row(value).get("kind") == "bearing" and _on_paper(a):
+				return [n, op, value, a]
+		"bring":
+			var row := find_row(value)
+			if row.get("kind") == "bearing" and row.a.is_finite():
+				var last := latest()
+				if row.to != row.at:
+					return [n, op, value, row.at, Vector2.ZERO]
+				if last > row.at:
+					return [n, op, value, last, carry(row, last)]
 		"leg", "fix", "dr":
 			if rows.size() >= MAX_ROWS or not a.is_finite() or a.length() > 1000000.0:
 				return []
@@ -163,14 +201,41 @@ func edit(op: String, a: Vector2, b: Vector2, value: int, base: int, now: int, h
 	return []
 
 
+static func _on_paper(p: Vector2) -> bool:
+	return p.is_finite() and p.length() <= 1000000.0
+
+
+## The time of the last bearing in the log.
+func latest() -> int:
+	var t := -1
+	for row in rows:
+		if row.kind == "bearing":
+			t = maxi(t, row.at)
+	return t
+
+
+## How far the aircraft has gone since a bearing, by the heading and airspeed logged with it and the wind
+## the navigator has noted. His line goes as far, without turning.
+func carry(row: Dictionary, until: int) -> Vector2:
+	return (toward(row.course) * row.mph - toward(wind.x) * wind.y) * MILE / 3600.0 * (until - row.at)
+
+
 ## A leg keeps the wind it was worked with (e[7]). course is its track, steer what the pilot is told,
 ## mph the speed through the air and gs over the ground. For an observation, course and mph are what
-## the compass and the airspeed dial read, and a drift reading has the angle in e[7].
+## the compass and the airspeed dial read, and a drift reading has the angle in e[7]. A bearing has the
+## station's true bearing there, its frequency, whether it may be the opposite one, and if the line has
+## been brought up to a later time, that time and how far it was moved.
 func _row(e: Array) -> Dictionary:
 	var row := {"id": e[0], "kind": e[1], "a": e[2], "b": e[3], "at": e[4], "course": e[5], "mph": e[6], "extra": e[7],
 		"steer": e[5], "gs": e[6], "eta": e[4]}
 	if row.kind == "drift":
 		row.drift = e[7]
+	elif row.kind == "bearing":
+		row.toward = e[7][0]
+		row.kc = e[7][1]
+		row.both = e[7][2]
+		row.to = e[7][3]
+		row.shift = e[7][4]
 	elif row.kind == "leg":
 		var plan := allow(row.course, row.mph, e[7])
 		row.steer = plan.x
@@ -197,6 +262,14 @@ func apply(e: Array) -> void:
 			wind = e[2]
 		"variation":
 			variation = e[2]
+		"set":
+			finder = e[2]
+		"lay", "bring":
+			var i := rows.find(find_row(e[2]))
+			if i >= 0:
+				var r: Dictionary = rows[i]
+				var extra: Array = r.extra.slice(0, 3) + ([r.at, Vector2.ZERO] if e[1] == "lay" else [e[3], e[4]])
+				rows[i] = _row([r.id, r.kind, e[3] if e[1] == "lay" else r.a, r.b, r.at, r.course, r.mph, extra])
 		"erase":
 			rows.erase(find_row(e[2]))
 			if order == e[2]:
@@ -204,6 +277,9 @@ func apply(e: Array) -> void:
 				roger = false
 		_:
 			rows.append(_row(e))
+			if e[1] == "bearing":   # as good as marking the watch, so a fix made from it has its time
+				hack = e[4]
+				readings = Vector2i(e[5], e[6])
 	changed.emit(e[1])
 
 
@@ -212,12 +288,13 @@ func pack() -> Array:
 	var ink := []
 	for r in rows:
 		ink.append([r.id, r.kind, r.a, r.b, r.at, r.course, r.mph, r.extra])
-	return [epoch, revision, hack, readings, order, call_id, roger, ink, ground, wind, variation]
+	return [epoch, revision, hack, readings, order, call_id, roger, ink, ground, wind, variation, finder]
 
 
 func unpack(p: Array) -> void:
 	reset(p[0], p[8], p[10])
 	wind = p[9]
+	finder = p[11]
 	revision = p[1]
 	hack = p[2]
 	readings = p[3]

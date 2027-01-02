@@ -1,16 +1,20 @@
 extends Node3D
-## The ditched crew: a yellow dinghy with three men in it, the dye they've put in the water (the
+## The ditched crew: a yellow dinghy with three men in it waving, the dye they've put in the water (the
 ## sea shader paints that) and their red flares.
+const Figure = preload("res://scripts/figure.gd")
 const Geo = preload("res://scripts/geo.gd")
 const Lamps = preload("res://scripts/lamps.gd")
 ## The wartime M11 parachute flare burned for 30 seconds, falling six feet a second (docs/storm.md).
 const BURN := 30.0
 const FALL := 1.83
+## Where each man sits and which way he faces: one at each end and one amidships, feet to the middle.
+const SEATS := [[Vector3(0.0, 0.12, -1.02), PI], [Vector3(0.0, 0.12, 1.02), 0.0], [Vector3(0.46, 0.12, 0.0), PI / 2]]
+const CLEAR := 900.0         # metres past which nobody could see an arm move
 
 var g   # main.gd
 var at := Vector2.INF       # metres east and south of the departure point
 var _raft := Node3D.new()
-var _arms := []
+var _men := []
 var _star: MultiMeshInstance3D
 var lit := INF              # seconds since the last flare went up
 var _puff := 0.0
@@ -22,22 +26,16 @@ func _ready() -> void:
 	var yellow := Geo.mat(Color("e8a21c"), 0.0, 0.6)
 	var tube := Geo.torus(_raft, 0.95, 0.24, yellow, Vector3(0, 0.2, 0), Vector3.ZERO)
 	tube.scale = Vector3(0.85, 1, 1.75)
-	Geo.box(_raft, Vector3(1.3, 0.06, 2.7), Geo.mat(Color("4a3d20"), 0.0, 0.9), Vector3(0, 0.08, 0))
-	var jacket := Geo.mat(Color("4b3a28"), 0.0, 0.9)
-	var vest := Geo.mat(Color("f0c02a"), 0.0, 0.8)
-	var skin := Geo.mat(Color("c9a27e"), 0.0, 0.7)
-	for i in 3:
-		var man := Node3D.new()
-		man.position = Vector3([-0.12, 0.14, -0.05][i], 0.12, [-0.85, 0.0, 0.85][i])
+	var boards := Geo.cyl(_raft, 0.95, 0.95, 0.05, Geo.mat(Color("4a3d20"), 0.0, 0.9), Vector3(0, 0.08, 0), Vector3.ZERO, 24)
+	boards.scale = tube.scale
+	for seat in SEATS:
+		var man := Figure.new()
+		man.position = seat[0]
+		man.rotation.y = seat[1]
+		man.wear(false, false, false)
 		_raft.add_child(man)
-		Geo.cyl(man, 0.19, 0.22, 0.62, jacket, Vector3(0, 0.33, 0), Vector3.ZERO, 10)
-		Geo.box(man, Vector3(0.36, 0.34, 0.30), vest, Vector3(0, 0.42, 0))
-		Geo.sphere(man, 0.12, skin, Vector3(0, 0.78, 0), 12)
-		var arm := Node3D.new()
-		arm.position = Vector3(0.2, 0.58, 0)
-		man.add_child(arm)
-		Geo.box(arm, Vector3(0.09, 0.62, 0.09), jacket, Vector3(0, 0.31, 0))
-		_arms.append(arm)
+		man.pose(waving(_men.size(), 0.0))
+		_men.append(man)
 	_star = Lamps.make([[Vector3.ZERO, 5.0, Color(2.6, 0.07, 0.04), false, 1.7]])
 	add_child(_star)
 	hide()
@@ -47,6 +45,34 @@ func begin(flight: Dictionary) -> void:
 	at = flight.get("dinghy", Vector2.INF)
 	visible = at.is_finite()
 	lit = INF
+
+
+## Sitting on the floor with his back to the side and his knees up, one arm waving over his head.
+static func waving(i: int, t: float) -> Figure.Pose:
+	var p := Figure.Pose.new()
+	var beat := t * (4.0 + i) + i * 2.0
+	var up := i % 2                             # which arm
+	p.hips = Vector3(0, 0.12, 0)
+	p.seat = Quaternion.from_euler(Vector3(0.25, 0, 0))
+	p.chest = Quaternion.from_euler(Vector3(0.02, 0.10 * sin(beat), 0.05 * sin(beat)))
+	p.look = Quaternion.from_euler(Vector3(0.35, 0.25 * sin(t * 0.4 + i * 2.1), 0))
+	p.eye = Vector3(0, 0.80, 0.02)
+	for s in 2:
+		var q := 1.0 if s else -1.0
+		p.foot[s] = Vector3(q * 0.13, 0.0, -0.58 - 0.05 * s)
+		p.sole[s] = Quaternion.from_euler(Vector3(0, -0.15 * q, 0))
+		p.knee[s] = Vector3(q * 0.28, 1.0, -0.6)
+		if s == up:
+			p.hand[s] = Vector3(q * (0.26 + 0.22 * sin(beat)), 1.12 - 0.05 * absf(sin(beat)), -0.10)
+			p.palm[s] = Figure.hold(s, Vector3(-q, 0.2, 0), Vector3(0, 0, -1))
+			p.elbow[s] = Vector3(q * 0.7, 0.6, -0.1)
+			p.curl[s] = 0.1
+		else:                                   # the other holds on
+			p.hand[s] = Vector3(q * 0.44, 0.30, -0.02)
+			p.palm[s] = Figure.hold(s, Vector3(0, 0.1, -1), Vector3(0, -1, 0))
+			p.elbow[s] = Vector3(q * 0.7, 0.4, 0.5)
+			p.curl[s] = 0.4
+	return p
 
 
 func shift(origin: Vector2) -> void:
@@ -70,10 +96,11 @@ func draw(dt: float) -> void:
 	if not visible:
 		return
 	var t := Time.get_ticks_msec() / 1000.0
-	_raft.position.y = 0.16 * sin(t * 1.1)
-	_raft.rotation = Vector3(0.07 * sin(t * 1.3), 0.5 + 0.2 * sin(t * 0.21), 0.09 * sin(t * 0.9 + 1.0))
-	for i in _arms.size():
-		_arms[i].rotation = Vector3(0, 0, 0.5 * sin(t * (4.0 + i) + i * 2.0))
+	_raft.position.y = 0.07 + 0.05 * sin(t * 1.1)          # its floor stays above the sea
+	_raft.rotation = Vector3(0.04 * sin(t * 1.3), 0.5 + 0.2 * sin(t * 0.21), 0.05 * sin(t * 0.9 + 1.0))
+	if g.cam.global_position.distance_to(global_position) < CLEAR:
+		for i in _men.size():
+			_men[i].pose(waving(i, t))
 	lit += dt
 	_star.visible = burning()
 	if not burning():

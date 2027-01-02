@@ -30,6 +30,7 @@ Lag test results on the B-17 so far:
 - Through `tools/check.py` on `0163a11`, which changed no game code, one run: 27 kills with 137 hits
   from 328 shots (42%)
 - With the drift meter and the compass variation, one run: 24 kills with 127 hits from 320 shots (40%)
+- With the crew figures, two runs: 24 kills with 122 hits from 289 shots (42%), and 22 with 110 from 268 (41%)
 
 Single runs vary a lot, so compare several, and compare hit rates (37 to 46% in all of these with
 lag compensation on, 6% without) before kills.
@@ -40,6 +41,18 @@ The view jumps when a client takes the pilot seat (known, and listed in
 second jump of about 1.75 m often followed. That is one tick's travel: an input came late, so the
 host repeated the last one and flew a step the pilot never had. `late_inputs()` in
 `flight_check.gd` covers it.
+
+## The co-op checks on a busy PC
+
+They pace two players in real time. When a pilot's input is late the host repeats his last one, and his
+own machine is then corrected by the distance flown in a tick or more. `landing_crew_foul` allows 0.5 m:
+
+| While it ran | Largest correction |
+|---|---:|
+| Nothing else, two runs | 0.001 m |
+| Blender building the crew, two runs | 1.9 and 1.5 m, so it failed |
+
+Leave the PC alone during that group, and run a failure again before looking for a fault.
 
 ## Warnings at exit
 
@@ -56,9 +69,13 @@ at 08:00:00, before you get there. At 235 mph the example route goes north to Ga
 at 08:01:20, then 019° true to Fish Hook at 08:02:09. The log assumes straight legs. The
 scripted flight on `2b62ba4` missed those points by 4.8 m and 204.0 m at the planned times.
 
-[Finding the wind](../navigator.md#find-the-wind) hasn't been tried by hand. In `wind_check.gd` the
-scripted navigator turns the grid to match how points of the sea cross the picture, and reads 6° and
-2° where the drift is 6.2° and 2.1°. He finds 249°/29 where the wind is 250°/30:
+[Finding the wind](../navigator.md#find-the-wind) has been tried by hand, on `b7c60d3`. The grid could
+be lined up on the foam by eye, both at 1x and magnified, and the player thought there may be time to
+do it alone. No wind found by hand has been recorded yet.
+
+In `wind_check.gd` the scripted navigator turns the grid to match how points of the sea cross the
+picture, and reads 6° and 2° where the drift is 6.2° and 2.1°. He finds 249°/29 where the wind is
+250°/30:
 
 | Leg | By the wind he found | By the sums for still air |
 |---|---:|---:|
@@ -66,5 +83,13 @@ scripted navigator turns the grid to match how points of the sea cross the pictu
 | The rest of the leg to Fish Hook | 0.08 miles out | 0.60 |
 | Home to Sable | 0.10 | 1.01 |
 
-Worth finding out: can you follow the foam by eye, at 1x and magnified? Is there time to do it alone,
-walking back to the cockpit for each turn?
+Worth finding out: what wind do you find, and how far from Sable does the last leg end? Is there time
+for all of it alone, walking back to the cockpit for each turn?
+
+## The crew by hand
+
+The [figures](../crew.md) have been seen only in pictures and on scripted walks. To watch one live, start
+the game twice on one PC, host in the first and [join](../../README.md#multiplayer) `127.0.0.1` from the second.
+
+Worth finding out: does a crewmate look natural as he walks, stoops and crawls past you? Is he in your way
+at the waist or in the nose? Can you tell from his head and hands where he's aiming?

@@ -50,6 +50,7 @@ const TitleScript = preload("res://scripts/title.gd")
 const InputsScript = preload("res://scripts/inputs.gd")
 const SoundScript = preload("res://scripts/sound.gd")
 const ToursScript = preload("res://scripts/tours.gd")
+const CrewmatesScript = preload("res://scripts/crewmates.gd")
 
 ## The interior proxy sits here, far below the ocean, where nothing else has collision.
 const PROXY_ORIGIN := Vector3(0, -6000, 0)
@@ -70,6 +71,7 @@ var title = TitleScript.new()
 var inputs = InputsScript.new()
 var sound = SoundScript.new()
 var tours = ToursScript.new()
+var mates = CrewmatesScript.new()
 var crew
 var combat
 var fx
@@ -179,7 +181,7 @@ func _load_guns() -> void:
 
 
 func _ready() -> void:
-	for part in [views, title, inputs, sound, tours]:
+	for part in [views, title, inputs, sound, tours, mates]:
 		part.g = self
 	_load_guns()
 	for a in OS.get_cmdline_user_args():
@@ -679,75 +681,8 @@ func pack_crew() -> Array:
 
 func update_avatar(id: int, s: Array) -> void:
 	if not avatars.has(id):
-		avatars[id] = _make_avatar()
-	var a = avatars[id]
-	a.label.text = s[6]
-	var st: int = s[0]
-	if st < 0:
-		a.tpos = Vector3(s[1], s[2], s[4])
-		a.tyaw = s[5]
-		a.thead = Vector3(0, s[3] - s[2], 0)
-	else:
-		var S = STATIONS[st]
-		var fl = floor_at(S.z)
-		var c = sight(st, st_aim[st] if S.has("yaw") else Vector2.ZERO)
-		a.tyaw = 0.0
-		if S.get("curled", false):   # up in a ball in the turret: only the head shows
-			a.tpos = c
-			a.thead = Vector3.ZERO
-		elif st == NAV:   # sit just forward of the port table, leaning over its corner
-			a.tpos = Vector3(-0.37, fl, -9.44)
-			a.tyaw = PI / 2
-			a.thead = Basis(Vector3.UP, a.tyaw).inverse() * (c - a.tpos)
-		elif st == RADIO:
-			a.tpos = Vector3(-0.60, fl + 0.43, -2.82)
-			a.thead = c - a.tpos
-		elif st == HATCH:
-			a.tyaw = PI
-			a.tpos = Vector3(0, fl, -2.13)
-			a.thead = Basis(Vector3.UP, PI) * (c - a.tpos)
-		else:
-			a.tpos = Vector3(S.x, fl, S.z)
-			a.thead = Vector3((c.x - S.x) * 0.5, maxf(c.y - fl, 1.0), (c.z - S.z) * 0.4)
-	a.body.visible = st < 0 or not STATIONS[st].get("curled", false)
-	a.station = st
-	a.name = s[6]
-
-
-func _make_avatar() -> Dictionary:
-	var root = Node3D.new()
-	bomber.add_child(root)
-	var body = Geo.add_mesh(root, CapsuleMesh.new(), Geo.mat(Color("5a3b26"), 0.0, 0.8))
-	body.mesh.radius = 0.2
-	body.mesh.height = 1.3
-	var head = Geo.sphere(root, 0.13, Geo.mat(Color("c9a27e"), 0.0, 0.7), Vector3.ZERO, 16)
-	Geo.box(head, Vector3(0.3, 0.1, 0.3), Geo.mat(Color("3d2a1c"), 0.0, 0.8), Vector3(0, 0.08, 0))   # flying cap
-	var l = Label3D.new()
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.no_depth_test = true
-	l.fixed_size = true
-	l.pixel_size = 0.0007
-	l.font_size = 30
-	l.outline_size = 8
-	l.modulate = Color(1, 1, 1)
-	root.add_child(l)
-	root.reset_physics_interpolation()
-	return {"root": root, "body": body, "head": head, "label": l, "tpos": Vector3(0, -0.07, -6.6), "tyaw": 0.0,
-		"thead": Vector3(0, 1.5, 0), "station": -1, "name": ""}
-
-
-func _update_avatars(dt: float) -> void:
-	var k = minf(1.0, dt * 12.0)
-	for id in avatars:
-		var a = avatars[id]
-		var r: Node3D = a.root
-		r.position = r.position.lerp(a.tpos, k)
-		r.rotation.y = lerp_angle(r.rotation.y, a.tyaw, k)
-		var h: Vector3 = a.head.position.lerp(a.thead, k)
-		a.head.position = h
-		a.body.position = Vector3(h.x * 0.5, h.y * 0.47, h.z * 0.5)
-		a.body.scale = Vector3(0.82 if a.station == NAV else 1.0, clampf(h.y / 1.5, 0.45, 1.6), 1)
-		a.label.position = h + Vector3(0, 0.32, 0)
+		avatars[id] = mates.make()
+	mates.hear(avatars[id], s)
 
 
 func remove_avatar(id: int) -> void:
@@ -759,8 +694,7 @@ func remove_avatar(id: int) -> void:
 func crew_map() -> Array:
 	var out = []
 	for id in avatars:
-		var a = avatars[id]
-		var p: Vector3 = a.root.transform * a.head.position
+		var p: Vector3 = avatars[id].head.position
 		out.append(Vector2(p.z, p.y))
 	return out
 
@@ -858,7 +792,6 @@ func _tick(dt: float) -> void:
 	combat.update_bullets(dt)
 	_engine_fx()
 	_wheel_fx(dt)
-	_update_avatars(dt)
 	if host:
 		net.record()
 	net.send()
@@ -868,6 +801,7 @@ func _tick(dt: float) -> void:
 func _process(delta: float) -> void:
 	var dt = minf(delta, 0.05)
 	views.camera(dt)
+	mates.draw(dt)
 	dinghy.draw(dt)
 	combat.draw_tracers(cam)
 	fx.update(dt, cam)

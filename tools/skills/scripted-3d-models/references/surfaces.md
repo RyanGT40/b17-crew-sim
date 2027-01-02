@@ -38,6 +38,44 @@ same fixed views as before it.
 - Don't interpolate texture coordinates across a seam (often the centreline). It drags a strip of
   the whole sheet over the part. Paint by position in the shader instead.
 - Edges in a low-resolution sheet look ragged up close. Redraw important ones in the shader as a
-  distance function, antialiased with `fwidth`.
+  distance function, antialiased with `fwidth`. For markings and lettering, use a distance-field
+  atlas (next section).
 - Measure before saving on texture size or part count: the time may be going into
   one shader term.
+
+## Markings and stains
+
+- **Measure where the model's own sheet puts each marking before redrawing it.** In Blender, map every
+  texel of the sheet to a point and normal on the model through its UV triangles (barycentric), save
+  the arrays, and read each mark's extent, centre and letter heights off them in metres. Use only the
+  materials that map that sheet: one whose UVs spread over the whole sheet puts marks where none are.
+- **Check each marking's adoption date against the aircraft's service dates,** and each photograph's
+  date against both. A photograph from before a change of scheme shows the old one.
+- **Draw markings from distance fields laid flat on the skin,** not as pixels in the colour sheet.
+  Keep an atlas with one paint to a channel, 0.5 at the paint's edge and a few texels kept either side.
+  Place each design by a point, its right and up directions, units to a metre and a depth window,
+  and test that the surface faces out. The edge is then as sharp as the pixel at any distance.
+- **Take `dFdx`/`dFdy` of the position before any branch,** project them into the design's plane and
+  sample with `textureGrad`: derivatives inside a branch that differs between neighbouring pixels are
+  undefined. Turn the field into cover with `clamp(0.5 + (f - 0.5) * 2 * spread / texels_per_pixel)`.
+- **Keep the table of designs in one file,** as plain literals in the game script. The Blender
+  generator reads it with `ast.literal_eval` after stripping `#` comments, and the check reads it
+  too, so the atlas, the shader and the test can't disagree.
+- **Paint the old markings out of a copy of the sheet,** never the original. Mask each by its colours
+  inside a box drawn round it, grow the mask two pixels for its soft edge, and fill ring by ring from
+  the mean of the known neighbours. Then relax only the filled pixels towards the mean of their four
+  neighbours for a few hundred steps, or the fill streaks along the diagonals. A patch on a painted
+  fin then fills with the fin's colour and one on bare wing with metal.
+- Keep a distance-field atlas lossless, with mipmaps, even where its neighbours are compressed:
+  compression moves the edges it encodes. Give a repainted copy of a sheet the original's import
+  settings.
+- **Parts split off the hull keep their own axes.** Anything painted by airframe position (a marking,
+  a coloured tail, a stain) must map their vertices back into the airframe's frame through a global
+  inverse transform, or the moving surfaces come out bare or painted in the wrong place.
+- **Put stains where the mechanism puts them:** exhaust from the real outlet, oil along the path the
+  airflow gives it, nothing from vents that carry clean air. Streak them along the flow, fade the
+  streaks to their mean once a pixel spans them, and give the shader a uniform that leaves them off,
+  for comparison.
+- **Period paints:** convert the standard's Munsell notations (ANA Bulletin 157 for US aircraft from
+  September 1943) with the `colour-science` package: `munsell_colour_to_xyY`, then XYZ under
+  illuminant C, adapted to D65, then linear sRGB. Keep the notation beside each constant.

@@ -58,7 +58,9 @@ The two technical manuals are in Hangar Thirteen's [library](https://hangarthirt
   at about 2.9 m and 1.9 m. The model has 1.5 m and 3.1 m. Moving the bulkhead between them means
   planning both rooms again.
 - **The dome is lower than a real one,** so the gunsight is smaller too.
-- **There's no seat at the navigator's table.** The parts book doesn't list one for this aircraft.
+- **There's no seat at the navigator's table.** The parts book doesn't list one for this aircraft, but
+  Hangar Thirteen [says](https://hangarthirteen.org/posture-chairs/) the B-17G hung one from the table on a
+  swivel, and that many crews took it out.
 - **The guard behind the ball turret stops short on the right.** The one in the photograph goes all
   the way across, and you'd have to climb over it.
 - **The tail gunner's armour** has the right three plates and hinges, but its height and position were

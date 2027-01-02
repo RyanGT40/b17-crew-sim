@@ -13,6 +13,8 @@ with a storm on the way home.
 
 ![Coming in to land at Sable through the storm](docs/storm-approach.png)
 
+![The left waist gunner at his window, in the flying clothes of winter 1944](docs/crew-waist.png)
+
 **Status:** playable prototype. There is no packaged download yet, so you run it from the
 Godot editor.
 
@@ -142,6 +144,11 @@ see [Testing](#testing).
   the skin, so their edges stay sharp up close, in paints converted from the Munsell notations of the
   1943 paint standard. Soot trails back from each turbo under the wing, and oil from each engine
   over it.
+- **Crewmates with their hands on something.** [The crew](docs/crew.md) wear what the 398th's crews wear in
+  photographs from the winter of 1944. A pose says where a man's hips, eyes, hands and feet are, and
+  the rest of him follows. The hands come from the gun or wheel as it's drawn that frame, so they stay on
+  the grips as a gun swings, and nothing about them crosses the network. A check poses a man at every
+  station over the full travel of his gun, and feels for something solid in each hand.
 - **Labels that can't disagree with the buttons.** One table says what every control does at every
   seat. The gamepad, the prompts, the labelled picture of the controller and the list of actions all
   read it. Prompts change between keys and the names printed on your own gamepad.
@@ -296,6 +303,13 @@ godot --path . --resolution 1280x720 --disable-vsync -s res://tools/finish_check
 # Fly a turn out of a bank's shadow into the sun, timing the GPU. Needs a display.
 godot --path . --resolution 1280x720 --disable-vsync --fixed-fps 60 -s res://tools/finish_route.gd
 
+# A man at every station and aim: hands on the grips, seated, inside the hull. Then his walk. No display.
+godot --headless --path . -s res://tools/crew_check.gd
+
+# Get up in flight and walk nose to tail past five men at work, timing the GPU with and without them.
+# Needs a display.
+godot --path . --resolution 1280x720 --disable-vsync --fixed-fps 60 -s res://tools/crew_route.gd
+
 # Fly the whole storm mission, from the orders to the report. Omit --headless for pictures.
 godot --headless --path . --fixed-fps 60 -s res://tools/mission_check.gd
 
@@ -349,8 +363,8 @@ godot --path . --disable-vsync --resolution 1280x720 --audio-driver Dummy -s res
 godot --path . -- --tour=laghost --lag=100
 godot --path . -- --tour=lagclient --join=127.0.0.1 --lag=100
 
-# Co-op: starts its own second player, who bombs and then flies from the other end of a
-# 100 ms delay. Takes about a minute, needs no display.
+# Co-op: starts its own second player, who bombs, walks aft and then flies from the other end of
+# a 100 ms delay, while the host watches his figure. Takes about a minute, needs no display.
 godot --headless --path . -s res://tools/coop_check.gd
 ```
 
@@ -503,11 +517,31 @@ Flying the turn under the banks in `finish_route.gd`, half the frames took no lo
 Low and 95% no longer than 21.8, against 20.3 and 21.8 before. On High they took 28.6 and 30.4, as
 before. Those were single runs.
 
+### What the crew costs
+
+[The crew](docs/crew.md) were timed on a walk from the nose to the tail past five men at work
+(`crew_route.gd`). They're hidden for every other third of a second, so the times with them and without
+come from the same walk. Each is the mean of two runs.
+
+| Milliseconds | Low without | Low with | Medium without | Medium with | High without | High with |
+|---|---:|---:|---:|---:|---:|---:|
+| Half the frames took no longer than | 16.8 | 17.3 | 22.7 | 23.7 | 24.0 | 24.9 |
+| 95% took no longer than | 19.8 | 20.8 | 28.0 | 29.9 | 29.7 | 31.6 |
+| By the navigator, half the frames | 15.7 | 16.5 | 21.5 | 22.9 | 23.1 | 24.6 |
+| At the waist, two men 1.4 m away | 18.4 | 19.9 | 25.3 | 27.6 | 27.3 | 30.0 |
+
+The cost is in the small triangles, where the cabin's shader is worked out several times for each pixel.
+So the men go over to coarser meshes four times sooner than Godot would take them, and their sheets are
+compressed like the cabin's. Before both, the two at the waist took 1.9 ms on Low and 3.7 on Medium,
+against 1.4 and 2.3 now. On a Radeon RX 9070 XT at
+High, all five add less than 0.1 ms to half the frames.
+
 ## Code
 
 | File | What it does |
 |---|---|
-| `scripts/main.gd` | Game flow, crew stations and their guns, crew avatars, the HUD's text |
+| `scripts/main.gd` | Game flow, crew stations and their guns, the HUD's text |
+| `scripts/crewmates.gd`, `scripts/figure.gd` | The other players as you see them: how each sits, aims, walks and crawls; the man himself, bent to fit |
 | `scripts/layout.gd` | The cabin as the crew walk it: stations, floors, ceilings, doorways |
 | `scripts/views.gd`, `scripts/title.gd` | The sky, sun, sea and camera; the title screen and its cards |
 | `scripts/inputs.gd`, `scripts/sound.gd`, `scripts/tours.gd` | Keys, mouse and joysticks at each seat; generated sound; scripted tours |
@@ -534,8 +568,8 @@ before. Those were single runs.
 | `scripts/combat.gd` | Fighters, bullets, tracers, bombs |
 | `scripts/hud.gd`, `scripts/fx.gd` | HUD and crew map; smoke, fire and splashes |
 | `shaders/` | Bare-metal skin with its markings, soot and oil, cabin daylight, glass, propellers, sea and coast, islands, the airfield's ground and corrugated iron, cumulus, storm, rain, smoke, lamps and tracers |
-| `tools/` | Walk, cabin item, flight, airfield, storm, cloud, sea, finish, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, flight tests past the islands, at Sable and through a bank's shadow, model viewer, gun and propeller probe, gear and control-surface check. `clouds.py` builds the cloud tile |
-| `tools/blender/` | Builds the aircraft from the original model, and its guns, cabin and textures |
+| `tools/` | Walk, crew figure, cabin item, flight, airfield, storm, cloud, sea, finish, mission, gamepad, navigation, radio, cockpit, co-op, instrument and rendering checks, flight tests past the islands, at Sable, through a bank's shadow and past the crew at work, model viewer, gun and propeller probe, gear and control-surface check. `clouds.py` builds the cloud tile |
+| `tools/blender/` | Builds the aircraft from the original model, its guns, cabin and textures, and the crew |
 
 `scripts/bomber_model.gd` is the earlier placeholder B-29 and is no longer used.
 
@@ -553,6 +587,8 @@ notes for each folder and [the project's status](docs/dev/status.md) are.
   anything.
 - The markings are sharp, but the rest of the outside is still the original model's sheet, at about
   40 pixels a metre, and it shows [no wear](docs/finish.md#not-there-yet).
+- Every [crewmate](docs/crew.md#not-there-yet) has the same face and clothes, and seats nobody has taken are
+  empty.
 - The cabin's loose equipment can't be picked up yet, and the bomb bay is
   [shorter than a real one](docs/interior.md#what-isnt-right).
 - Internet play needs port forwarding. A relay or Steam networking would remove that.
@@ -571,4 +607,5 @@ notes for each folder and [the project's status](docs/dev/status.md) are.
 
 The aircraft is based on ["Boeing B-17 Flying Fortress"](https://sketchfab.com/3d-models/boeing-b-17-flying-fortress-927f07f6ddcf470ab0387ce5829024d5)
 by [helijah](https://sketchfab.com/helijah), licensed under
-[CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). See [CREDITS.md](CREDITS.md).
+[CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). The body under the crew's clothes is
+[MakeHuman's](http://www.makehumancommunity.org), released under CC0. See [CREDITS.md](CREDITS.md).

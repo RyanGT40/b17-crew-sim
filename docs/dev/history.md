@@ -66,3 +66,7 @@
 27. Navigator stage 2: the drift meter, the flight computer, compass variation and an exercise in a
     wind nobody is told. The sea's foam now stays where it broke, because a grid lined up on foam that
     slid down wind read 4° where the drift was 6
+28. The crew, the fifth part of the graphics plan: crewmates in the flying clothes of winter 1944 in place
+    of capsules, built by script from a CC0 body, cloth that is simulated and equipment modelled from
+    photographs. They hold the guns and controls as those are drawn, and walk, stoop and crawl. The men in
+    the dinghy are the same figure. A flight test walks the length of the aircraft past them

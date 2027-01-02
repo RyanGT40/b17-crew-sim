@@ -99,6 +99,9 @@ one side changes alone. The scripts' notes are in [scripts/AGENTS.md](../scripts
 
 - **The cabin shader needs `cabin_from_world`** set every frame; `views.gd` does it in `camera()`.
   Without it, light inside the hull is wrong as soon as the aircraft moves.
+- **The crew wear the cabin shader,** so that they stand in its light. `proud` draws a man's harness 4 mm
+  nearer your eye than it is, or his jacket shows through it as he bends. The dinghy's men wear it
+  too, kilometres from the cabin, so the guard against invalid pixels has to let that distance by.
 - **The engine applies `NORMAL_MAP` after `fragment()`,** so `cabin.gdshaderinc` works out the bumped
   normal itself before calling `daylight()`. Without that, rivets don't catch the light.
 - **The paint and crinkle sheets keep masks in their orm maps:** red says how readily an edge wears,

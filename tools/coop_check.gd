@@ -1,7 +1,8 @@
 extends SceneTree
 ## Co-op on one PC. This process hosts and starts a second one, which joins it with 100 ms of
-## delay each way. The guest flies a bomb run with the Norden sight, then takes the pilot's seat
-## and works the switches. It runs in real time, so allow it a minute.
+## delay each way. The guest flies a bomb run with the Norden sight, walks aft through the crawlway, then
+## takes the pilot's seat and works the switches. The host watches his figure all the while. It runs in
+## real time, so allow it a minute.
 const LAG_MS := 100.0
 const REPORT := "user://coop_guest.txt"
 const Weather = preload("res://scripts/weather.gd")
@@ -9,6 +10,16 @@ const Flights = preload("res://scripts/flights.gd")
 var g
 var failures := 0
 var notes := PackedStringArray()
+## The guest's figure as the host has drawn it: frames at each station (-1 on foot), the furthest a hand
+## has been from what it holds, the fastest he has moved and the lowest his eye has been.
+var drawn := {}
+var hands := 0.0
+var fastest := 0.0
+var lowest := 9.0
+var _was := Vector3.INF
+var _when := 0
+var _word := Vector3.INF
+var _after := 0
 
 
 func check(ok: bool, what: String) -> void:
@@ -48,7 +59,8 @@ func host() -> void:
 		ProjectSettings.globalize_path("res://"), "-s", "res://tools/coop_check.gd", "--", "--guest"])
 	var limit := Time.get_ticks_msec() + 90000
 	while OS.is_process_running(pid) and Time.get_ticks_msec() < limit:
-		await physics_frame
+		await process_frame
+		watch()
 	if OS.is_process_running(pid):
 		OS.kill(pid)
 		check(false, "guest did not finish")
@@ -56,6 +68,12 @@ func host() -> void:
 		failures += 1
 	if FileAccess.file_exists(REPORT):
 		notes.append(FileAccess.get_file_as_string(REPORT))
+	notes.append("the host drew the guest in %d frames in the nose, %d on foot and %d in the pilot's seat: hands within %.1f mm, up to %.1f m/s, eye down to %.2f m"
+		% [drawn.get(1, 0), drawn.get(-1, 0), drawn.get(0, 0), hands * 1000, fastest, lowest])
+	check(drawn.get(1, 0) > 60 and drawn.get(-1, 0) > 60 and drawn.get(0, 0) > 60, "the host sees the guest at his work and on foot")
+	check(hands < 0.012, "the guest's hands stay on what he holds")
+	check(fastest < 4.0, "the guest's figure doesn't jump as he walks")
+	check(lowest < 0.75, "the guest gets down for the crawlway")
 	check(g.combat.bombs_left == g.combat.BOMBS - 1, "host dropped one bomb for the guest")
 	check(not b.gear_up and b.flap_target == 0.25, "host moved the switches for the guest")
 	await seconds(1.0)
@@ -112,6 +130,15 @@ func guest() -> void:
 	notes.append("guest's bomb landed %.1f m from the mark" % fell.length())
 	check(fell.length() < 45.0, "guest's bomb lands near the mark")
 
+	g.leave_station()
+	var from: float = g.crew.position.z
+	g.crew.yaw = PI
+	g.tours.walk = true
+	await seconds(4.0)
+	g.tours.walk = false
+	notes.append("guest walked from %.1f to %.1f" % [from, g.crew.position.z])
+	check(g.crew.position.z - from > 3.0, "guest walks aft")
+
 	await sit(0)
 	check(g.mode == "pilot", "guest takes the pilot's seat")
 	await seconds(1.5)   # the view jumps about 35 m on taking the seat, which is known
@@ -123,6 +150,31 @@ func guest() -> void:
 	check(not b.gear_up and b.gear < 0.8 and b.flaps > 0.15 and b.autopilot, "guest sees the switches answer")
 	notes.append("largest prediction correction with gear and flaps moving: %.3f m" % g.net.corr_max)
 	check(g.net.corr_max < 0.5, "prediction keeps up with the switches")
+
+
+## The guest's figure this frame.
+func watch() -> void:
+	var now := Time.get_ticks_usec()
+	for id in g.avatars:
+		var a: Dictionary = g.avatars[id]
+		if a.tpos.distance_to(_word) > 1.0:                          # this check stood him before his seat
+			_after = now + 1000000
+		_word = a.tpos
+		if a.settle < 1.0 or a.station < -1 or now < _after:
+			_was = Vector3.INF
+			continue
+		drawn[a.station] = drawn.get(a.station, 0) + 1
+		if a.station >= 0:
+			var miss: Dictionary = a.root.missed(g.mates.station_pose(a, a.station))
+			hands = maxf(hands, maxf(miss.left, miss.right))
+		else:
+			lowest = minf(lowest, a.high)
+			if _was != Vector3.INF:
+				if now - _when < 100000:                          # over a tenth of a second: single frames vary too much
+					continue
+				fastest = maxf(fastest, a.at.distance_to(_was) / ((now - _when) * 1e-6))
+		_was = a.at if a.station == -1 else Vector3.INF
+		_when = now
 
 
 ## Stand where a player would before taking the station, long enough for the host to see it.

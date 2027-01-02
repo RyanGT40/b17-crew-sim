@@ -83,6 +83,10 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   fighter attacks while the operator is busy
 - Walking the full length of the fuselage: nose, crawlway under the pilots, flight deck, bomb
   bay catwalk, radio room, waist and tail. You duck through the doorways
+- [The crew](../crew.md) (`crewmates.gd`, `figure.gd`, `models/crew/`): crewmates in the flying clothes of
+  winter 1944, built by script from a CC0 body. Each holds the guns or controls of his station as
+  they're drawn that frame, and walks, stoops and crawls between them on feet that stay where he puts
+  them. Masks go on at 10,000 feet. The three men in the dinghy are the same figure
 - Co-op multiplayer over ENet, with prediction, interpolation and lag compensation
 - The B-17G model, with spinning propellers. Its own guns were about two thirds of real size,
   so full-size .50-calibre AN/M2s replace them (`models/guns/`), fed by ammunition chutes that
@@ -110,8 +114,8 @@ Playable prototype. The host/client game has only been tested on one PC, with si
 - **The brakes, tail wheel lock, starters and wipers have no cockpit switches.** One throttle
   moves all four engines
 - **The navigator has no radio or celestial fixes,** and the log doesn't allow for turns, which are
-  nearly 2½ miles across at 30° of bank. Nobody has found the wind by hand yet, only the check. The
-  tutorial covers still air only
+  nearly 2½ miles across at 30° of bank. The drift meter has been lined up by hand, but nobody has
+  reported flying the whole exercise by a wind they found. The tutorial covers still air only
 - **The radio can send one long dash, not words.** Outside the mission the traffic is a fixed
   schedule of made-up stations, and nobody answers
 - **Nothing to bomb** but sea and islands
@@ -125,7 +129,8 @@ Playable prototype. The host/client game has only been tested on one PC, with si
   about 16.7 ms. Sable added up to 0.3 ms on Low and 0.4 on High to the views that look at it. Two
   views that show only a corner of the taxiway took 0.2 to 0.3 ms less, about half of it because the
   lawn is now worked out only where there is lawn. The finish changed no view by more than 0.1 ms
-  on Low, and added up to 0.2 ms on High. In a turn under the banks, half the frames took no longer
+  on Low, and added up to 0.2 ms on High. Walking past five men at work adds 0.6 ms to half the frames
+  on Low and 1.0 on High, and beside two of them 1.4 and 2.7. In a turn under the banks, half the frames took no longer
   than 20.4 ms on Low and 28.6 on High. Medium took 18 to 22 before the sea. Flying
   through a bank, 95% of frames took up to 21 ms on Low, 31 on High and 37 on Ultra before the sea,
   so no setting holds 60 frames a second in cloud and Ultra doesn't hold 30. A Radeon RX 9070 XT
@@ -139,14 +144,15 @@ Playable prototype. The host/client game has only been tested on one PC, with si
 - **Sable's hangars are closed and empty, and nothing on the field moves.** No dispersal pans, bomb
   store or technical site, and the grass doesn't get wet or muddy in the rain
 - No packaged build or GitHub release
-- No CI. Twenty-six scripted checks and the cloud, sea, Sable and finish routes report a pass or
+- No CI. Twenty-seven scripted checks and the cloud, sea, Sable, finish and crew routes report a pass or
   failure, and `tools/check.py` runs them and says which passed. Someone has to look at the tour
   pictures
 - **Apart from the markings, the outside is still the original sheet,** at about 40 pixels a metre.
   No wear and no de-icer boots: no photograph found shows either on 42-97385
 - **The gauges are drawn unlit** (`instruments.gdshader` is `unshaded`), so they read the same in
   sun, shade and storm. Lighting them needs panel lamps first
-- No crew figures at unmanned stations
+- **A seat nobody has taken is empty,** and every crewmate has the same face and clothes. Nobody speaks
+  or gets hurt, and the navigator kneels because his chair isn't modelled
 - No chemical toilet: the rear fuselage is too narrow for one beside the centre aisle
 - Internet play needs UDP port 24829 forwarded
 - Fighter AI and the damage model are basic

@@ -37,16 +37,20 @@ func _initialize() -> void:
 	main.update_avatar(42, [main.NAV, 0, 0, 0, 0, 0, "Navigator"])
 	await _walk(lane[0][0], lane[lane.size() - 1][0], "aft")
 	await _walk(lane[lane.size() - 1][0], lane[0][0], "forward")
-	var nav = main.avatars[42]
-	var torso: Vector3 = nav.root.transform * nav.body.position
-	if torso.x + nav.body.mesh.radius * nav.body.scale.z > -0.18 or torso.z + nav.body.mesh.radius * nav.body.scale.x > -9.12:
-		problems.append("navigator intersects aisle or chart table")
+	var nav = main.avatars[42].root
+	for i in nav.solved:
+		if nav.joints[i].x > -0.25:
+			problems.append("the navigator's %s is in the aisle" % nav.skel.get_bone_name(i))
+	for n in ["hips", "waist", "chest"]:
+		if nav.joints[nav.bone[n]].z > -9.25:
+			problems.append("the navigator is in his own table")
 	main.remove_avatar(42)
 	main.owners[main.NAV] = 0
-	# Crewmates see a whole person at every station but the ball, where he's curled up out of sight.
+	# Crewmates see a whole person at every station. crew_check.gd looks at how he sits there.
 	for i in main.STATIONS.size():
 		main.update_avatar(43, [i, 0, 0, 0, 0, 0, "Crewmate"])
-		if main.avatars[43].body.visible == (main.STATIONS[i].name == "Ball turret"):
+		await _wait(2)
+		if not main.avatars[43].body.is_visible_in_tree() or main.avatars[43].station != i:
 			problems.append("a crewmate at %s is drawn wrongly" % main.STATIONS[i].name)
 	main.remove_avatar(43)
 	for i in main.STATIONS.size():

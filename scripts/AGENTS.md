@@ -6,9 +6,10 @@ rules that hold everywhere, such as where simulation and drawing go and what goe
 
 ## The game node and its parts
 
-`main.gd` is the game node: the flight, the stations and their guns, the avatars and the HUD's
-text. Its parts each have a script: `layout.gd` (the cabin's tables), `views.gd` (the world and
-camera), `title.gd` (the menus), `inputs.gd` (keys, mouse and gamepad), `sound.gd` and `tours.gd`.
+`main.gd` is the game node: the flight, the stations and their guns, and the HUD's text. Its parts
+each have a script: `layout.gd` (the cabin's tables), `views.gd` (the world and camera), `title.gd`
+(the menus), `inputs.gd` (keys, mouse and gamepad), `crewmates.gd` (the other players as you see
+them), `sound.gd` and `tours.gd`.
 
 - **A part reaches the game through `g`,** the game node, which is untyped. `var x := g.something()`
   fails to parse, because Godot can't infer the type. Give the type: `var x: Vector2 = ...`.
@@ -47,6 +48,20 @@ camera), `title.gd` (the menus), `inputs.gd` (keys, mouse and gamepad), `sound.g
   and exit points checked in `hull.py` too: `pairs_check.gd` fails until you do.
 - **The top turret's exit has to be within 0.41 m of its station and the pilot's outside that,** or
   there is no prompt at one, or an unwanted one at the other. `walk_check.gd` tests the first.
+
+## The crew's figures
+
+- **A pose gives the places of a man's hips, eye, hands and feet,** and `figure.gd` bends the rest of him to
+  fit. Change where he sits or reaches in `crewmates.gd`. Don't turn a bone by hand.
+- **His hands come from the gun or control as it's drawn that frame** (`_drawn()`), never from the aim that
+  was asked for. The mount lags it, and his hands would come off the grips.
+- **Your own figure exists only while you look from outside** (`own`). A script that takes a picture at a
+  station has to be in `walk` mode, or your own figure is in the way.
+- **`SPADES`, `RIM`, `AXLE` and `CHART` repeat numbers from the Blender scripts.** No pair compares them.
+  `crew_check.gd` feels instead for something solid in each hand, and for the chart under the pencil.
+- `joints` leaves out the fingers, which aren't worked out each frame. Ask `fingertip()` for one.
+- **Coarser meshes come in four times sooner than Godot's default** (`COARSER`). In small triangles the
+  cabin's shader is worked out several times a pixel, and two men close up cost a third more.
 
 ## Controls
 

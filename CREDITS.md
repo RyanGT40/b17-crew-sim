@@ -63,6 +63,19 @@ from photographs of real materials, all released under
 
 [`tools/blender/scans/`](tools/blender/scans/README.md) has the copies used.
 
+## The crew
+
+`models/crew/` is made for this project by `tools/blender/build_crew.py`. The body, its bones and how the
+skin follows them, and the photographs of its skin, come from [MakeHuman](http://www.makehumancommunity.org),
+which releases them under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+[`tools/blender/crew/`](tools/blender/crew/README.md) has the files used and where each is from.
+
+The clothes and equipment are cut, settled and modelled in code, and painted in code. Photographs of the
+398th and 303rd Bomb Groups' crews and of museum pieces were used as reference, and no part of them is in
+the model. [The guide to the crew](docs/crew.md) lists them.
+
+## The cockpit
+
 For the cockpit, the [B-17G panel diagram and key](http://ships.bouwman.com/B17/MainPanel.html)
 guided the layout. The [Pilot Training Manual for the B-17 Flying Fortress](https://archive.org/details/50-13)
 describes the instruments, gear light and power settings. The dials and lettering are drawn

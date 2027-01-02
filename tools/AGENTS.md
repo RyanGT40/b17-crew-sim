@@ -21,8 +21,8 @@ python tools/check.py --list          # every check, its group and what it cover
 
 | Group | Needs | What's in it | Time here |
 |---|---|---|---|
-| `quick` | No display | The load check, the 16 single-player checks and `pairs` | 5 min |
-| `display` | A GPU and a display | The checks that look at pictures, the four flight tests, the GPU timing and the solo tour | 3 min |
+| `quick` | No display | The load check, the 17 single-player checks and `pairs` | 5 min |
+| `display` | A GPU and a display | The checks that look at pictures, the five flight tests, the GPU timing and the solo tour | 3 min |
 | `coop` | Nothing else hosting. The lag test needs a display | The five co-op checks, the landing in the storm and the lag test | 10 min |
 | `tools` | Run by name only | `probe`, `parts` and `cabin_views` | |
 
@@ -37,7 +37,8 @@ A check script in `tools/` that isn't in the runner's table fails every run. Add
 
 `--changed` runs the quick group after a change in `scripts/`, the display group after one in
 `shaders/`, `models/`, `main.gd`, `views.gd` or `tours.gd`, the co-op group after one in `net.gd`,
-`combat.gd`, `bomber.gd`, `weather.gd`, `main.gd`, `crew.gd`, `layout.gd` or `inputs.gd`, `pairs`
+`combat.gd`, `bomber.gd`, `weather.gd`, `main.gd`, `crew.gd`, `layout.gd` or `inputs.gd`, the two
+crew checks that need a display and `coop` after one in `figure.gd`, `crewmates.gd` or `layout.gd`, `pairs`
 after one in `layout.gd`, a Blender script it reads, `clouds.py` or `project.godot`, and any check
 whose own script changed. Run a long batch with
 `--copy`: each check loads what is on disk when it starts, so an edit halfway through a run in the
@@ -54,7 +55,7 @@ The runner doesn't take pictures where a check takes them only on request:
 - `airfield_check.gd`, `pad_check.gd`, `mission_check.gd`, `navigator_check.gd`, `wind_check.gd`,
   `radio_check.gd`, `sim_check.gd` and `instrument_check.gd` save pictures when run without
   `--headless`
-- `finish_check.gd` and `ground_view_check.gd` save them with `-- --shots`, and the routes and
+- `finish_check.gd`, `ground_view_check.gd` and `crew_check.gd` save them with `-- --shots`, and the routes and
   `sea_check.gd` take a folder after `--`. `cabin_views.gd` takes a folder first, then the names of
   the views to take
 - `render_check.gd` times another graphics setting with `-- --quality=low` (or medium, high, ultra)
@@ -73,7 +74,9 @@ The solo tour saves its stops to `_shots/`. Four of the README's pictures are fr
 `--resolution 1280x720`: its stops `11_side`, `02_cockpit`, `07_top` and
 `08_left_waist_gun`. The fifth is the storm guide's `storm-approach.png`, which is
 `mission_final_3` from `mission_check.gd` at 1280x720. That guide's `storm-radio.png` is
-`mission_static` from the same run. The navigator guide uses `nav_plotter` and `nav_landfall` from
+`mission_static` from the same run. The sixth is the crew guide's `crew-waist.png`. That and
+`crew-navigator.png` are `left_waist_outside` and `navigator` from `crew_check.gd -- --shots`.
+The navigator guide uses `nav_plotter` and `nav_landfall` from
 `navigator_check.gd`, and `wind_eyepiece_301` and `wind_computer` from `wind_check.gd`. The radio
 guide uses `radio_desk` and `radio_hatch` from `radio_check.gd`.
 The flying guide's `lined-up.png` is `field_chase_ground` from
@@ -88,6 +91,10 @@ The finish guide's `finish-tail.png` and `finish-under.png` are `red_tail_left` 
 
 ## Things that will trip you up
 
+- **Cast long rays at small faces.** Godot takes a ray of a few centimetres against a triangle of a few
+  millimetres for parallel, and misses. `feel()` in `crew_check.gd` casts 5 m and compares distances.
+- **`crew_route.gd` hides the men for every other 20 ticks of one walk.** Two runs of the same build differ
+  by more than the men cost.
 - **When a number has to be kept in two files, add the pair to `pairs_check.gd`.** Read a script's
   side from its constants, and a shader's or Python's by a line that names what it compares, so a
   rewritten line fails loudly. Then change one side alone in a copy and see the check fail.

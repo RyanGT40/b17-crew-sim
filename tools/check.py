@@ -115,6 +115,8 @@ CHECKS = [
           "Set the compass, read the drift on two headings, find the wind and fly home by it"),
     Check("radio", "quick", f"{HEADLESS} {FIXED} -s res://tools/radio_check.gd", failures("RADIO"),
           "Copy, log and pass a message, then shoot down the fighter"),
+    Check("crew", "quick", f"{HEADLESS} -s res://tools/crew_check.gd", failures("CREW"),
+          "A crewman at every station and aim: hands on the grips, seated, inside the hull; then his walk"),
     Check("pairs", "quick", f"{HEADLESS} -s res://tools/pairs_check.gd", failures("PAIRS"),
           "Where two files describe the same thing, such as field.gd and its shader, they agree"),
 
@@ -126,6 +128,8 @@ CHECKS = [
           "The foam, as drawn, passes the drift meter the way the ground does"),
     Check("finish", "display", f"{DISPLAY} -s res://tools/finish_check.gd", failures("FINISH"),
           "Every marking where the records put it, an edge at 3 m, soot and oil, the gauges in sun and shade"),
+    Check("crew_view", "display", f"{DISPLAY} -s res://tools/crew_check.gd -- --shots", failures("CREW"),
+          "A picture of a crewman at every station and on foot, and that he can be seen in it"),
     Check("ground_view", "display", "--path . --resolution 1280x720 -s res://tools/ground_view_check.gd",
           failures("GROUND VIEW"), "Does the runway or Sable shimmer, and is the paint where field.gd has it?"),
     Check("cloud_route", "display", f"{DISPLAY} -s res://tools/cloud_route.gd", ok("ROUTE"),
@@ -136,6 +140,8 @@ CHECKS = [
           "A cold start, a taxi past the hangars, landings in clear air and rain; times the GPU", timeout=900),
     Check("finish_route", "display", f"{DISPLAY} {FIXED} -s res://tools/finish_route.gd", ok("FINISH ROUTE"),
           "A 30 degree turn out of a bank's shadow into the sun; times the GPU", timeout=600),
+    Check("crew_route", "display", f"{DISPLAY} {FIXED} -s res://tools/crew_route.gd", ok("CREW ROUTE"),
+          "Walk nose to tail in flight past five men at work; times the GPU with and without them", timeout=600),
     Check("render", "display", "--path . --disable-vsync --resolution 1280x720 --audio-driver Dummy "
           "-s res://tools/render_check.gd", None,
           "GPU time for the fixed views, in fine weather and in the storm", kind="render"),
@@ -174,6 +180,8 @@ NOT_CHECKS = {"model_view.gd"}
 # landing in the storm and the lag test too.
 NETWORKED = ["scripts/net.gd", "scripts/combat.gd", "scripts/bomber.gd", "scripts/weather.gd",
              "scripts/main.gd", "scripts/crew.gd", "scripts/layout.gd", "scripts/inputs.gd"]
+# The crew's figures, and where they stand and sit. The co-op check watches the guest's.
+FIGURES = ["scripts/figure.gd", "scripts/crewmates.gd", "scripts/layout.gd"]
 # Files outside scripts/ and shaders/ that tools/pairs_check.gd compares with them.
 PAIRED = ["scripts/layout.gd", "tools/blender/instruments.py", "tools/blender/props.py", "tools/blender/cabin.py",
           "tools/blender/hull.py", "tools/clouds.py", "project.godot"]
@@ -198,6 +206,9 @@ def wanted_for(changed):
         add("quick", f"changed {(code or look)[0]}")
     if look or [p for p in code if p.endswith(("main.gd", "views.gd", "tours.gd"))]:
         add("display", f"changed {(look or code)[0]}")
+    figures = [p for p in changed if p in FIGURES]
+    if figures:
+        add(["crew_view", "crew_route", "coop"], f"changed {figures[0]}")
     if net:
         add("coop", f"changed {net[0]}")
     paired = [p for p in changed if p in PAIRED]
@@ -464,6 +475,9 @@ def main():
     ran = [r for r in results["checks"].values() if r["status"] != "skipped"]
     print(f"\ncheck: {len(ran) - sum(r['status'] == 'fail' for r in ran)} of {len(ran)} passed"
           f" on {results['revision']}" + (f", {failed} failed" if failed else "") + f". Logs in {logs}")
+    if any(r["status"] == "fail" and BY_NAME[n].group == "coop" for n, r in results["checks"].items()):
+        print("check: the co-op checks pace two players in real time, so anything else that keeps this PC busy can "
+              "fail them. Leave it alone and run them again before looking for a fault")
     return 1 if failed else 0
 
 

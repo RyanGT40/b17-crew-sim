@@ -71,7 +71,9 @@ as a gap. Fixing those wastes hours. Settle each one with a measurement:
 
 ## Pitfalls
 
-For textures, paint, wear, baked shade or a cabin's own lighting, follow `references/surfaces.md`.
+For textures, paint, markings, stains, wear, baked shade or a cabin's own lighting, follow
+`references/surfaces.md`. For people, their clothes and how they hold things, follow
+`references/figures.md`.
 
 - When a build check stops the script, the old export stays in place and every new render shows it.
   Read the build log, or the file's time, before judging the pictures.
@@ -92,6 +94,11 @@ For textures, paint, wear, baked shade or a cabin's own lighting, follow `refere
   unless it is zero. Then check in the engine with a grid of rays through the opening.
 - Close small turned shapes such as rivets and studs, even where the open end can't be seen. On an
   open shell the builder has to guess which way the surface faces, and some come out black.
+- **Wind every part consistently before deciding which way it faces.** An end cap put on back to front is
+  shaded from inside the part, and comes out nearly black. Turning a whole part over by its signed
+  volume can't fix that. Spread the winding from face to face across shared edges first, then turn
+  over each connected part. Have a check weld the finished mesh by position and count the edges whose
+  two faces run the same way along them: there should be none.
 - A station or exit the builder approves can still be out of the game's reach. Run the walking check
   after moving one.
 - `cut` operations with large faces leave slivers. A sliver seen edge-on hands the shader invalid
@@ -119,6 +126,8 @@ For textures, paint, wear, baked shade or a cabin's own lighting, follow `refere
 - When replacing instruments, check for separate lenses merged with the windscreen. Ray-test the dial
   centres and outer scales from the pilot's eye, then sweep rays around the rim from straight ahead:
   a shared opening between two cases can show through even if both faces look correct.
-- After changing how something looks or moves, re-check scripted demos and README screenshots.
+- After changing how something looks or moves, re-check scripted demos, and take every README and
+  guide picture that shows it again, from the stop the handoff names. Compare old and new side by
+  side before replacing one: a view that doesn't show the change stays as it is.
 - A web API may answer "too busy" with status 200. Print the error field instead of treating it as
   no results.

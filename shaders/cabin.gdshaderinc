@@ -33,6 +33,9 @@ uniform float painted = 0.0;                // 1 if the orm sheet is a painted o
 uniform mat4 swing = mat4(1.0);             // for canvas gathered round a gun: how the gun has moved.
                                             // UV2.x is the share of that each point follows
 
+uniform float proud = 0.0;                  // metres nearer your eye than it is. A crewman's harness has a few
+                                            // millimetres, so that his jacket can't show through as he bends
+
 const vec3 DAY = vec3(1.55, 1.60, 1.66);        // what comes in through a window
 const vec3 SKY = vec3(0.86, 0.92, 0.98);        // what a window looks like mirrored in metal
 const vec3 BARED = vec3(0.36, 0.36, 0.35);      // aluminium where the paint has gone
@@ -208,6 +211,9 @@ void vertex() {
 	VERTEX = mix(VERTEX, (swing * vec4(VERTEX, 1.0)).xyz, UV2.x);
 	NORMAL = normalize(mix(NORMAL, mat3(swing) * NORMAL, UV2.x));
 	at = (cabin_from_world * MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	if (proud > 0.0) {
+		VERTEX += normalize((inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz - VERTEX) * proud;
+	}
 }
 
 void fragment() {
@@ -262,8 +268,9 @@ void fragment() {
 		RADIANCE = vec4(mirror, 1.0 - outside);
 	}
 
-	// nothing valid to interpolate here: make the pixel dull
-	if (!(dot(NORMAL, NORMAL) > 0.1 && dot(at, at) < 1e6)) {
+	// nothing valid to interpolate here: make the pixel dull. The men in the dinghy wear this shader too, and
+	// can be kilometres from the cabin
+	if (!(dot(NORMAL, NORMAL) > 0.1 && dot(at, at) < 1e10)) {
 		NORMAL = vec3(0.0, 0.0, 1.0);
 		TANGENT = vec3(1.0, 0.0, 0.0);
 		BINORMAL = vec3(0.0, 1.0, 0.0);

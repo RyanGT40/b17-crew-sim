@@ -30,7 +30,7 @@ doesn't. Read it before planning work or reporting where things stand.
 | `scripts/` | The game: flight, network, stations, weather, the field, controls | [scripts/AGENTS.md](scripts/AGENTS.md) |
 | `shaders/` | The skin, cabin, glass, sea, ground, clouds, storm and lamps | [shaders/AGENTS.md](shaders/AGENTS.md) |
 | `tools/` | The checks, tours and flight tests, their runner `check.py`, and `clouds.py` | [tools/AGENTS.md](tools/AGENTS.md) |
-| `tools/blender/` | Builds the aircraft, its guns, cabin and textures | [tools/blender/AGENTS.md](tools/blender/AGENTS.md) |
+| `tools/blender/` | Builds the aircraft, its guns, cabin and textures, and the crew | [tools/blender/AGENTS.md](tools/blender/AGENTS.md) |
 | `models/` | What those scripts build, and the original model | |
 | `docs/` | The player guides, one for each part of the game | |
 | `docs/dev/` | [Status](docs/dev/status.md), [history](docs/dev/history.md), [sources](docs/dev/sources.md) and [test history](docs/dev/testing.md) | |
@@ -47,14 +47,15 @@ Suggested order. Ask Ryan before starting something large.
    crew, and adjust them. So far a scripted pilot's results have set the weather, the search and the
    static. Can a player find the runway, and the dinghy's dye, by eye? Can a navigator tell Gate
    Island and Fish Hook apart through the port window? Is the radio operator busy for long enough?
-   Does a bank read as cloud at speed, and is the aircraft easy to fly on the gauges inside it? Can a
-   navigator line the drift meter up by eye, and find the wind alone with a walk to the cockpit for
-   every turn?
-2. **The rest of the graphics plan.** After the sky, the sea, Sable and the aircraft's finish it
-   goes on to the crew in period flying gear. Give it a flight test the crew can fly, as
-   `cloud_route.gd`, `sea_route.gd`, `sable_route.gd` and `finish_route.gd` do, and time it in
-   motion on integrated graphics. Wear on the skin and de-icer boots wait for photographs of this
-   aircraft that show them
+   Does a bank read as cloud at speed, and is the aircraft easy to fly on the gauges inside it? The
+   drift meter can be lined up by eye. Is there time to find the wind alone and fly home by it, with
+   a walk to the cockpit for every turn? With a second player aboard, do the crewmates look right at
+   work and on the move?
+2. **What the graphics plan left.** Its five parts are done: the sky, the sea, Sable, the aircraft's
+   finish and the crew. Wear on the skin and de-icer boots wait for photographs of this aircraft that
+   show them. The navigator's swivel chair isn't modelled, so he kneels. Give anything new a flight test
+   the crew can fly, as the `*_route.gd` scripts in `tools/` do, and time it in motion on integrated
+   graphics
 3. **Navigation stage 3:** radio fixes. Beacons to tune in, a loop to turn and bearings to plot, each
    only as good as the compass it's read against. [Later stages](docs/navigator.md#later-stages) go
    on to star sights. The tutorial stops at still air, and could cover finding the wind too.
@@ -72,7 +73,8 @@ Suggested order. Ask Ryan before starting something large.
 8. **Windows build on the Releases page**, so people can play without installing Godot.
    Needs Godot's export templates.
 9. **Test multiplayer on two real computers**, first on a home network.
-10. **Crew figures at unmanned stations.**
+10. **Crew figures at unmanned stations.** `crewmates.gd` has a pose for each. What's missing is a man who
+    isn't a player, and something for him to do.
 11. **Internet play without port forwarding**, through a relay or Steam networking.
 12. **Sound, fighter AI and a deeper damage model** (fires, control surfaces, repairs).
 13. **Radio stage 2:** transmitting, position reports and radio silence. See the

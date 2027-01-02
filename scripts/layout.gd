@@ -8,14 +8,13 @@ const Model = preload("res://scripts/b17_model.gd")
 ## after leaving; cam: sight position in aircraft space; yaw/pitch limits: the gun's arc.
 ## Stations with an "eye" look along the gun itself: cam is then the point the gun turns
 ## about, and eye is where the head sits behind it (x right, y up, z back). See sight() in main.gd.
-## inside: his head is in the turret, not under the cabin's roof. curled: there's no room to stand
-## in it, so crewmates see only his head.
+## inside: his head is in the turret, not under the cabin's roof.
 ## Station numbers travel over the network: append, never renumber.
 static var STATIONS = [
 	{"name": "Pilot seat", "x": -0.42, "z": -7.1, "exit": Vector2(0.0, -6.45), "cam": Vector3(-0.42, 0.95, -7.0)},
 	{"name": "Bombardier & chin turret", "x": 0.0, "z": -10.2, "exit": Vector2(0.0, -9.7), "cam": Vector3(0, -0.05, -10.6), "yaw": 0.0, "yaw_r": 1.5, "pmin": -1.2, "pmax": 0.45, "bomb": true},
 	{"name": "Top turret", "x": 0.0, "z": -6.0, "exit": Vector2(0.0, -6.38), "cam": Vector3(0, 1.42, -6.02), "eye": Vector3(0, -0.07, 0.02), "inside": true, "yaw": 0.0, "yaw_r": 99.0, "pmin": -0.05, "pmax": 1.45},
-	{"name": "Ball turret", "x": 0.0, "z": 0.5, "exit": Vector2(0.0, 0.78), "cam": Vector3(0, -1.6, -0.165), "eye": Vector3(0, 0, -0.33), "inside": true, "curled": true, "yaw": 0.0, "yaw_r": 99.0, "pmin": -1.55, "pmax": 0.05},
+	{"name": "Ball turret", "x": 0.0, "z": 0.5, "exit": Vector2(0.0, 0.78), "cam": Vector3(0, -1.6, -0.165), "eye": Vector3(0, 0, -0.33), "inside": true, "yaw": 0.0, "yaw_r": 99.0, "pmin": -1.55, "pmax": 0.05},
 	{"name": "Left waist gunner", "x": -0.45, "z": 2.68, "exit": Vector2(-0.3, 2.68), "cam": Vector3(-0.92, 0.17, 2.68), "eye": Vector3(0, 0.15, 0.6), "yaw": PI / 2, "yaw_r": 1.1, "pmin": -1.0, "pmax": 0.9},
 	{"name": "Right waist gunner", "x": 0.45, "z": 2.68, "exit": Vector2(0.3, 2.68), "cam": Vector3(0.92, 0.17, 2.68), "eye": Vector3(0, 0.15, 0.6), "yaw": -PI / 2, "yaw_r": 1.1, "pmin": -1.0, "pmax": 0.9},
 	{"name": "Tail gunner", "x": 0.0, "z": 9.9, "exit": Vector2(0.0, 9.35), "cam": Vector3(0, 0.26, 11.4), "yaw": PI, "yaw_r": 0.5, "pmin": -0.5, "pmax": 0.5, "cone": 0.5},
